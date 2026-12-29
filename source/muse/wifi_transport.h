@@ -1,12 +1,13 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
+#include <cstdio>
 #include <deque>
 #include <functional>
+#include <memory>
 
 #include "muse/api.h"
-#include "muse/envelope.h"
+#include "muse/noise_link.h"
 #include "muse/transport.h"
-#include "network/websocket.h"
 
 namespace mnx::muse {
 struct LinkInfo {
@@ -36,12 +37,21 @@ public:
     bool receive(std::vector<uint8_t>& message) override;
     LinkInfo info() const;
 
+    // Copies a file that Muse has in its VM (GET /fs/raw/ in parts, as the SDK's muse_apps_vm.c) to `to`. One at a time:
+    // false when there is another, or no link. fetched() gives its end, with an error unless it is whole.
+    bool fetch(const std::string& id, const std::string& path, const std::string& to, size_t most);
+    struct Fetched {
+        std::string id, to, error;
+        size_t size = 0;
+    };
+    bool fetched(Fetched& out);
+    static bool cleanPath(const std::string& path, std::string& out);  // no "..", percent-encoded
+
 private:
     void run();
     void step(const std::string& what);
     void finish(LinkError why, double retry = 0);
     bool talk(const Vm& vm, const Secrets& secrets);
-    bool transmit(const Bytes& envelope);
     enum class Heard { Go, Removed, Refused };
     Heard hear(const std::string& json);
 
@@ -57,11 +67,25 @@ private:
     LinkInfo info_;
     std::deque<Bytes> in_, out_;
 
-    net::WebSocket socket_;              // the thread's
-    Cipher seal_, open_;
+    struct Copy {
+        Fetched file;
+        std::string path;
+        size_t most = 0, total = 0, part = 0;
+        int64_t stream = 0;
+        FILE* out = nullptr;
+        double heard = 0;
+        bool known = false, asked = false;
+    };
+    std::unique_ptr<Copy> copy_;         // under mutex_ until the thread has taken it
+    std::unique_ptr<Copy> taken_;        // the thread's
+    std::deque<Fetched> copied_;         // under mutex_
+    bool copying_ = false;               // under mutex_
+    void askPart();
+    void copyFrame(const Frame& frame);
+    void copyEnd(const std::string& error);
+
+    NoiseLink link_;                     // the thread's
     std::string registerId_;
-    int64_t control_ = 0, nextStream_ = 1, me_ = 0;
-    int64_t pieceId_ = 1;
+    int64_t control_ = 0, me_ = 0;
 };
-std::string uuid();
 }  // namespace mnx::muse

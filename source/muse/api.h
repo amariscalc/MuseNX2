@@ -27,7 +27,8 @@ public:
     int fetchVms(const std::string& root, const std::string& access, std::vector<Vm>& out);  // HTTP status, 0: no answer
     int wake(const std::string& root, const std::string& access, const std::string& vm, double& retryAfter);
     enum class Refresh { Ok, Refused, Failed, Uncertain };
-    Refresh refresh(Vault& vault, const std::string& node);
+    // `used` is the access token that was refused; with it, a pair that has changed meanwhile is not refreshed again.
+    Refresh refresh(Vault& vault, const std::string& node, const std::string& used = "");
 
 private:
     const net::Trust& trust_;

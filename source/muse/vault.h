@@ -27,6 +27,7 @@ public:
     bool put(const Secrets& secrets);
     std::array<uint8_t, 6> address();  // this gadget's identity: random, local, made once
     std::string nodeId();
+    const Mutex& refreshing() const { return refreshing_; }  // held while a token is refreshed: the link and a call share it
     bool damaged() const { return damaged_; }
 
     bool has() const override { return get().paired(); }
@@ -43,6 +44,7 @@ private:
     bool save();
     const std::string path_;
     mutable Mutex mutex_;
+    Mutex refreshing_;
     Secrets secrets_;
     std::array<uint8_t, 6> address_{};
     bool damaged_ = false;

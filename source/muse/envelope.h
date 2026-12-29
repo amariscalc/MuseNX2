@@ -18,6 +18,8 @@ struct Frame {
     Bytes body;
     bool end = false;
     std::string reason;
+    std::vector<std::pair<std::string, std::string>> headers;  // of a response
+    std::string header(const std::string& name) const;         // any case; empty if it is not there
 };
 
 struct RequestOut {

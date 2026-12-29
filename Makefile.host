@@ -24,6 +24,7 @@ $(OUT)/link-probe: $(OUT)/tests/link_probe.cpp.o $(LIB)
 	$(CXX) $(OPT) $^ $(LIBS) -o $@
 interop: $(OUT)/link-probe
 	python3 tests/interop.py $(OUT)/link-probe
+	python3 tests/voice_diff.py $(OUT)/link-probe
 test: $(OUT)/tests
 	MUSENX2_DATA=$(OUT)/data $(OUT)/run-tests
 $(OUT)/%.cpp.o: %.cpp

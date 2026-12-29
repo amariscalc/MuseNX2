@@ -2,6 +2,7 @@
 #include "muse/envelope.h"
 
 #include <algorithm>
+#include <cctype>
 
 namespace mnx::muse {
 namespace {
@@ -128,6 +129,15 @@ bool decodeResponse(const Bytes& data, Frame& out) {
                 if (out.kind == Frame::Kind::Reset) {
                     if (g.number == 1 && !g.wire) out.status = int(g.value);
                     if (g.number == 2 && g.wire == 2) out.reason.assign(g.data, g.data + g.size);
+                } else if (out.kind == Frame::Kind::Response && g.number == 2) {
+                    if (g.wire != 2) return false;
+                    std::pair<std::string, std::string> one;
+                    Reader pair = over(g.data, g.size);
+                    Reader::Field h;
+                    while (pair.next(h))
+                        if (h.wire == 2 && (h.number == 1 || h.number == 2)) (h.number == 1 ? one.first : one.second).assign(h.data, h.data + h.size);
+                    if (!pair.ok || out.headers.size() >= 64) return false;
+                    out.headers.push_back(std::move(one));
                 } else if (g.number == body) {
                     if (g.wire != 2) return false;
                     out.body = g.bytes();
@@ -142,6 +152,15 @@ bool decodeResponse(const Bytes& data, Frame& out) {
         }
     }
     return frame.ok;
+}
+
+std::string Frame::header(const std::string& name) const {
+    for (const auto& h : headers) {
+        bool same = h.first.size() == name.size();
+        for (size_t i = 0; same && i < name.size(); i++) same = std::tolower(uint8_t(h.first[i])) == std::tolower(uint8_t(name[i]));
+        if (same) return h.second;
+    }
+    return "";
 }
 
 std::vector<Bytes> split(const Bytes& message, int64_t id) {

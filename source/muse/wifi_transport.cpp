@@ -12,30 +12,11 @@
 
 namespace mnx::muse {
 namespace {
-constexpr double kTokenAge = 3 * 3600, kHandshake = 20, kWakeEvery = 30;
+constexpr double kTokenAge = 3 * 3600, kHandshake = 20, kWakeEvery = 30, kCopySilence = 30;
+constexpr size_t kCopyPart = 64 * 1024;
 constexpr size_t kMostRegister = 256 * 1024, kMostWaiting = 64;
 
-std::string percent(const std::string& s) {  // JavaScript's encodeURIComponent, as the SDK
-    std::string out;
-    char b[4];
-    for (char c : s) {
-        if (std::isalnum(uint8_t(c)) || std::string("-_.!~*'()").find(c) != std::string::npos) out += c;
-        else out += (std::snprintf(b, sizeof b, "%%%02X", uint8_t(c)), b);
-    }
-    return out;
-}
 }  // namespace
-
-std::string uuid() {
-    uint8_t b[16];
-    char s[37];
-    platform::randomBytes(b, 16);
-    b[6] = uint8_t((b[6] & 15) | 64);
-    b[8] = uint8_t((b[8] & 63) | 128);
-    std::snprintf(s, sizeof s, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2], b[3], b[4], b[5], b[6],
-                  b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-    return s;
-}
 
 WifiTransport::WifiTransport(Vault& vault, const net::Trust& trust, std::function<std::string()> describe)
     : vault_(vault), trust_(trust), describe_(std::move(describe)) {}
@@ -116,6 +97,97 @@ void WifiTransport::finish(LinkError why, double retry) {
     status_ = Status::Down;
 }
 
+// ---- Files from the VM ----------------------------------------------------------------------------------------------
+
+bool WifiTransport::cleanPath(const std::string& raw, std::string& out) {
+    size_t from = raw.find_first_not_of(" /");
+    if (from == std::string::npos || raw.size() > 512) return false;
+    out.clear();
+    std::string part;
+    for (size_t i = from; i <= raw.size(); i++) {
+        if (i < raw.size() && raw[i] != '/') {
+            if (uint8_t(raw[i]) < 0x20 || raw[i] == '\\') return false;
+            part += raw[i];
+            continue;
+        }
+        if (part == ".." || part.empty()) return false;
+        out += (out.empty() ? "" : "/") + percent(part);
+        part.clear();
+    }
+    return true;
+}
+
+bool WifiTransport::fetch(const std::string& id, const std::string& path, const std::string& to, size_t most) {
+    auto c = std::make_unique<Copy>();
+    if (!cleanPath(path, c->path)) return false;
+    c->file.id = id;
+    c->file.to = to;
+    c->most = most;
+    Lock lock(mutex_);
+    if (status_ != Status::Open || copying_) return false;
+    copying_ = true;
+    copy_ = std::move(c);
+    return true;
+}
+
+bool WifiTransport::fetched(Fetched& out) {
+    Lock lock(mutex_);
+    if (copied_.empty()) return false;
+    out = copied_.front();
+    copied_.pop_front();
+    return true;
+}
+
+void WifiTransport::askPart() {
+    Copy& c = *taken_;
+    if (!c.out && !(c.out = std::fopen(c.file.to.c_str(), "wb"))) return copyEnd("the file cannot be written");
+    c.asked = true;
+    c.part = 0;
+    c.heard = net::monotonic();
+    const std::string range = "bytes=" + std::to_string(c.file.size) + "-" + std::to_string(c.file.size + kCopyPart - 1);
+    c.stream = link_.request(Service::Daemon, {"GET", "/fs/raw/" + c.path, {{"Range", range}, {"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, {}, true});
+}
+
+void WifiTransport::copyFrame(const Frame& f) {
+    Copy& c = *taken_;
+    c.heard = net::monotonic();
+    if (f.kind == Frame::Kind::Reset) return copyEnd("the VM cut the file");
+    if (f.kind == Frame::Kind::Response) {
+        if (f.status == 404) return copyEnd("no such file");
+        if (f.status != 206 && !(f.status == 200 && !c.file.size)) return copyEnd("HTTP " + std::to_string(f.status));
+        if (f.status == 206) {
+            unsigned long long from = 0, to = 0, total = 0;
+            if (std::sscanf(f.header("content-range").c_str(), "bytes %llu-%llu/%llu", &from, &to, &total) != 3 || from != c.file.size ||
+                (c.known && total != c.total))
+                return copyEnd("the file changed while it was copied");  // never old and new bytes together
+            c.total = size_t(total);
+            c.known = true;
+            if (c.total > c.most) return copyEnd("the file is too big");
+        }
+    }
+    if (c.file.size + f.body.size() > c.most) return copyEnd("the file is too big");
+    if (!f.body.empty() && std::fwrite(f.body.data(), 1, f.body.size(), c.out) != f.body.size()) return copyEnd("the card is full");
+    c.file.size += f.body.size();
+    c.part += f.body.size();
+    if (!f.end) return;
+    if (!c.known || c.file.size == c.total) return copyEnd("");
+    if (!c.part) return copyEnd("the file came cut");
+    c.asked = false;
+    c.stream = 0;
+}
+
+void WifiTransport::copyEnd(const std::string& error) {
+    std::unique_ptr<Copy> c = std::move(taken_);
+    Lock lock(mutex_);
+    if (!c) c = std::move(copy_);
+    if (!c) return;
+    c->file.error = error;
+    if (c->out && std::fclose(c->out) != 0 && error.empty()) c->file.error = "the card is full";
+    if (!c->file.error.empty()) std::remove(c->file.to.c_str());
+    copied_.push_back(c->file);
+    copying_ = false;
+}
+
 void WifiTransport::run() {
     Api api(trust_, &stop_);
     const std::string node = vault_.nodeId();
@@ -163,17 +235,10 @@ void WifiTransport::run() {
             if (woke == 429 || (woke == 503 && after >= 0)) return finish(LinkError::Limited, std::max(after, 30.));
         }
     }
-    socket_.close();
+    link_.close();
+    copyEnd("the link closed");
     Lock lock(mutex_);
     status_ = Status::Down;
-}
-
-bool WifiTransport::transmit(const Bytes& envelope) {
-    for (const Bytes& piece : split(envelope, pieceId_++)) {
-        Bytes sealed;
-        if (!seal_.encrypt({}, piece, sealed) || !socket_.send(sealed)) return false;
-    }
-    return true;
 }
 
 WifiTransport::Heard WifiTransport::hear(const std::string& json) {
@@ -188,9 +253,8 @@ WifiTransport::Heard WifiTransport::hear(const std::string& json) {
             Lock lock(mutex_);
             status_ = Status::Open;
         }
-        me_ = nextStream_++;
         // Only Muse's name for the screen: a write that fails shows in the next read.
-        transmit(encodeRequest(Service::Gadget, me_, {"GET", "/api/gadget/me", {{"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, {}, true}));
+        me_ = link_.request(Service::Gadget, {"GET", "/api/gadget/me", {{"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, {}, true});
         return Heard::Go;
     }
     if (event == "link.unpaired" || event == "node.unpaired") return Heard::Removed;
@@ -205,9 +269,7 @@ WifiTransport::Heard WifiTransport::hear(const std::string& json) {
 bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
     net::Response answer;
     std::string error;
-    step("opening the WebSocket");
-    if (!socket_.open(trust_, "wss://" + noiseHost(secrets.noiseHost) + "/v1/noise?vm_id=" + percent(vm.session()), {{"Authorization", "Bearer " + vm.token}},
-                      kHandshake, &stop_, answer, error)) {
+    if (!link_.open(trust_, noiseHost(secrets.noiseHost), vm, "", &stop_, [this](const std::string& s) { step(s); }, answer, error)) {
         step("the VM's link did not open: " + error);
         {
             Lock lock(mutex_);
@@ -215,13 +277,13 @@ bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
         }
         if (answer.status == 401 || answer.status == 403) finish(LinkError::Refused);
         else if (answer.status == 429 || (answer.status == 503 && answer.retryAfter() >= 0)) finish(LinkError::Limited, answer.retryAfter());
-        else finish(LinkError::Unreachable);
+        else finish(answer.status == 101 ? LinkError::Closed : LinkError::Unreachable);
         return false;
     }
     {
         Lock lock(mutex_);
         info_.lastHttp = 101;
-        info_.tls = socket_.info();
+        info_.tls = link_.tls();
         info_.museName.clear();
     }
     auto closed = [&](const char* why, LinkError kind = LinkError::Closed) {
@@ -229,19 +291,8 @@ bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
         finish(kind);
         return false;
     };
-    step("Noise handshake");
-    NoiseInitiator noise;
-    Bytes message;
     const double end = net::monotonic() + kHandshake;
-    if (!noise.message1(message) || !socket_.send(message)) return closed("the handshake could not start");
-    net::WebSocket::Read got;
-    while ((got = socket_.read(message, 100)) == net::WebSocket::Read::Nothing)
-        if (stop_ || net::monotonic() > end) return closed("no answer to the handshake");
-    if (got != net::WebSocket::Read::Message || !noise.readMessage2(message)) return closed("the handshake failed");
-    if (!noise.message3(message) || !socket_.send(message) || !noise.split(seal_, open_)) return closed("the handshake failed");
-
-    nextStream_ = 1;
-    control_ = nextStream_++;
+    me_ = 0;
     registerId_ = uuid();
     Json reg = newObject(), params = parseJson(describe_());
     cJSON_AddStringToObject(reg.get(), "type", "req");
@@ -252,12 +303,11 @@ bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
     cJSON_AddItemToObject(reg.get(), "params", params.release());
     const Bytes hello = JsonSplitter::pack(text(reg.get()));
     if (hello.size() > kMostRegister) return closed("link.register is too big");
-    if (!transmit(encodeRequest(Service::Gadget, control_, {"POST", "/api/gadget/control", {}, {}, false})) ||
-        !transmit(encodeBody(Service::Gadget, control_, hello, false)))
+    control_ = link_.request(Service::Gadget, {"POST", "/api/gadget/control", {}, {}, false});
+    if (!control_ || !link_.body(Service::Gadget, control_, hello, false))
         return closed("the link closed");
     step("registering");
 
-    Assembler assembler;
     JsonSplitter splitter;
     Bytes me;
     while (!stop_) {
@@ -270,20 +320,26 @@ bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
                 out_.pop_front();
                 info_.messagesOut++;
             }
-            if (!transmit(encodeBody(Service::Gadget, control_, JsonSplitter::pack(std::string(one.begin(), one.end())), false))) return closed("the link closed");
+            if (!link_.body(Service::Gadget, control_, JsonSplitter::pack(std::string(one.begin(), one.end())), false)) return closed("the link closed");
         }
-        got = socket_.read(message, 50);
-        if (got == net::WebSocket::Read::Closed) return closed("the link closed");
-        if (got == net::WebSocket::Read::Nothing) {
+        if (!taken_) {
+            Lock lock(mutex_);
+            taken_ = std::move(copy_);
+        }
+        if (taken_ && !taken_->asked) askPart();
+        if (taken_ && net::monotonic() - taken_->heard > kCopySilence) copyEnd("the VM stopped answering");
+        Frame frame;
+        const NoiseLink::Read got = link_.read(frame, 50);
+        if (got == NoiseLink::Read::Closed) return closed("the link closed");
+        if (got == NoiseLink::Read::Broken) return closed(link_.why());
+        if (got == NoiseLink::Read::Nothing) {
             if (poll() == Status::Connecting && net::monotonic() > end) return closed("no answer to link.register");
             continue;
         }
-        Bytes piece, whole;
-        Frame frame;
-        if (!open_.decrypt({}, message.data(), message.size(), piece)) return closed("a message did not decrypt");
-        const auto r = assembler.add(piece, net::monotonic(), whole);
-        if (r == Assembler::Result::More) continue;
-        if (r == Assembler::Result::Bad || !decodeResponse(whole, frame)) return closed("a malformed message");
+        if (taken_ && taken_->stream && frame.stream == taken_->stream) {
+            copyFrame(frame);
+            continue;
+        }
         if (frame.stream == me_ && me_) {
             me.insert(me.end(), frame.body.begin(), frame.body.end());
             if (frame.end && frame.kind != Frame::Kind::Reset) {

@@ -77,8 +77,10 @@ int Api::wake(const std::string& root, const std::string& access, const std::str
 
 // The server takes a refresh token that is one behind, never two. So one that may have been used with no answer waits
 // 300 s, and that is written down before it is sent.
-Api::Refresh Api::refresh(Vault& vault, const std::string& node) {
+Api::Refresh Api::refresh(Vault& vault, const std::string& node, const std::string& used) {
+    Lock one(vault.refreshing());
     Secrets s = vault.get();
+    if (!used.empty() && used != s.access) return Refresh::Ok;  // another thread has just done it
     const double now = double(std::time(nullptr));
     if (now < s.refreshHold) return Refresh::Uncertain;
     s.refreshHold = now + 300;

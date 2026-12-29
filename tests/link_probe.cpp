@@ -8,6 +8,7 @@
 #include "muse/commands.h"
 #include "muse/pairing.h"
 #include "muse/session.h"
+#include "muse/voice_protocol.h"
 #include "muse/wifi_transport.h"
 #include "platform/platform.h"
 using namespace mnx;
@@ -15,6 +16,37 @@ static void say(const std::string& s) { std::printf("%s\n", s.c_str()); std::ffl
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "", ca = argc > 2 ? argv[2] : "";
     const int port = argc > 3 ? std::atoi(argv[3]) : 0; const double seconds = argc > 4 ? std::atof(argv[4]) : 6;
+    if (mode == "voice") {  // tests/voice_diff.py: one line in, what the protocol does with it out
+        std::unique_ptr<muse::VoiceProtocol> v; bool dead = false;
+        for (std::string l; std::getline(std::cin, l);) {
+            if (l.rfind("new ", 0) == 0) { v = std::make_unique<muse::VoiceProtocol>(l.substr(4), "d"); dead = false; continue; }
+            if (l == "end") { say("end"); continue; }
+            if (dead) continue;
+            std::vector<muse::VoiceEvent> e; std::string error, cancel; bool ok = true;
+            if (l == "!") cancel = v->interrupt(e);
+            else { l += "\n"; const size_t cut = l.size() / 3; const auto* p = reinterpret_cast<const uint8_t*>(l.data()); ok = v->feed(p, cut, e, error) && v->feed(p + cut, l.size() - cut, e, error); }
+            if (!ok) { say("[\"error\"]"); dead = true; continue; }
+            Json out(cJSON_CreateArray());
+            auto add = [&](const char* k, const std::string* a = nullptr, const std::string* b = nullptr) { cJSON* x = cJSON_CreateArray(); cJSON_AddItemToArray(x, cJSON_CreateString(k)); for (auto* s : {a, b}) if (s) cJSON_AddItemToArray(x, cJSON_CreateString(s->c_str())); cJSON_AddItemToArray(out.get(), x); return x; };
+            using K = muse::VoiceEvent::Kind;
+            for (auto& x : e) switch (x.kind) {
+                case K::Audio: cJSON_AddItemToArray(add("audio", &x.id), cJSON_CreateNumber(double(x.pcm.size()))); break;
+                case K::Flush: add("flush"); break;
+                case K::Started: add("started", &x.id, &x.text); break;
+                case K::Done: add("done", &x.id, &x.text); break;
+                case K::Words: add("words", &x.id, &x.text); break;
+                case K::AllWords: add("all", &x.id, &x.text); break;
+                case K::Working: cJSON_AddItemToArray(add("working"), cJSON_CreateBool(x.on)); break;
+                case K::Suppressed: add("suppressed"); break;
+                case K::Stop: cJSON_AddItemToArray(out.get(), cJSON_CreateString("stop")); dead = true; break;
+                default: break;
+            }
+            if (!cancel.empty()) { Json c = parseJson(cancel); const std::string id = str(c.get(), "response_id"); add("cancel", &id); }
+            if (!dead) { cJSON* x = add("state"); for (bool b : {v->ready(), v->held(), v->working()}) cJSON_AddItemToArray(x, cJSON_CreateBool(b)); cJSON_AddItemToArray(x, cJSON_CreateNumber(double(v->openTurns()))); }
+            say(text(out.get()));
+        }
+        return 0;
+    }
     platform::init(); SystemClock clock; net::Trust trust;
     if (!net::Trust::load(ca, trust)) return say("no ca"), 2;
     if (mode == "tls") {  // argv[5]: the name to check
