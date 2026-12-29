@@ -783,7 +783,7 @@ void App::drawFull() {
     if (hud > 0) {
         canvas_.fill({0, 560, 1280, 160}, Color{0, 0, 0, 0}, Color{.01f, .02f, .05f, .78f * hud});
         canvas_.text(40, 636, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 30, kWhite.alpha(hud));
-        drawHints({{"B", tr("Volver", "Back")}, {"◀ ▶", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}}, hud);
+        drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}}, hud);
         const Rect back{30, 28, 46, 46};
         canvas_.round(back, 23, kPanel.alpha(hud), kPanel.alpha(hud));
         canvas_.stroke({{57, 41}, {47, 51}, {57, 61}}, 3.4f, kWhite.alpha(hud), kWhite.alpha(hud));

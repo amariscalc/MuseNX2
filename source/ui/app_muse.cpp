@@ -282,7 +282,7 @@ void App::drawWizard() {
     if (wizard_ == 0) {
         title = tr("Bienvenido a MuseNX2", "Welcome to MuseNX2");
         lines = {tr("Habitaciones animadas para tu Switch 2.", "Animated rooms for your Switch 2."), tr("Toca una para verla a pantalla completa;", "Touch one to see it at full screen;"),
-                 tr("B vuelve, y ◀ ▶ pasa a la siguiente.", "B goes back, and ◀ ▶ goes to the next.")};
+                 tr("B vuelve, y a los lados están las demás.", "B goes back, and the others are to the sides.")};
     } else if (wizard_ == 1) {
         title = tr("Red", "Network");
         lines = {network_.up ? std::string(tr("Conectada", "Connected")) + (ip.empty() ? "" : "  ·  " + ip) : std::string(tr("Sin conexión", "Offline")),
