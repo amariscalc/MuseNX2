@@ -9,9 +9,12 @@
 #include "avatar/avatar.h"
 #include "core/config.h"
 #include "core/events.h"
-#include "diagnostics/decoder_test.h"
+#include "diagnostics/checkup.h"
 #include "diagnostics/report.h"
+#include "muse/commands.h"
+#include "muse/pairing.h"
 #include "muse/session.h"
+#include "muse/wifi_transport.h"
 #include "platform/platform.h"
 #include "rooms/room.h"
 #include "ui/canvas.h"
@@ -20,13 +23,14 @@
 #include "ui/sky.h"
 
 namespace mnx::ui {
-enum class Screen { Rooms, Avatar, Diagnostics, Settings };
-constexpr int kScreens = 4;
+enum class Screen { Rooms, Avatar, Muse, Diagnostics, Settings };
+constexpr int kScreens = 5;
 
 class App {
 public:
+    // With `live`, and no transport given, it makes the real one, which connects once the console is paired.
     App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Transport> transport,
-        std::unique_ptr<audio::CaptureDevice> microphone);
+        std::unique_ptr<audio::CaptureDevice> microphone, bool live = false);
     ~App();
     App(const App&) = delete;
     App& operator=(const App&) = delete;
@@ -47,6 +51,9 @@ public:
     Config& config() { return config_; }
     muse::Session& session() { return session_; }
     audio::Output& output() { return output_; }
+    bool wizardShowing() const { return wizard_ >= 0; }
+    int fullRoom() const { return fullRoom_; }
+    const muse::Commands& commands() const { return commands_; }
 
 private:
     struct Tap {
@@ -66,6 +73,15 @@ private:
     void closeRoom();
     void leaveIntro();
     void updateRooms();
+    void updateMuse();
+    void addCommands();
+    std::unique_ptr<muse::Transport> connectWith(std::unique_ptr<muse::Transport> given, bool live);
+    void nextRoom(int side);
+    void wizardNext(int step);
+    void startCheckup();
+    void updateCheckup();
+    bool saveReport();
+    void enterToken();
     void updateSystem();
     void updateReport();
     void runChecks();
@@ -80,6 +96,10 @@ private:
     void drawRooms(float alpha);
     void drawFull();
     void drawAvatar(float alpha);
+    void drawMuse(float alpha);
+    void drawWizard();
+    void drawStats();
+    void button(const Rect& r, const std::string& text, int id, bool strong, float alpha, bool focus = false);
     void drawDiagnostics(float alpha);
     void drawSettings(float alpha);
     void drawHints(const std::vector<std::pair<std::string, std::string>>& hints, float alpha);
@@ -97,17 +117,28 @@ private:
     Config config_;
     EventBus bus_;
     avatar::Machine avatar_;
+    net::Trust trust_;
+    muse::Vault vault_;
+    muse::Commands commands_;
+    muse::WifiTransport* link_ = nullptr;  // the session's, when it is the real one
     muse::Session session_;
+    muse::Pairing pairing_;
     rooms::Catalog catalog_;
     std::vector<std::unique_ptr<RoomView>> views_;
     audio::Output output_;  // after the views: it lets go of their players first
     audio::Microphone microphone_;
     diag::Report report_;
     diag::DecoderTest decoderTest_;
+    diag::Checkup checkup_;
 
     Screen screen_ = Screen::Rooms;
     bool intro_ = true, full_ = false, running_ = true, suspended_ = false;
     double start_, now_ = 0, last_ = 0, screenAt_ = 0, introEndAt_ = -10, skyTime_ = 5.6, hudAt_ = -10;
+    int wizard_ = -1, museRow_ = 0, slideFrom_ = -1, slideSide_ = 1;
+    double slideAt_ = -10, wizardAt_ = 0, checkMicAt_ = -10, frameWorst_ = 0, frameWindow_ = 0;
+    float frameWorstShown_ = 0;
+    bool checking_ = false, checkMic_ = false, forgetAsked_ = false;
+    uint32_t promptBefore_ = 0, promptPress_ = 0;
     float fullAt_ = 0, scroll_ = 0, fps_ = 60;
     int fullRoom_ = 0, selected_ = 0, setting_ = 0, preview_ = 0, diagTop_ = 0;
     Color accent_;

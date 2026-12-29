@@ -6,9 +6,16 @@
 #include <cstdio>
 #include <ctime>
 
+#include <mbedtls/version.h>
+
+extern "C" {
+#include <libavutil/avutil.h>
+}
+
 #include "core/log.h"
 #include "core/version.h"
 #include "muse/link_setup.h"
+#include "ui/app_ids.h"
 #include "ui/figures.h"
 
 namespace mnx::ui {
@@ -20,7 +27,6 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10;
 
-enum Id { kTabs = 100, kCards = 200, kStatesId = 300, kRows = 400, kBack = 500, kMic, kChecks, kTestSoft, kTestHard, kSave, kEndPreview };
 
 int random100(int salt) {
     uint8_t b[2] = {uint8_t(salt), 0};
@@ -28,24 +34,25 @@ int random100(int salt) {
     return (b[0] << 8 | b[1]) % 101;
 }
 
-std::string format(const char* f, double a, double b = 0) {
-    char text[96];
-    std::snprintf(text, sizeof text, f, a, b);
-    return text;
-}
 }  // namespace
 
 App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Transport> transport,
-         std::unique_ptr<audio::CaptureDevice> microphone)
+         std::unique_ptr<audio::CaptureDevice> microphone, bool live)
     : renderer_(renderer), clock_(clock), canvas_(renderer), sky_(renderer),
       config_(Config::load(platform::dataPath("config.ini"))), avatar_(clock),
-      session_(std::move(transport), clock, bus_, [] { return random100(1) / 100.0; }),
-      microphone_(std::move(microphone), clock), decoderTest_(clock), start_(clock.now()), accent_(kMint) {
+      vault_(platform::dataPath("vault.bin")),
+      session_(connectWith(std::move(transport), live), clock, bus_, [] { return random100(1) / 100.0; }),
+      pairing_(vault_, trust_, clock), microphone_(std::move(microphone), clock), decoderTest_(clock), checkup_(clock, trust_), start_(clock.now()), accent_(kMint) {
     logf("%s %s (%s) by %s on %s, firmware %s", MUSENX2_NAME, MUSENX2_VERSION, MUSENX2_RELEASE, MUSENX2_AUTHOR,
          platform::name(), platform::firmware().c_str());
     bool fonts = canvas_.loadFont(Font::Regular, platform::assetPath("fonts/Figtree-Medium.ttf"));
     fonts = canvas_.loadFont(Font::Bold, platform::assetPath("fonts/Figtree-Bold.ttf")) && fonts;
     if (!fonts) logf("fonts missing in the assets");
+
+    if (!net::Trust::load(platform::assetPath("certs/ca.pem"), trust_)) logf("the trusted roots are missing: no connection will be made");
+    bool found = false;
+    if (!vault_.importSdkToken(platform::dataPath("sdk_token.txt"), found)) say(tr("sdk_token.txt no tiene un token válido", "sdk_token.txt has no valid token"));
+    else if (found) say(tr("Token guardado y sdk_token.txt borrado", "Token saved and sdk_token.txt deleted"));
 
     catalog_.scan(platform::assetPath("rooms"), false);
     catalog_.scan(platform::dataPath("rooms"), true);
@@ -70,11 +77,16 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     output_.setVolume(config_.sound ? float(config_.volume) / 100 : 0);
     intro_ = config_.intro;
     if (!intro_) introEndAt_ = 0;
+    if (!config_.setupDone) wizard_ = 0;
+    addCommands();
+    session_.setPaired(vault_.has());
     updateSystem();
     runChecks();
 }
 
 App::~App() {
+    checkup_.stop();
+    pairing_.close();
     microphone_.stop();
     output_.setRoom(nullptr);
     output_.close();
@@ -82,7 +94,7 @@ App::~App() {
 
 media::Clip::DecoderFactory App::hardware() const {
     if (config_.decoder != DecoderChoice::Hardware) return {};
-    return media::makeHardwareDecoder;
+    return media::makeRoomHardwareDecoder;
 }
 
 Color App::accent() const {
@@ -124,6 +136,7 @@ void App::handleEvent(const Event& e) {
 
 void App::go(Screen screen) {
     if (screen == screen_) return;
+    forgetAsked_ = false;
     if (screen_ == Screen::Avatar) {
         if (microphone_.state() == audio::Microphone::State::Recording) toggleMicrophone();
         avatar_.endPreview();
@@ -182,7 +195,8 @@ void App::changeSetting(int row, int step) {
         case 2: config_.volume = std::clamp(config_.volume + 10 * step, 0, 100); break;
         case 3: config_.movingSky = !config_.movingSky; break;
         case 4: config_.intro = !config_.intro; break;
-        case 5:
+        case 5: config_.stats = !config_.stats; break;
+        case 6:
             config_.decoder = config_.decoder == DecoderChoice::Software ? DecoderChoice::Hardware : DecoderChoice::Software;
             say(tr("Se aplicará al volver a abrir MuseNX2", "It applies the next time MuseNX2 opens"));
             break;
@@ -208,9 +222,35 @@ void App::act(int id) {
         case kBack: return closeRoom();
         case kMic: return toggleMicrophone();
         case kEndPreview: return avatar_.endPreview();
-        case kChecks:
-            runChecks();
-            return say(tr("Comprobaciones repetidas", "Checks run again"));
+        case kChecks: return startCheckup();
+        case kPair:
+            if (pairing_.state() == muse::Pairing::State::Closed || pairing_.state() == muse::Pairing::State::Failed || pairing_.state() == muse::Pairing::State::Paired) {
+                std::string error;
+                if (vault_.get().sdkToken.empty()) return say(tr("Primero hace falta el SDK token", "The SDK token comes first"));
+                if (!pairing_.open(error)) say(error);
+            } else {
+                pairing_.close();
+            }
+            return;
+        case kToken: return enterToken();
+        case kRetry:
+            session_.retryNow();
+            return say(sessionText());
+        case kForget:
+            if (!vault_.has()) return;
+            if (!forgetAsked_) {
+                forgetAsked_ = true;
+                return say(tr("Pulsa otra vez para olvidar el emparejamiento", "Press again to forget the pairing"));
+            }
+            forgetAsked_ = false;
+            vault_.erase();
+            session_.setPaired(false);
+            return say(tr("Emparejamiento borrado", "Pairing deleted"));
+        case kAccept:
+            if (!pairing_.accept(promptPress_)) say(tr("Vuelve a pulsar", "Press again"));
+            return;
+        case kReject: return pairing_.reject();
+        case kWizard: return wizardNext(1);
         case kTestSoft:
         case kTestHard: {
             if (views_.empty()) return;
@@ -223,13 +263,8 @@ void App::act(int id) {
             return;
         }
         case kSave: {
-            updateReport();
-            const std::string path = platform::dataPath("diagnostics.txt");
-            FILE* f = std::fopen(path.c_str(), "w");
-            bool ok = f && std::fprintf(f, "%s %s\n%s, firmware %s\n%s", MUSENX2_NAME, MUSENX2_VERSION, platform::name(),
-                                        platform::firmware().c_str(), report_.text().c_str()) > 0;
-            if (f) ok = std::fclose(f) == 0 && ok;
-            return say(ok ? path : tr("No se ha podido guardar", "It could not be saved"));
+            const bool ok = saveReport();
+            return say(ok ? platform::dataPath("diagnostics.txt") : tr("No se ha podido guardar", "It could not be saved"));
         }
         default: break;
     }
@@ -237,9 +272,22 @@ void App::act(int id) {
 
 void App::handleButton(Button b) {
     if (intro_) return leaveIntro();
+    if (wizard_ >= 0) {
+        if (b == Button::A || b == Button::Right) wizardNext(1);
+        if (b == Button::B || b == Button::Left) wizardNext(-1);
+        if (b == Button::Y && wizard_ == 2) enterToken();
+        if (b == Button::X && wizard_ == 0) changeSetting(0, 1);
+        if (b == Button::Plus) wizardNext(9);
+        return;
+    }
     if (full_) {
-        if (b == Button::B) closeRoom();
-        else hudAt_ = now_;
+        if (b == Button::B) return closeRoom();
+        if (b == Button::Left || b == Button::Right) nextRoom(b == Button::Right ? 1 : -1);
+        if (b == Button::Y) {
+            config_.stats = !config_.stats;
+            saveConfig();
+        }
+        hudAt_ = now_;
         return;
     }
     if (b == Button::Plus) {
@@ -248,7 +296,8 @@ void App::handleButton(Button b) {
     }
     if (b == Button::L) return go(Screen((int(screen_) + kScreens - 1) % kScreens));
     if (b == Button::R) return go(Screen((int(screen_) + 1) % kScreens));
-    if (b == Button::B && screen_ != Screen::Rooms) return go(Screen::Rooms);
+    const bool asked = screen_ == Screen::Muse && pairing_.state() == muse::Pairing::State::Prompt;
+    if (b == Button::B && screen_ != Screen::Rooms && !asked) return go(Screen::Rooms);
     const int side = b == Button::Right ? 1 : b == Button::Left ? -1 : 0, down = b == Button::Down ? 1 : b == Button::Up ? -1 : 0;
     switch (screen_) {
         case Screen::Rooms:
@@ -261,6 +310,15 @@ void App::handleButton(Button b) {
             if (b == Button::Y) toggleMicrophone();
             if (b == Button::X) avatar_.endPreview();
             break;
+        case Screen::Muse:
+            if (pairing_.state() == muse::Pairing::State::Prompt) {
+                if (b == Button::A) act(kAccept);
+                if (b == Button::B || b == Button::X) act(kReject);
+                break;
+            }
+            if (down || side) museRow_ = (museRow_ + (down ? down : side) + 4) % 4;
+            if (b == Button::A) act(kPair + museRow_);
+            break;
         case Screen::Diagnostics:
             if (down) diagTop_ = std::clamp(diagTop_ + down, 0, std::max(0, int(report_.items().size()) - kDiagRows));
             if (b == Button::A) act(kChecks);
@@ -269,7 +327,7 @@ void App::handleButton(Button b) {
             if (b == Button::Minus) act(kSave);
             break;
         case Screen::Settings:
-            if (down) setting_ = (setting_ + down + 6) % 6;
+            if (down) setting_ = (setting_ + down + 7) % 7;
             if (side) changeSetting(setting_, side);
             if (b == Button::A) act(kRows + setting_);
             break;
@@ -288,15 +346,21 @@ void App::handleTouch(const Touch& t) {
         touchX_ = lastX_ = t.x;
         touchY_ = lastY_ = t.y;
         dragFrom_ = scroll_;
+        promptPress_ = promptBefore_;
         return;
     }
     if (!touching_) return;
     if (!dragged_ && std::hypot(t.x - touchX_, t.y - touchY_) > kDragStart) dragged_ = true;
-    if (dragged_ && !intro_ && !full_ && screen_ == Screen::Rooms && !views_.empty()) {
+    if (dragged_ && !intro_ && !full_ && wizard_ < 0 && screen_ == Screen::Rooms && !views_.empty()) {
         scroll_ = std::clamp(dragFrom_ - (t.x - touchX_) / kStep, -.35f, float(views_.size()) - .65f);
         // A quick flick is enough for the next room.
         const float moved = scroll_ - dragFrom_;
         choose(int(std::lround(dragFrom_ + (std::fabs(moved) > .18f ? (moved > 0 ? std::ceil(moved) : std::floor(moved)) : 0.f))));
+    }
+    if (dragged_ && full_ && fullAt_ >= 1 && std::fabs(t.x - touchX_) > 110) {  // one room for each swipe
+        nextRoom(t.x < touchX_ ? 1 : -1);
+        touching_ = false;
+        return;
     }
     if (dragged_ && screen_ == Screen::Diagnostics && std::fabs(t.y - lastY_) > 42) {
         diagTop_ = std::clamp(diagTop_ + (t.y < lastY_ ? 1 : -1), 0, std::max(0, int(report_.items().size()) - kDiagRows));
@@ -331,14 +395,19 @@ void App::updateRooms() {
         RoomView& v = *views_[size_t(i)];
         const bool near = std::fabs(float(i) - scroll_) < 1.45f;
         // Under the full screen the other rooms are not seen, and in the other screens none is.
-        const bool seen = !suspended_ && (fullAt_ >= 1 ? i == fullRoom_ : near && (screen_ == Screen::Rooms || fullAt_ > 0));
-        const bool wanted = seen || i == selected_;
+        const bool sliding = i == slideFrom_ && now_ - slideAt_ < kSlide;
+        const bool seen = !suspended_ && wizard_ < 0 && (fullAt_ >= 1 ? i == fullRoom_ || sliding : near && (screen_ == Screen::Rooms || fullAt_ > 0));
+        const bool next = std::abs(i - selected_) <= 1;  // ready before it is needed
+        const bool wanted = seen || next;
         if (wanted) {
             // The state changes the room that is chosen; the others go on with their usual loop.
             const char* clip = i == selected_ && !v.room().drawnAvatar ? avatar_.behaviour(avatar_.state()).clip : "loop";
             v.setClip(clip, rooms::isNight(hour_));
         }
         v.setPlaying(seen);
+        if (i == selected_ && v.visible() && !v.room().drawnAvatar)
+            for (const char* name : {"listen", "think", "speak", "connect"}) v.preload(name, rooms::isNight(hour_));
+        else if (!seen) v.release(std::abs(i - selected_) > 2);
         v.update(renderer_);
     }
     media::Player* heard = nullptr;
@@ -347,10 +416,20 @@ void App::updateRooms() {
 }
 
 void App::runChecks() {
-    platform::probe(report_);
+    platform::describe(report_);
     std::string detail;
     const bool ok = muse::LinkSetup::selfTest(detail);
     report_.set("link_setup", ok ? diag::Status::Available : diag::Status::Error, detail + " (self-test)");
+    {
+        const std::time_t t = std::time(nullptr);
+        const std::tm* utc = std::gmtime(&t);
+        const int year = utc ? utc->tm_year + 1900 : 0;  // the certificates have dates
+        char text[40] = "";
+        if (utc) std::strftime(text, sizeof text, "%Y-%m-%d %H:%M UTC", utc);
+        report_.set("clock", year >= 2026 ? diag::Status::Available : diag::Status::Error, text);
+    }
+    report_.set("roots", trust_.roots.empty() ? diag::Status::Error : diag::Status::Available, std::to_string(trust_.roots.size() / 1024) + " KB");
+    report_.set("vault", vault_.damaged() ? diag::Status::Error : diag::Status::Available, vault_.damaged() ? "it does not open here" : "AES-256-GCM");
     uint8_t random[16];
     report_.set("random", platform::randomBytes(random, sizeof random) ? diag::Status::Available : diag::Status::Error, "");
     const std::string probe = platform::dataPath("write-test");
@@ -370,7 +449,7 @@ void App::updateReport() {
     SDL_GetRendererInfo(renderer_, &info);
     SDL_GetRendererOutputSize(renderer_, &w, &h);
     report_.set("display", Status::Available, std::string(info.name ? info.name : "?") + ", " + std::to_string(w) + "x" +
-                                                  std::to_string(h) + format(", %.0f fps", fps_));
+                                                  std::to_string(h) + format(", %.0f fps, %.1f ms", fps_, double(frameWorstShown_)));
     if (!views_.empty()) {
         const RoomView& v = *views_[size_t(selected_)];
         if (const media::Player* p = v.player()) {
@@ -394,6 +473,17 @@ void App::updateReport() {
         report_.set(testHardware_ ? "decoder_hw" : "decoder_sw", ok ? Status::Available : Status::Error,
                     ok ? std::to_string(test.frames) + format(" frames, %.2f ms", test.milliseconds) : test.error);
     }
+    size_t bytes = 0, players = 0;
+    for (const auto& v : views_) {
+        bytes += v->bytes();
+        players += v->players();
+    }
+    report_.set("video_memory", Status::Available, format("%.1f MB, %.0f players", double(bytes) / 1048576, double(players)));
+    SDL_version sdl;
+    SDL_GetVersion(&sdl);
+    report_.set("libraries", Status::Available, "SDL " + std::to_string(sdl.major) + "." + std::to_string(sdl.minor) + "." + std::to_string(sdl.patch) + ", FFmpeg " + av_version_info() + ", Mbed TLS " MBEDTLS_VERSION_STRING);
+    report_.set("sdk_token", vault_.get().sdkToken.empty() ? Status::Pending : Status::Available, vault_.get().sdkToken.empty() ? tr("se pone en Muse", "it is set in Muse") : tr("guardado", "saved"));
+    report_.set("pairing", vault_.has() ? Status::Available : Status::Pending, vault_.has() ? vault_.nodeId() : muse::Pairing::stateName(pairing_.state()));
     if (!report_.find("decoder_sw")) report_.set("decoder_sw", Status::Pending, tr("X lo prueba", "X tries it"));
     if (!report_.find("decoder_hw")) {
         const bool has = media::makeHardwareDecoder() != nullptr;
@@ -416,7 +506,7 @@ void App::updateReport() {
                 network_.up ? (network_.wifi ? "Wi-Fi " + std::to_string(network_.bars) + "/3" : "LAN") : tr("sin conexión", "offline"));
     const bool none = session_.state() == muse::SessionState::Unavailable;
     report_.set("muse", none ? Status::Unsupported : session_.state() == muse::SessionState::Open ? Status::Available : Status::Pending,
-                none ? tr("transporte previsto en 0.2.0", "transport planned for 0.2.0") : muse::Session::name(session_.state()));
+                none ? tr("sin transporte", "no transport") : std::string(muse::Session::name(session_.state())) + (link_ && !link_->info().step.empty() ? ": " + link_->info().step : ""));
     uint64_t used, total;
     if (platform::memory(used, total)) report_.set("memory", Status::Available, format("%.0f / %.0f MB", double(used) / 1048576, double(total) / 1048576));
 }
@@ -424,6 +514,14 @@ void App::updateReport() {
 bool App::frame(const Input& input) {
     now_ = clock_.now() - start_;
     const float dt = std::clamp(float(now_ - last_), 0.f, .1f);
+    if (now_ > last_) {
+        frameWorst_ = std::max(frameWorst_, now_ - last_);
+        if (now_ - frameWindow_ > 1) {
+            frameWorstShown_ = float(frameWorst_ * 1000);
+            frameWorst_ = 0;
+            frameWindow_ = now_;
+        }
+    }
     if (now_ > last_) fps_ += (1.f / std::max(.001f, float(now_ - last_)) - fps_) * .05f;
     last_ = now_;
     if (input.quit) return false;
@@ -441,6 +539,8 @@ bool App::frame(const Input& input) {
     if (intro_ && now_ > kIntro) leaveIntro();
     updateSystem();
     session_.update();
+    updateMuse();
+    updateCheckup();
     microphone_.update();
     if (microphone_.state() == audio::Microphone::State::Recording) avatar_.setLevel(microphone_.level() * 6);
     // The preview of a voice: a made-up level, so that the mouth can be seen. It is only ever a preview.
@@ -461,14 +561,18 @@ bool App::frame(const Input& input) {
     taps_.clear();
     if (intro_) {
         drawIntro();
+    } else if (wizard_ >= 0) {
+        drawWizard();
+        drawToast();
     } else {
         if (fullAt_ < 1) {
             sky_.draw(canvas_, skyTime_, .88f, screen_ == Screen::Rooms ? .18f : .42f, accent_);
             const float in = config_.intro ? ease(float((now_ - introEndAt_) / kIntroOut)) : 1;
-            const float alpha = in * (1 - ease(fullAt_ * 1.6f)), body = alpha * ease(float((now_ - screenAt_) / .22));
+            const float alpha = in * (1 - ease(fullAt_ * 1.6f)), body = alpha * ease(float((now_ - screenAt_) / .28));
             switch (screen_) {
                 case Screen::Rooms: drawRooms(body); break;
                 case Screen::Avatar: drawAvatar(body); break;
+                case Screen::Muse: drawMuse(body); break;
                 case Screen::Diagnostics: drawDiagnostics(body); break;
                 case Screen::Settings: drawSettings(body); break;
             }
@@ -522,7 +626,7 @@ void App::drawHeader(float a) {
     drawMark(canvas_, 40, 26, 40, 1, a);
     canvas_.text(90, 46, MUSENX2_NAME, Font::Bold, 23, kWhite.alpha(a));
 
-    const char* const names[] = {tr("Habitaciones", "Rooms"), "Avatar", tr("Diagnóstico", "Diagnostics"), tr("Ajustes", "Settings")};
+    const char* const names[] = {tr("Habitaciones", "Rooms"), "Avatar", "Muse", tr("Diagnóstico", "Diagnostics"), tr("Ajustes", "Settings")};
     float width[kScreens], total = 0;
     for (int i = 0; i < kScreens; i++) total += width[i] = canvas_.textWidth(names[i], Font::Bold, 17) + 38;
     float x = 640 - total / 2;
@@ -564,6 +668,15 @@ void App::drawHeader(float a) {
     const bool open = session_.state() == muse::SessionState::Open;
     const Color dot = open ? kMint : session_.state() == muse::SessionState::Connecting ? kCyan : Color{.50f, .55f, .65f, 1};
     canvas_.ellipse(right - 4, 47, 5, 5, dot.alpha(a), dot.alpha(a));
+    right -= 24;
+    if (microphone_.state() == audio::Microphone::State::Recording) {  // always in sight while it listens
+        const Color red{1, .36f, .40f, a};
+        canvas_.glow(right - 6, 47, 18, 18, red.alpha(.5f));
+        canvas_.round({right - 9, 38, 7, 12}, 3.5f, red, red);
+        canvas_.stroke({{right - 13, 46}, {right - 11, 52}, {right - 5.5f, 54}, {right, 52}, {right + 2, 46}}, 1.8f, red, red);
+        right -= 26;
+    }
+    if (avatar_.state() != avatar::State::Idle) drawIndicator(canvas_, right - 10, 47, 8, avatar_.look(), avatar_.state(), now_, a);
 }
 
 void App::drawHints(const std::vector<std::pair<std::string, std::string>>& hints, float a) {
@@ -646,8 +759,16 @@ void App::drawFull() {
     const float v = ease(fullAt_);
     const Rect r = ui::mix(cardRect(fullRoom_), {0, 0, 1280, 720}, v);
     if (v < 1) canvas_.fill({0, 0, 1280, 720}, Color{0, 0, 0, .75f * v}, Color{0, 0, 0, .75f * v});
-    drawRoom(fullRoom_, r, 26 * (1 - v), 1, 1);
+    const float slide = ease(float((now_ - slideAt_) / kSlide));
+    if (fullAt_ >= 1 && slideFrom_ >= 0 && slide < 1) {  // the next room pushes this one, which stays a little behind
+        const float side = float(slideSide_);
+        drawRoom(slideFrom_, {-side * 1280 * slide * .45f, 0, 1280, 720}, 0, 1 - .55f * slide, 1);
+        drawRoom(fullRoom_, {side * 1280 * (1 - slide), 0, 1280, 720}, 0, 1, 1);
+    } else {
+        drawRoom(fullRoom_, r, 26 * (1 - v), 1, 1);
+    }
     if (fullAt_ < 1) return;
+    if (config_.stats) drawStats();
     const float hud = float(clamp01(float(3.2 - (now_ - hudAt_)) / .4f)) * ease(float((now_ - hudAt_) / .2));
     const rooms::Room& room = views_[size_t(fullRoom_)]->room();
     // The state is always on the screen; the rest goes away.
@@ -662,7 +783,7 @@ void App::drawFull() {
     if (hud > 0) {
         canvas_.fill({0, 560, 1280, 160}, Color{0, 0, 0, 0}, Color{.01f, .02f, .05f, .78f * hud});
         canvas_.text(40, 636, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 30, kWhite.alpha(hud));
-        drawHints({{"B", tr("Volver", "Back")}}, hud);
+        drawHints({{"B", tr("Volver", "Back")}, {"◀ ▶", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}}, hud);
         const Rect back{30, 28, 46, 46};
         canvas_.round(back, 23, kPanel.alpha(hud), kPanel.alpha(hud));
         canvas_.stroke({{57, 41}, {47, 51}, {57, 61}}, 3.4f, kWhite.alpha(hud), kWhite.alpha(hud));
@@ -719,13 +840,18 @@ void App::drawAvatar(float a) {
 
 void App::drawDiagnostics(float a) {
     static const struct { const char *id, *es, *en; } names[] = {
+        {"system", "Sistema", "System"}, {"mode", "Modo", "Mode"}, {"libraries", "Bibliotecas", "Libraries"},
         {"display", "Pantalla", "Display"}, {"room", "Habitación elegida", "Chosen room"},
         {"room_decoder", "Decodificador en uso", "Decoder in use"}, {"decoder_sw", "H.264 por software", "H.264 in software"},
         {"decoder_hw", "H.264 por hardware", "H.264 in hardware"}, {"audio_out", "Salida de audio", "Audio output"},
-        {"microphone", "Micrófono", "Microphone"}, {"network", "Red", "Network"}, {"tls", "TLS", "TLS"},
-        {"ble_central", "Bluetooth LE central", "Bluetooth LE central"}, {"ble_peripheral", "Bluetooth LE periférico", "Bluetooth LE peripheral"},
+        {"microphone", "Micrófono", "Microphone"}, {"network", "Red", "Network"}, {"sockets", "Sockets", "Sockets"}, {"clock", "Reloj", "Clock"}, {"roots", "Certificados raíz", "Root certificates"},
+        {"dns_api", "DNS api.muse.ai", "DNS api.muse.ai"}, {"tls_api", "TLS api.muse.ai", "TLS api.muse.ai"},
+        {"dns_link", "DNS hatch.metaaivm.com", "DNS hatch.metaaivm.com"}, {"tls_link", "TLS hatch.metaaivm.com", "TLS hatch.metaaivm.com"},
+        {"tls_check", "Rechazo de certificado falso", "False certificate refused"},
+        {"ble_central", "Bluetooth LE central", "Bluetooth LE central"}, {"ble_scan", "Bluetooth LE: escaneo", "Bluetooth LE: scan"}, {"ble_peripheral", "Bluetooth LE periférico", "Bluetooth LE peripheral"},
         {"link_setup", "Emparejamiento (núcleo del SDK)", "Pairing (the SDK's core)"}, {"muse", "Conexión con Muse", "Link to Muse"},
-        {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}};
+        {"sdk_token", "SDK token", "SDK token"}, {"pairing", "Emparejamiento", "Pairing"}, {"vault", "Almacén cifrado", "Encrypted store"},
+        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
     const char* const tags[] = {tr("Disponible", "Available"), tr("No soportado", "Not supported"), tr("Por verificar", "To be verified"), "Error"};
     static const Color tones[] = {{.38f, .93f, .66f, 1}, {.58f, .63f, .72f, 1}, {1, .80f, .42f, 1}, {1, .47f, .50f, 1}};
     const Rect panel{40, 104, 1200, 552};
@@ -738,7 +864,11 @@ void App::drawDiagnostics(float a) {
         x += canvas_.textWidth(t, Font::Bold, 16) + 46;
     }
     const bool testing = decoderTest_.result().state == diag::DecoderTest::State::Running;
-    if (testing) canvas_.text(panel.x + panel.w - 28, panel.y + 32, tr("Probando el decodificador…", "Testing the decoder…"), Font::Bold, 16, accent_.alpha(a), Align::Right);
+    if (checking_) {
+        const Rect bar{panel.x + panel.w - 268, panel.y + 28, 240, 8};
+        canvas_.round(bar, 4, Color{1, 1, 1, .14f * a}, Color{1, 1, 1, .14f * a});
+        canvas_.round({bar.x, bar.y, std::max(8.f, bar.w * checkup_.progress()), 8}, 4, accent_.alpha(a), accent_.alpha(a));
+    } else if (testing) canvas_.text(panel.x + panel.w - 28, panel.y + 32, tr("Probando el decodificador…", "Testing the decoder…"), Font::Bold, 16, accent_.alpha(a), Align::Right);
     int row = 0, index = 0;
     for (const auto& name : names) {
         const diag::Item* item = report_.find(name.id);
@@ -758,9 +888,9 @@ void App::drawDiagnostics(float a) {
         const float track = float(kDiagRows) * 48 - 8, h = track * kDiagRows / float(total);
         canvas_.round({panel.x + panel.w - 10, panel.y + 62 + (track - h) * float(diagTop_) / float(total - kDiagRows), 4, h}, 2, Color{1, 1, 1, .3f * a}, Color{1, 1, 1, .3f * a});
     }
-    drawHints({{"A", tr("Repetir", "Run again")}, {"X", tr("Probar software", "Test software")}, {"Y", tr("Probar hardware", "Test hardware")}, {"−", tr("Guardar informe", "Save report")}}, a);
+    drawHints({{"A", tr("Prueba completa", "Full test")}, {"X", tr("Probar software", "Test software")}, {"Y", tr("Probar hardware", "Test hardware")}, {"−", tr("Guardar informe", "Save report")}}, a);
     // The hints are also buttons for a finger.
-    const float w[] = {130, 200, 200, 210};
+    const float w[] = {190, 200, 200, 210};
     const int ids[] = {kChecks, kTestSoft, kTestHard, kSave};
     float hx = 34;
     for (int i = 0; i < 4; i++) {
@@ -777,11 +907,12 @@ void App::drawSettings(float a) {
                                   std::to_string(config_.volume) + " %",
                                   config_.movingSky ? tr("En movimiento", "Moving") : tr("Quieta", "Still"),
                                   config_.intro ? tr("Sí", "On") : "No",
+                                  config_.stats ? tr("Sí", "On") : "No",
                                   config_.decoder == DecoderChoice::Hardware ? tr("Hardware (experimental)", "Hardware (experimental)") : "Software (FFmpeg)"};
     const char* const names[] = {tr("Idioma", "Language"), tr("Sonido", "Sound"), tr("Volumen", "Volume"), "Aurora",
-                                 tr("Introducción", "Opening"), tr("Decodificador de vídeo", "Video decoder")};
-    for (int i = 0; i < 6; i++) {
-        const Rect r{panel.x + 18, panel.y + 18 + float(i) * 74, panel.w - 36, 68};
+                                 tr("Introducción", "Opening"), tr("Datos a pantalla completa", "Figures at full screen"), tr("Decodificador de vídeo", "Video decoder")};
+    for (int i = 0; i < 7; i++) {
+        const Rect r{panel.x + 18, panel.y + 16 + float(i) * 64, panel.w - 36, 59};
         const bool on = i == setting_;
         canvas_.round(r, 19, Color{1, 1, 1, (on ? .13f : .045f) * a}, Color{1, 1, 1, (on ? .10f : .045f) * a});
         if (on) canvas_.outline(r, 19, 2, accent_.alpha(a));

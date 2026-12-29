@@ -16,7 +16,8 @@
 namespace mnx::platform {
 namespace {
 constexpr char kData[] = "sdmc:/switch/MuseNX2/";
-bool romfs = false, nifm = false, psm = false;
+bool romfs = false, nifm = false, psm = false, sockets = false;
+Result socketsResult = 0;
 SDL_atomic_t workers;
 
 std::string code(Result rc) {
@@ -30,6 +31,8 @@ bool init() {
     romfs = R_SUCCEEDED(romfsInit());
     nifm = R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
     psm = R_SUCCEEDED(psmInitialize());
+    socketsResult = socketInitializeDefault();
+    sockets = R_SUCCEEDED(socketsResult);
     mkdir("sdmc:/switch", 0777);
     mkdir("sdmc:/switch/MuseNX2", 0777);
     mkdir("sdmc:/switch/MuseNX2/rooms", 0777);
@@ -37,10 +40,11 @@ bool init() {
 }
 
 void exit() {
+    if (sockets) socketExit();
     if (psm) psmExit();
     if (nifm) nifmExit();
     if (romfs) romfsExit();
-    psm = nifm = romfs = false;
+    psm = nifm = romfs = sockets = false;
 }
 
 const char* name() { return "Nintendo Switch 2"; }
@@ -102,36 +106,105 @@ bool memory(uint64_t& used, uint64_t& total) {
            R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0));
 }
 
-void probe(diag::Report& report) {
-    using diag::Status;
-    Result rc = sslInitialize(1);
+std::string deviceSecret() {
+    SetSysSerialNumber serial{};
+    Result rc = setsysInitialize();
     if (R_SUCCEEDED(rc)) {
-        SslContext context;
-        rc = sslCreateContext(&context, SslVersion_TlsV12);
-        if (R_SUCCEEDED(rc)) sslContextClose(&context);
-        sslExit();
+        rc = setsysGetSerialNumber(&serial);
+        setsysExit();
     }
-    // The service answers; that a server is reached and verified is another matter, and 0.2.0's.
-    if (R_SUCCEEDED(rc))
-        report.set("tls", Status::Pending, "ssl: context TLS 1.2 OK, no server tried");
-    else
-        report.set("tls", Status::Error, "ssl " + code(rc));
+    // With no serial the vault still encrypts, but a copy would open on another console: it is said in the report.
+    return R_SUCCEEDED(rc) && serial.number[0] ? std::string(serial.number, strnlen(serial.number, sizeof serial.number)) : "";
+}
 
-    rc = btInitialize();
-    if (R_SUCCEEDED(rc)) btExit();
-    if (R_SUCCEEDED(rc))
-        report.set("ble_central", Status::Pending, "bt: service open, no scan tried");
-    else
-        report.set("ble_central", Status::Error, "bt " + code(rc));
+std::string localAddress() {
+    u32 ip = 0;
+    if (!nifm || R_FAILED(nifmGetCurrentIpAddress(&ip)) || !ip) return "";
+    char text[20];
+    SDL_snprintf(text, sizeof text, "%u.%u.%u.%u", ip & 255, ip >> 8 & 255, ip >> 16 & 255, ip >> 24);
+    return text;
+}
 
-    // Pairing needs the console to be the peripheral (a GATT server that advertises). libounce declares those calls in
-    // btdrv, a service of the system's; this only asks whether it opens. It changes nothing in the radio.
+bool askText(const std::string& title, size_t most, std::string& out) {
+    SwkbdConfig keyboard;
+    if (R_FAILED(swkbdCreate(&keyboard, 0))) return false;
+    std::string text(most + 1, '\0');
+    swkbdConfigMakePresetDefault(&keyboard);
+    swkbdConfigSetHeaderText(&keyboard, title.c_str());
+    swkbdConfigSetStringLenMax(&keyboard, u32(most));
+    const Result rc = swkbdShow(&keyboard, &text[0], text.size());
+    swkbdClose(&keyboard);
+    if (R_SUCCEEDED(rc)) out = text.c_str();
+    std::memset(&text[0], 0, text.size());
+    return R_SUCCEEDED(rc);
+}
+
+void describe(diag::Report& report) {
+    using diag::Status;
+    u64 mask = 0;
+    int cores = 0;
+    if (R_SUCCEEDED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)))
+        for (int i = 0; i < 64; i++) cores += int(mask >> i & 1);
+    const AppletType type = appletGetAppletType();
+    report.set("system", Status::Available,
+               "firmware " + firmware() + ", " + std::to_string(cores) + " cores, " + (docked() ? "docked, " : "handheld, ") +
+                   (type == AppletType_Application || type == AppletType_SystemApplication ? "application" : "applet " + std::to_string(int(type))));
+    // An applet has little memory, and several videos may not fit.
+    report.set("mode", type == AppletType_Application || type == AppletType_SystemApplication ? Status::Available : Status::Pending,
+               type == AppletType_Application || type == AppletType_SystemApplication ? "" : "applet mode: less memory");
+    report.set("sockets", sockets ? Status::Available : Status::Error, sockets ? localAddress() : code(socketsResult));
+    report.set("vault_key", deviceSecret().empty() ? Status::Pending : Status::Available, deviceSecret().empty() ? "not tied to this console" : "");
+}
+
+void probeBluetooth(diag::Report& report) {
+    using diag::Status;
+    // The services of any application (btm:u): scanning for devices, which is what a central does first.
+    Result rc = btmuInitialize();
+    if (R_FAILED(rc)) {
+        report.set("ble_central", Status::Error, "btmuInitialize " + code(rc));
+        report.set("ble_scan", Status::Error, "no service");
+    } else {
+        report.set("ble_central", Status::Available, "btm:u open");
+        BtdrvBleAdvertisePacketParameter filter{};
+        std::string how;
+        bool found = false;
+        for (u16 id : {u16(1), u16(0xffff)}) {  // the two that libounce documents
+            rc = btmuGetBleScanFilterParameter(id, &filter);
+            how += "filter " + std::to_string(id) + " " + code(rc) + "; ";
+            if (R_SUCCEEDED(rc)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            report.set("ble_scan", Status::Error, how);
+        } else {
+            Event event{};
+            const Result events = btmuAcquireBleScanEvent(&event);
+            rc = btmuStartBleScanForGeneral(filter);
+            how += "start " + code(rc) + "; event " + code(events);
+            if (R_SUCCEEDED(rc)) {
+                bool signalled = false;
+                if (R_SUCCEEDED(events)) signalled = R_SUCCEEDED(eventWait(&event, 3'000'000'000ull));
+                else svcSleepThread(3'000'000'000ll);
+                static BtdrvBleScanResult results[10];
+                u8 total = 0;
+                const Result got = btmuGetBleScanResultsForGeneral(results, 10, &total);
+                const Result stop = btmuStopBleScanForGeneral();
+                how += std::string(signalled ? " signalled" : " silent") + "; results " + code(got) + ", " + std::to_string(int(total)) + "; stop " + code(stop);
+                rc = got;
+            }
+            if (R_SUCCEEDED(events)) eventClose(&event);
+            report.set("ble_scan", R_SUCCEEDED(rc) ? Status::Available : Status::Error, how);
+        }
+        btmuExit();
+    }
+    // The other role, which pairing needs. The service is asked whether it opens and no more: libounce's btdrv.h says
+    // of its calls to add a GATT service and characteristics "Broken behaviour due to internal bugs", has none to send
+    // a notification, and a mistake there can cut the controllers, which use this same radio.
     rc = btdrvInitialize();
     if (R_SUCCEEDED(rc)) btdrvExit();
-    if (R_SUCCEEDED(rc))
-        report.set("ble_peripheral", Status::Pending, "btdrv: service open, GATT server not tried");
-    else
-        report.set("ble_peripheral", Status::Error, "btdrv " + code(rc));
+    report.set("ble_peripheral", Status::Unsupported, "btdrv " + code(rc) + "; libounce: no GATT notify");
 }
 }  // namespace mnx::platform
 

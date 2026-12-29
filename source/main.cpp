@@ -32,8 +32,7 @@ int main(int, char**) {
     {
         SystemClock clock;
         ui::InputReader reader;
-        // No transport to Muse in this version: the session says so, and nothing pretends to be connected.
-        ui::App app(renderer, clock, nullptr, audio::makeCaptureDevice());
+        ui::App app(renderer, clock, nullptr, audio::makeCaptureDevice(), true);
         while (app.frame(reader.read(1920, 1080))) {
         }
     }

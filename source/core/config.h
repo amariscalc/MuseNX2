@@ -12,6 +12,8 @@ struct Config {
     bool intro = true;
     bool movingSky = true;
     bool sound = true;
+    bool stats = false;      // the player's figures over the full screen
+    bool setupDone = false;  // the first-run assistant
     int volume = 80;  // 0 to 100
     std::string lastRoom;
 

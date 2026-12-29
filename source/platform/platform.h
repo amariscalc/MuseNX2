@@ -32,6 +32,8 @@ std::string localAddress();                   // in the local network, "" withou
 bool askText(const std::string& title, size_t most, std::string& out);  // the console's keyboard
 bool memory(uint64_t& used, uint64_t& total);
 
-// Checks that only make sense on this machine: TLS, Bluetooth... Each one closes what it opens.
-void probe(diag::Report& report);
+// What the system says about itself.
+void describe(diag::Report& report);
+// Takes some seconds: a worker calls it. It listens and changes nothing, so the controllers go on.
+void probeBluetooth(diag::Report& report);
 }  // namespace mnx::platform
