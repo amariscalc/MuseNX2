@@ -110,14 +110,21 @@ void Output::mix(int16_t* out, size_t frames) {
     else
         std::fill(out, out + frames * 2, int16_t(0));
     double energy = 0;
+    // The room steps back while Muse speaks.
+    const float target = voice_.speaking() ? roomTarget_ * .25f : roomTarget_;
     for (size_t i = 0; i < frames; i++) {
-        roomGain_ += std::clamp(roomTarget_ - roomGain_, -kRamp, kRamp);  // no clicks
+        roomGain_ += std::clamp(target - roomGain_, -kRamp, kRamp);  // no clicks
         float cue = cueAt_ < cue_.size() ? float(cue_[cueAt_++]) : 0;
         for (int c = 0; c < 2; c++) {
-            float v = (float(out[i * 2 + size_t(c)]) * roomGain_ + cue) * volume_;
+            float v = (float(out[i * 2 + size_t(c)]) * roomGain_ + cue);
             out[i * 2 + size_t(c)] = int16_t(std::clamp(v, -32768.f, 32767.f));
-            energy += double(v) * v;
         }
+    }
+    voice_.mix(out, frames);
+    for (size_t i = 0; i < frames * 2; i++) {
+        const float v = float(out[i]) * volume_;
+        out[i] = int16_t(v);
+        energy += double(v) * v;
     }
     level_ = std::min(1.f, float(std::sqrt(energy / double(std::max<size_t>(1, frames * 2))) / 32768 * 4));
 }

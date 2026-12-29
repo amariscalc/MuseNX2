@@ -2,6 +2,8 @@
 // H.264 with FFmpeg on the CPU.
 #include "media/video_decoder.h"
 
+#include <atomic>
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/pixdesc.h>
@@ -69,6 +71,8 @@ public:
         return DecodeStatus::Ok;
     }
 
+    void setHurry(bool hurry) override { codec_->skip_frame = hurry ? AVDISCARD_NONREF : AVDISCARD_DEFAULT; }
+
     bool flush() override {
         avcodec_flush_buffers(codec_);
         return true;
@@ -103,6 +107,13 @@ private:
 }  // namespace
 
 std::unique_ptr<VideoDecoder> makeSoftwareDecoder() { return std::make_unique<SoftwareDecoder>(); }
+
+namespace {
+std::atomic<int> failures{0};
+}
+void hardwareFailed() { failures++; }
+int hardwareFailures() { return failures; }
+std::unique_ptr<VideoDecoder> makeRoomHardwareDecoder() { return failures >= 2 ? nullptr : makeHardwareDecoder(); }
 
 #ifndef __SWITCH2__
 std::unique_ptr<VideoDecoder> makeHardwareDecoder() { return nullptr; }

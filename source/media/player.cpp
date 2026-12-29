@@ -60,14 +60,16 @@ void Player::run() {
     bool any = false;
     AudioChunk sound;
     for (;;) {
-        bool audible;
+        bool audible, hurry;
         {
             Lock lock(mutex_);
             while (!stop_ && queue_.full()) changed_.wait(mutex_, 200);
             if (stop_) return;
             audible = audible_;
+            hurry = hurry_;
         }
         clip.setAudioWanted(audible);
+        clip.setHurry(hurry);
         VideoFrame frame;
         const double began = clock_.now();
         switch (clip.next(frame, sound)) {
@@ -78,6 +80,7 @@ void Player::run() {
                 const double ms = (clock_.now() - began) * 1000;
                 Lock lock(mutex_);
                 stats_.decoded++;
+                stats_.worstMs = std::max(stats_.worstMs, ms);
                 stats_.decodeMs += (ms - stats_.decodeMs) * (stats_.decoded == 1 ? 1 : 0.05);
                 info_.decoder = clip.info().decoder;
                 fallback_ = clip.fallbackReason();
@@ -150,6 +153,7 @@ bool Player::update() {
             since_ = clock_.now();
             stats_.slips++;
         }
+        hurry_ = queue_.size() < 2;  // about to run out
         current_ = queue_.pop();
         while (!queue_.empty() && queue_.front().timeline <= now) {
             current_ = queue_.pop();
@@ -183,6 +187,7 @@ PlayerStats Player::stats() const {
     Lock lock(mutex_);
     PlayerStats s = stats_;
     s.queued = queue_.size();
+    s.bytes = queue_.bytes() + (hasFrame_ ? current_.bytes() : 0);
     return s;
 }
 

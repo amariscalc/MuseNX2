@@ -51,6 +51,9 @@ public:
     const std::string& error() const { return error_; }
     // Why the hardware decoder was left; empty if it was not.
     const std::string& fallbackReason() const { return fallback_; }
+    void setHurry(bool hurry) {
+        if (video_) video_->setHurry(hurry);
+    }
     void setAudioWanted(bool wanted) { audioWanted_ = wanted; }
 
 private:

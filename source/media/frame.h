@@ -18,6 +18,10 @@ struct VideoFrame {
     double timeline = 0;  // seconds since the player started, across loops
     double duration = 0;
     std::shared_ptr<void> owner;
+    size_t bytes() const {
+        const size_t chroma = size_t(height + 1) / 2;
+        return size_t(stride[0]) * size_t(height) + size_t(stride[1]) * chroma + (format == PixelFormat::Nv12 ? 0 : size_t(stride[2]) * chroma);
+    }
 };
 
 // A bounded queue: its limit is what bounds the memory of a room. It has no lock of its own (Player has one).
@@ -32,6 +36,11 @@ public:
         if (full()) return false;
         frames_.push_back(std::move(frame));
         return true;
+    }
+    size_t bytes() const {
+        size_t n = 0;
+        for (const VideoFrame& f : frames_) n += f.bytes();
+        return n;
     }
     const VideoFrame& front() const { return frames_.front(); }
     VideoFrame pop() {

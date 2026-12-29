@@ -19,6 +19,11 @@ public:
     // Shows the video of a state, or the usual loop when the room has none. The one before stays, paused, so that
     // coming back goes on where it was.
     void setClip(const std::string& name, bool night);
+    // Opens a state's video and decodes its first pictures, so that it comes in with no wait. It does not play.
+    void preload(const std::string& name, bool night);
+    // Closes every video but the usual loop, or all of them: for the rooms that are far.
+    void release(bool all);
+    size_t bytes() const;
     void update(SDL_Renderer* renderer);
     void draw(Canvas& canvas, const Rect& r, float radius, float light, float alpha);
     // Where a point of the video (0 to 1) falls when the video fills `r`.

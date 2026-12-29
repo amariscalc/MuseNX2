@@ -66,6 +66,7 @@ bool Clip::open(const std::string& path, const DecoderFactory& hardware, std::st
         isHardware_ = video_->open(par, s->time_base, info_.fps, why);
         if (!isHardware_) {
             fallback_ = why;
+            hardwareFailed();
             logf("hardware decoder not used: %s", why.c_str());
             video_.reset();
         }
@@ -144,6 +145,7 @@ bool Clip::seekStart() {
 bool Clip::useSoftware(const std::string& why) {
     logf("hardware decoder left at %.3f s: %s", lastPts_, why.c_str());
     fallback_ = why;
+    hardwareFailed();
     isHardware_ = false;
     video_ = makeSoftwareDecoder();
     const AVStream* s = format_->streams[videoStream_];

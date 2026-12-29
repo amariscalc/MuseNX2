@@ -31,6 +31,30 @@ void RoomView::setClip(const std::string& name, bool night) {
     if (playing_) t->player->play();
 }
 
+void RoomView::preload(const std::string& name, bool night) {
+    const std::string file = room_.clip(name, night);
+    if (!file.empty()) track(file);
+}
+
+void RoomView::release(bool all) {
+    if (playing_) return;
+    if (all) {
+        shown_ = wanted_ = before_ = nullptr;
+        tracks_.clear();
+        return;
+    }
+    for (auto i = tracks_.begin(); i != tracks_.end();) {
+        Track* t = i->second.get();
+        i = t == shown_ || t == wanted_ || t == before_ ? std::next(i) : tracks_.erase(i);
+    }
+}
+
+size_t RoomView::bytes() const {
+    size_t n = 0;
+    for (auto& [file, t] : tracks_) n += t->player->stats().bytes;
+    return n;
+}
+
 void RoomView::setPlaying(bool playing) {
     if (playing == playing_) return;
     playing_ = playing;

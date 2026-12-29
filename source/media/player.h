@@ -13,7 +13,8 @@ namespace mnx::media {
 struct PlayerStats {
     uint64_t decoded = 0, presented = 0, dropped = 0, loops = 0, slips = 0;
     double decodeMs = 0;  // moving average for one picture
-    size_t queued = 0;
+    double worstMs = 0;     // the slowest picture
+    size_t queued = 0, bytes = 0;  // decoded pictures that wait, and the memory they and the one that shows take
     int opens = 0;        // files opened since it was made: a player that never restarts stays at 1
 };
 
@@ -71,7 +72,7 @@ private:
     ClipInfo info_;
     PlayerStats stats_;
     double base_ = 0, since_ = 0;  // timeline: base_ + (now - since_) while it plays
-    bool started_ = false, playing_ = false, stop_ = false, audible_ = false;
+    bool started_ = false, playing_ = false, stop_ = false, hurry_ = false, audible_ = false;
 
     audio::PcmRing ring_;
     int64_t cursor_ = -1;  // audio thread only

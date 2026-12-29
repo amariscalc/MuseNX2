@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/voice.h"
 #include "avatar/avatar.h"
 #include "core/sync.h"
 
@@ -27,6 +28,7 @@ public:
     void setVolume(float volume);  // 0 to 1
     void play(avatar::Cue cue);
 
+    Voice& voice() { return voice_; }
     double latency() const { return latency_; }  // seconds from the mix to the speaker, as SDL's buffers give it
     float level() const;                         // 0 to 1, of what sounds now
     uint64_t callbacks() const;
@@ -39,7 +41,8 @@ private:
     SDL_AudioDeviceID device_ = 0;
     mutable Mutex mutex_;
     media::Player* room_ = nullptr;
-    std::vector<int16_t> cue_, block_;
+    std::vector<int16_t> cue_;
+    Voice voice_;
     size_t cueAt_ = 0;
     float volume_ = .8f, roomGain_ = 0, roomTarget_ = 1, level_ = 0;
     double latency_ = 0;
