@@ -1,0 +1,27 @@
+# MuseNX2 on a computer, for development and tests: make -f Makefile.host [test]
+V := third_party/muse-gadget-sdk/xplat/mg_link_setup
+OUT ?= build/host
+PKG := sdl2 libavformat libavcodec libswscale libswresample libavutil
+CPPFLAGS := -Isource -Ithird_party/stb -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols -DMUSENX2_VERSION='"$(shell cat VERSION)"' $(shell pkg-config --cflags $(PKG))
+OPT ?= -O1 -g
+CXXFLAGS := -std=gnu++17 $(OPT) -Wall -Wextra
+CFLAGS := -std=c99 $(OPT)
+LIBS := $(shell pkg-config --libs $(PKG)) -lm
+SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c)
+LIB := $(patsubst %,$(OUT)/%.o,$(filter-out source/main.cpp,$(wildcard source/*/*.cpp)) $(SDK))
+all: $(OUT)/musenx2
+$(OUT)/musenx2: $(OUT)/source/main.cpp.o $(LIB)
+	$(CXX) $(OPT) $^ $(LIBS) -o $@
+.PHONY: $(OUT)/tests
+$(OUT)/tests: $(OUT)/tests/tests.cpp.o $(LIB)
+	$(CXX) $(OPT) $^ $(LIBS) -o $(OUT)/run-tests
+test: $(OUT)/tests
+	MUSENX2_DATA=$(OUT)/data $(OUT)/run-tests
+$(OUT)/%.cpp.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -c $< -o $@
+$(OUT)/%.c.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -c $< -o $@
+-include $(shell find $(OUT) -name '*.d' 2>/dev/null)
+.PHONY: all test

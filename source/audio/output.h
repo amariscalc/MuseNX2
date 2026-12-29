@@ -1,0 +1,48 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+#pragma once
+#include <SDL2/SDL.h>
+
+#include <string>
+#include <vector>
+
+#include "avatar/avatar.h"
+#include "core/sync.h"
+
+namespace mnx::media {
+class Player;
+}
+
+namespace mnx::audio {
+// The speaker: the sound of one room and the avatar's cues, mixed at 48 kHz stereo.
+class Output {
+public:
+    ~Output() { close(); }
+    bool open(std::string& error);
+    void close();
+    bool isOpen() const { return device_ != 0; }
+
+    // The room that is heard. The player must be taken out (null) before it is destroyed.
+    // `gain` may change with the same player: the sound goes on, louder or softer.
+    void setRoom(media::Player* player, float gain = 1);
+    void setVolume(float volume);  // 0 to 1
+    void play(avatar::Cue cue);
+
+    double latency() const { return latency_; }  // seconds from the mix to the speaker, as SDL's buffers give it
+    float level() const;                         // 0 to 1, of what sounds now
+    uint64_t callbacks() const;
+
+    // Mixes one block; the device calls it, and so do the tests.
+    void mix(int16_t* out, size_t frames);
+    static std::vector<int16_t> synthesize(avatar::Cue cue);  // mono, 48 kHz
+
+private:
+    SDL_AudioDeviceID device_ = 0;
+    mutable Mutex mutex_;
+    media::Player* room_ = nullptr;
+    std::vector<int16_t> cue_, block_;
+    size_t cueAt_ = 0;
+    float volume_ = .8f, roomGain_ = 0, roomTarget_ = 1, level_ = 0;
+    double latency_ = 0;
+    uint64_t callbacks_ = 0;
+};
+}  // namespace mnx::audio

@@ -1,0 +1,34 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+#include "diagnostics/report.h"
+
+// All that depends on the machine. switch2.cpp is the console and host.cpp a computer, for development and tests.
+namespace mnx::platform {
+bool init();
+void exit();
+
+const char* name();
+std::string assetPath(const std::string& relative);  // read only: RomFS on the console
+std::string dataPath(const std::string& relative);   // the user's: /switch/MuseNX2/ on the card
+std::string firmware();
+
+// Called by each worker thread when it starts: spreads the decoders over the cores that the drawing does not use.
+void enterWorker();
+
+struct Network {
+    bool known = false, up = false, wifi = false;
+    int bars = 0;  // 0 to 3
+};
+Network network();
+int battery(bool& charging);  // percent, or -1
+bool docked();
+bool randomBytes(uint8_t* out, size_t size);  // from the system's secure source
+bool memory(uint64_t& used, uint64_t& total);
+
+// Checks that only make sense on this machine: TLS, Bluetooth... Each one closes what it opens.
+void probe(diag::Report& report);
+}  // namespace mnx::platform

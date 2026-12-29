@@ -1,0 +1,109 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+#include "rooms/room.h"
+
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+
+#include "core/ini.h"
+
+namespace mnx::rooms {
+namespace {
+bool isFile(const std::string& path) {
+    struct stat s;
+    return stat(path.c_str(), &s) == 0 && S_ISREG(s.st_mode);
+}
+
+float number(const Ini& ini, const char* key, float fallback, float low, float high) {
+    std::string s = ini.get(key);
+    char* end = nullptr;
+    float v = std::strtof(s.c_str(), &end);
+    return s.empty() || *end || !(v >= low && v <= high) ? fallback : v;
+}
+}  // namespace
+
+bool isNight(int hour) { return hour >= 18 || hour < 6; }
+
+std::string Room::clip(const std::string& name, bool night) const {
+    if (night) {
+        auto dark = clips.find(name + "-night");
+        if (dark != clips.end()) return path + "/" + dark->second;
+    }
+    auto it = clips.find(name);
+    return it == clips.end() ? "" : path + "/" + it->second;
+}
+
+bool loadRoom(const std::string& folder, Room& out, std::string& error) {
+    out = Room();
+    out.path = folder;
+    size_t slash = folder.find_last_of("/:");
+    out.id = slash == std::string::npos ? folder : folder.substr(slash + 1);
+    Ini ini;
+    Ini::load(folder + "/room.ini", ini);  // a folder with only its videos is a room too
+    static const char* const names[] = {"loop", "connect", "listen", "think", "speak", "sleep"};
+    for (const char* name : names)
+        for (const char* when : {"", "-night"}) {
+            std::string key = std::string(name) + when, file = ini.get(key, key + ".mp4");
+            // Only files of this folder.
+            if (file.find('/') == std::string::npos && file.find('\\') == std::string::npos &&
+                file.find(':') == std::string::npos && isFile(folder + "/" + file))
+                out.clips[key] = file;
+        }
+    if (!out.clips.count("loop")) {
+        error = "loop.mp4";
+        return false;
+    }
+    out.titleEn = ini.get("title", out.id);
+    out.titleEs = ini.get("title_es", out.titleEn);
+    out.textEn = ini.get("text");
+    out.textEs = ini.get("text_es", out.textEn);
+    unsigned r, g, b;
+    std::string color = ini.get("accent");
+    if (color.size() == 7 && std::sscanf(color.c_str(), "#%2x%2x%2x", &r, &g, &b) == 3) {
+        out.r = float(r) / 255;
+        out.g = float(g) / 255;
+        out.b = float(b) / 255;
+    }
+    out.drawnAvatar = ini.get("avatar") == "drawn";
+    out.avatarX = number(ini, "avatar_x", out.avatarX, 0, 1);
+    out.avatarY = number(ini, "avatar_y", out.avatarY, 0, 1);
+    out.avatarSize = number(ini, "avatar_size", out.avatarSize, .02f, 1);
+    return true;
+}
+
+int Catalog::find(const std::string& id) const {
+    for (size_t i = 0; i < rooms.size(); i++)
+        if (rooms[i].id == id) return int(i);
+    return -1;
+}
+
+void Catalog::scan(const std::string& folder, bool fromUser) {
+    DIR* d = opendir(folder.c_str());
+    if (!d) return;
+    std::vector<std::string> names;
+    while (dirent* e = readdir(d)) {
+        std::string name = e->d_name;
+        struct stat s;
+        if (name[0] != '.' && stat((folder + "/" + name).c_str(), &s) == 0 && S_ISDIR(s.st_mode)) names.push_back(name);
+    }
+    closedir(d);
+    std::sort(names.begin(), names.end());
+    for (const std::string& name : names) {
+        Room room;
+        std::string error;
+        if (!loadRoom(folder + "/" + name, room, error)) {
+            problems.push_back(name + ": " + error);
+            continue;
+        }
+        room.fromUser = fromUser;
+        int old = find(room.id);
+        if (old >= 0)
+            rooms[size_t(old)] = room;
+        else
+            rooms.push_back(room);
+    }
+}
+}  // namespace mnx::rooms

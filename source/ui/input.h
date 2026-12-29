@@ -1,0 +1,41 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+#pragma once
+#include <SDL2/SDL.h>
+
+#include <vector>
+
+namespace mnx::ui {
+enum class Button { A, B, X, Y, L, R, Plus, Minus, Left, Up, Right, Down };
+
+struct Touch {
+    enum class Kind { Down, Move, Up } kind;
+    float x, y;  // in 1280 x 720
+};
+
+struct Input {
+    std::vector<Button> pressed;
+    std::vector<Touch> touches;
+    bool quit = false, hidden = false, shown = false;
+    bool has(Button b) const {
+        for (Button p : pressed)
+            if (p == b) return true;
+        return false;
+    }
+};
+
+// SDL's events as MuseNX2's input: Joy-Con (as a pair or in the console), a Pro Controller and the touch screen. On a
+// computer, the keyboard and the mouse.
+class InputReader {
+public:
+    InputReader();
+    ~InputReader();
+    Input read(float width, float height);
+
+private:
+    void stick(int axis, int value, Input& input);
+    std::vector<SDL_Joystick*> pads_;
+    int stick_[2] = {};
+    Uint64 repeatAt_ = 0;
+    SDL_FingerID finger_ = -1;
+};
+}  // namespace mnx::ui

@@ -1,0 +1,106 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+#pragma once
+#include <SDL2/SDL.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "media/frame.h"
+#include "stb_truetype.h"
+
+namespace mnx::ui {
+struct Rect {
+    float x = 0, y = 0, w = 0, h = 0;
+    float cx() const { return x + w / 2; }
+    float cy() const { return y + h / 2; }
+    bool has(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; }
+};
+Rect mix(const Rect& a, const Rect& b, float v);
+
+struct Color {
+    float r = 1, g = 1, b = 1, a = 1;
+    Color alpha(float v) const { return {r, g, b, a * v}; }
+};
+Color mix(const Color& a, const Color& b, float v);
+float clamp01(float v);
+float ease(float v);  // smooth from 0 to 1
+
+enum class Font { Regular, Bold };
+enum class Align { Left, Center, Right };
+
+// Draws in 1280 x 720 whatever the size of the screen. Everything is triangles through SDL_RenderGeometry, with edges
+// that fade over a pixel, so that a video can have round corners and grow without a mask or a copy.
+class Canvas {
+public:
+    explicit Canvas(SDL_Renderer* renderer);
+    ~Canvas();
+    Canvas(const Canvas&) = delete;
+    Canvas& operator=(const Canvas&) = delete;
+
+    bool loadFont(Font font, const std::string& path);
+    void begin();  // measures the screen
+    void end();
+
+    void fill(const Rect& r, Color top, Color bottom);
+    void round(const Rect& r, float radius, Color top, Color bottom);
+    void outline(const Rect& r, float radius, float width, Color color);
+    void ellipse(float cx, float cy, float rx, float ry, Color inside, Color edge);  // from its centre to its edge
+    void glow(float cx, float cy, float rx, float ry, Color color);                  // adds light
+    void stroke(const std::vector<SDL_FPoint>& points, float width, Color from, Color to, float progress = 1);
+    // `source`, 0 to 1, is the part of the texture that shows.
+    void image(SDL_Texture* texture, const Rect& r, float radius, const Rect& source, float alpha = 1, float light = 1);
+
+    float textWidth(const std::string& text, Font font, float size);
+    // Cuts with an ellipsis at `width` (0: no limit). y is the middle of the letters.
+    void text(float x, float y, const std::string& text, Font font, float size, Color color, Align align = Align::Left,
+              float width = 0);
+
+    SDL_Renderer* renderer() const { return renderer_; }
+    float scale() const { return scale_; }
+
+private:
+    struct Glyph {
+        float u0, v0, u1, v1, x, y, w, h, advance;
+    };
+    struct Face {
+        std::vector<unsigned char> data;
+        stbtt_fontinfo info{};
+        bool ok = false;
+        std::map<uint32_t, Glyph> glyphs;  // by size in pixels and code
+    };
+    const Glyph* glyph(Font font, int pixels, uint32_t code);
+    void draw(SDL_Texture* texture, const std::vector<SDL_Vertex>& vertices, const std::vector<int>& indices,
+              SDL_BlendMode mode);
+    std::vector<SDL_FPoint> corners(const Rect& r, float radius) const;
+
+    SDL_Renderer* renderer_;
+    float scale_ = 1.5f;
+    Face faces_[2];
+    SDL_Texture* atlas_ = nullptr;
+    int penX_ = 1, penY_ = 1, row_ = 0;
+    std::vector<SDL_Vertex> vertices_;
+    std::vector<int> indices_;
+};
+
+// The picture of a player on the GPU. The texture is made once for each size and format, and only a new picture is
+// uploaded; the same one draws the card and the full screen.
+class VideoTexture {
+public:
+    ~VideoTexture() { release(); }
+    VideoTexture() = default;
+    VideoTexture(const VideoTexture&) = delete;
+    VideoTexture& operator=(const VideoTexture&) = delete;
+    bool upload(SDL_Renderer* renderer, const media::VideoFrame& frame);
+    void release();
+    SDL_Texture* get() const { return texture_; }
+    int width() const { return width_; }
+    int height() const { return height_; }
+    int created() const { return created_; }
+
+private:
+    SDL_Texture* texture_ = nullptr;
+    int width_ = 0, height_ = 0, created_ = 0;
+    media::PixelFormat format_ = media::PixelFormat::Yuv420;
+};
+}  // namespace mnx::ui
