@@ -6,3 +6,6 @@ dist/
 *.nacp
 __pycache__/
 third_party/muse-gadget-sdk/xplat/mg_link_setup/tests/build/
+sdk_token.txt
+vault.bin
+*.pem.key

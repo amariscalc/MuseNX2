@@ -27,6 +27,9 @@ Network network();
 int battery(bool& charging);  // percent, or -1
 bool docked();
 bool randomBytes(uint8_t* out, size_t size);  // from the system's secure source
+std::string deviceSecret();                   // what tells this console from another; never logged
+std::string localAddress();                   // in the local network, "" without one
+bool askText(const std::string& title, size_t most, std::string& out);  // the console's keyboard
 bool memory(uint64_t& used, uint64_t& total);
 
 // Checks that only make sense on this machine: TLS, Bluetooth... Each one closes what it opens.

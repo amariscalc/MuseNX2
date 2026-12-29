@@ -1,20 +1,29 @@
 # MuseNX2 on a computer, for development and tests: make -f Makefile.host [test]
 V := third_party/muse-gadget-sdk/xplat/mg_link_setup
 OUT ?= build/host
+MBED ?= .deps/mbedtls-3.6.5
 PKG := sdl2 libavformat libavcodec libswscale libswresample libavutil
-CPPFLAGS := -Isource -Ithird_party/stb -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols -DMUSENX2_VERSION='"$(shell cat VERSION)"' $(shell pkg-config --cflags $(PKG))
+CPPFLAGS := -Isource -Ithird_party/stb -Ithird_party/cjson -Ithird_party/mbedtls -I$(MBED)/include -DMBEDTLS_USER_CONFIG_FILE='"musenx2_mbedtls_config.h"' -DMGLS_ENABLE_WIFI=1 -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols -DMUSENX2_VERSION='"$(shell cat VERSION)"' $(shell pkg-config --cflags $(PKG))
 OPT ?= -O1 -g
 CXXFLAGS := -std=gnu++17 $(OPT) -Wall -Wextra
 CFLAGS := -std=c99 $(OPT)
-LIBS := $(shell pkg-config --libs $(PKG)) -lm
-SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c)
+MBEDLIBS := $(addprefix $(MBED)/library/,libmbedtls.a libmbedx509.a libmbedcrypto.a)
+LIBS := $(MBEDLIBS) $(shell pkg-config --libs $(PKG)) -lm
+SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c) third_party/cjson/cJSON.c
 LIB := $(patsubst %,$(OUT)/%.o,$(filter-out source/main.cpp,$(wildcard source/*/*.cpp)) $(SDK))
 all: $(OUT)/musenx2
+$(MBEDLIBS) &:
+	bash tools/fetch.sh mbedtls
+	$(MAKE) -C $(MBED) lib CFLAGS="-O2 -I$(CURDIR)/third_party/mbedtls -DMBEDTLS_USER_CONFIG_FILE='\"musenx2_mbedtls_config.h\"'"
 $(OUT)/musenx2: $(OUT)/source/main.cpp.o $(LIB)
 	$(CXX) $(OPT) $^ $(LIBS) -o $@
 .PHONY: $(OUT)/tests
 $(OUT)/tests: $(OUT)/tests/tests.cpp.o $(LIB)
 	$(CXX) $(OPT) $^ $(LIBS) -o $(OUT)/run-tests
+$(OUT)/link-probe: $(OUT)/tests/link_probe.cpp.o $(LIB)
+	$(CXX) $(OPT) $^ $(LIBS) -o $@
+interop: $(OUT)/link-probe
+	python3 tests/interop.py $(OUT)/link-probe
 test: $(OUT)/tests
 	MUSENX2_DATA=$(OUT)/data $(OUT)/run-tests
 $(OUT)/%.cpp.o: %.cpp
@@ -23,5 +32,6 @@ $(OUT)/%.cpp.o: %.cpp
 $(OUT)/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -c $< -o $@
+$(LIB): Makefile.host
 -include $(shell find $(OUT) -name '*.d' 2>/dev/null)
-.PHONY: all test
+.PHONY: all test interop

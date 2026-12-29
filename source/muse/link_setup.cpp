@@ -18,6 +18,19 @@ struct LinkSetup::Impl {
     alignas(mgls_workspace_t) uint8_t workspace[sizeof(mgls_workspace_t)];
     bool lent = false;
     int status = MGLS_E_CONFIG;
+    uint32_t join = 0;
+
+    static Credentials read(const mgls_credentials_t& in) {
+        Credentials out;
+        out.accessToken.assign(in.access_token, in.access_len);
+        out.refreshToken.assign(in.refresh_token, in.refresh_len);
+        if (in.k) std::copy(in.k, in.k + 32, out.proofKey.begin());
+        out.flags = in.flags;
+        if (in.api_url_v2) out.apiUrl = in.api_url_v2;
+        if (in.noise_host) out.noiseHost = in.noise_host;
+        if (in.preferred_vm_id) out.vmId = in.preferred_vm_id;
+        return out;
+    }
 
     Impl(Options o, SetupPeripheral& p, CredentialStore& s) : options(std::move(o)), peripheral(p), store(s) {
         config.ctx = this;
@@ -44,12 +57,18 @@ struct LinkSetup::Impl {
             return me.options.random && me.options.random(out, size) ? 0 : -1;
         };
         config.commit = [](void* c, const mgls_credentials_t* in) {
-            Credentials out;
-            out.accessToken.assign(in->access_token, in->access_len);
-            out.refreshToken.assign(in->refresh_token, in->refresh_len);
-            std::copy(in->k, in->k + 32, out.proofKey.begin());
-            out.flags = in->flags;
-            return static_cast<Impl*>(c)->store.replace(out) ? 0 : -1;
+            return static_cast<Impl*>(c)->store.replace(read(*in)) ? 0 : -1;
+        };
+        // The console is already on the network, so the phone's Wi-Fi name and password are not used nor kept: what is
+        // checked in that step is that Muse takes the tokens.
+        config.wifi = MGLS_WIFI_OPTIONAL;
+        config.wifi_join = [](void* c, uint32_t token, const mgls_credentials_t* in) {
+            Impl& me = *static_cast<Impl*>(c);
+            me.join = token;
+            mgls_wifi_progress(&me.core, token, MGLS_WIFI_CONNECTED);
+            if (me.options.verify) me.options.verify(read(*in));
+            else mgls_wifi_progress(&me.core, token, MGLS_WIFI_READY);
+            return 0;
         };
         config.erase = [](void* c) { return static_cast<Impl*>(c)->store.erase() ? 0 : -1; };
         config.sdk_token = [](void* c, size_t* size) -> const char* {
@@ -93,6 +112,7 @@ void LinkSetup::poll(uint32_t ms) { mgls_poll(&impl_->core, ms); }
 bool LinkSetup::waitingForUser() const { return mgls_confirm_armed(&impl_->core); }
 uint32_t LinkSetup::promptShown() const { return mgls_prompt_seq(&impl_->core); }
 bool LinkSetup::confirm(uint32_t shown) { return mgls_confirm_gesture(&impl_->core, shown); }
+void LinkSetup::verified(bool ok) { mgls_wifi_progress(&impl_->core, impl_->join, ok ? MGLS_WIFI_READY : MGLS_WIFI_AUTH_FAILED); }
 bool LinkSetup::dismiss() { return mgls_dismiss(&impl_->core); }
 
 std::string LinkSetup::advertisedName() const {

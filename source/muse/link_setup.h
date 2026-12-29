@@ -13,10 +13,10 @@ struct Credentials {
     std::string accessToken, refreshToken;
     std::array<uint8_t, 32> proofKey{};
     uint8_t flags = 0;
+    std::string apiUrl, noiseHost, vmId;  // empty: the usual ones
 };
 
-// Where the tokens are kept. The application has none yet: an SD card is not a safe place for them in the clear, and
-// the console's store is chosen with 0.2.0's connectivity.
+// Where the tokens are kept: Vault in the application, memory in the tests.
 class CredentialStore {
 public:
     virtual ~CredentialStore() = default;
@@ -36,6 +36,9 @@ public:
         std::string sdkToken;              // from https://gadgets.muse.ai/settings/sdk-tokens; never in the repository
         std::function<bool(uint8_t*, size_t)> random;
         std::function<void(Event)> onEvent;
+        // Asked with the tokens that the phone has just given, before they are kept: whether Muse takes them. It answers
+        // later, through verified(). Without it nothing is checked.
+        std::function<void(const Credentials&)> verify;
     };
 
     LinkSetup(Options options, SetupPeripheral& peripheral, CredentialStore& store);
@@ -54,6 +57,7 @@ public:
     uint32_t promptShown() const;
     bool confirm(uint32_t shownBeforePress);
     bool dismiss();
+    void verified(bool ok);
     bool waitingForUser() const;
 
     std::string advertisedName() const;

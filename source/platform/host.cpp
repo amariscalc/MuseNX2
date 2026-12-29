@@ -43,6 +43,10 @@ bool randomBytes(uint8_t* out, size_t size) {
     return ok;
 }
 
+std::string deviceSecret() { return variable("MUSENX2_DEVICE", "a computer"); }
+std::string localAddress() { return "127.0.0.1"; }
+bool askText(const std::string&, size_t, std::string&) { return false; }
+
 bool memory(uint64_t&, uint64_t&) { return false; }
 
 void probe(diag::Report& report) {
