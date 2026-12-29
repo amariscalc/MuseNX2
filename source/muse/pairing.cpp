@@ -17,6 +17,11 @@
 
 namespace mnx::muse {
 namespace {
+#ifdef MSG_NOSIGNAL
+constexpr int kQuiet = MSG_NOSIGNAL;  // a closed socket is an error, not a signal
+#else
+constexpr int kQuiet = 0;
+#endif
 constexpr size_t kMostFrame = 1024, kMostQueued = 32 * 1024;
 void quiet(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
 bool again() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
@@ -208,7 +213,7 @@ void Pairing::update() {
     in_.erase(in_.begin(), in_.begin() + long(at));
     setup_->poll(uint32_t(clock_.now() * 1000));
     while (!out_.empty()) {
-        n = ::send(socket_, out_.data(), out_.size(), 0);
+        n = ::send(socket_, out_.data(), out_.size(), kQuiet);
         if (n <= 0) break;
         out_.erase(out_.begin(), out_.begin() + n);
     }

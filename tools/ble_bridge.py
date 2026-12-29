@@ -5,8 +5,8 @@
   sudo python3 tools/ble_bridge.py CONSOLE_IP          (Linux with BlueZ: a Raspberry Pi, for one)
 
 It announces Muse's setup service with the console's name and passes the bytes of its two characteristics over the local
-network. The pairing itself runs in the console; what matters travels encrypted between it and the phone, and this
-program neither can read it nor keeps anything. It is needed once, not to use MuseNX2 afterwards.
+network. The pairing itself runs in the console, and the tokens travel encrypted between it and the phone: this
+program neither reads nor keeps them. Use it in a network you trust. It is needed once, not to use MuseNX2 afterwards.
 
 The Bluetooth part is Meta's: musegadget.ble_server from https://github.com/meta/muse-gadget-sdk (Apache-2.0), whose
 checkout goes in MUSE_SDK or beside this repository. It needs python3-dbus and python3-gi."""

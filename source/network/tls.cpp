@@ -26,6 +26,11 @@ extern "C" mbedtls_ms_time_t mbedtls_ms_time() { return mbedtls_ms_time_t(SDL_Ge
 
 namespace mnx::net {
 namespace {
+#ifdef MSG_NOSIGNAL
+constexpr int kQuiet = MSG_NOSIGNAL;  // a closed socket is an error, not a signal
+#else
+constexpr int kQuiet = 0;
+#endif
 int randomForTls(void*, unsigned char* out, size_t size) {
     return platform::randomBytes(out, size) ? 0 : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
 }
@@ -78,7 +83,7 @@ struct TlsStream::Impl {
         if (fd >= 0) ::close(fd);
     }
     static int send(void* self, const unsigned char* data, size_t size) {
-        ssize_t n = ::send(static_cast<Impl*>(self)->fd, data, size, 0);
+        ssize_t n = ::send(static_cast<Impl*>(self)->fd, data, size, kQuiet);
         if (n >= 0) return int(n);
         return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_SSL_CONN_EOF;
     }
