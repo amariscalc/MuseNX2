@@ -65,7 +65,12 @@ class Muse:
             q = env.decode_service_request(whole); f = env.decode_service_frame(q.payload)
             if f.kind == "request":
                 self.seen.append((int(q.service), f.value.verb, f.value.path))
-                if f.value.path == "/api/gadget/control": stream = f.stream_id; await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
+                if f.value.path.startswith("/fs/raw/"):
+                    a, b = (int(x) for x in next(h.value for h in f.value.headers if h.key.lower() == "range")[6:].split("-")); whole_file = self.files_.get(f.value.path[8:])
+                    if whole_file is None: await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(404, end_body=True))); continue
+                    part = whole_file[a:b + 1]; await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(206, headers=[env.Header("Content-Range", f"bytes {a}-{a + len(part) - 1}/{len(whole_file)}")])))
+                    await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(part, end_body=True)))
+                elif f.value.path == "/api/gadget/control": stream = f.stream_id; await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
                 else: await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b'{"result":{"muse_name":"Jolly"}}', end_body=True)))
             elif f.kind == "body_chunk":
                 buf += f.value.data
@@ -76,12 +81,15 @@ class Muse:
                         invoke = lambda i, c, p: msg({"method": "link.invoke", "id": i, "command": c, "params": p})
                         both = b"\0\0\0\0" + msg({"id": m["id"], "ok": True}) + invoke("a", "rooms.show", {"room": "x" * 3000}) + invoke("b", "nope", {}) + invoke("c", "rooms.show", {}) + invoke("d", "device.guide", {})
                         await out(env.ServiceFrame.body_chunk(stream, env.BodyChunk(both)), 700)  # in pieces
+                        async def ask():
+                            for i, (c, p) in enumerate(self.more): await out(env.ServiceFrame.body_chunk(stream, env.BodyChunk(invoke("m%d" % i, c, p)))); await asyncio.sleep(self.pause)
+                        self.job = asyncio.create_task(ask())
                         await ws.ping()
                     elif m.get("method") == "link.result":
                         self.results.append(m)
                         if len(self.results) == 4 and self.drop_after: self.drop_after = False; await ws.close(); return
                         if len(self.results) == 4 and self.unpair: await out(env.ServiceFrame.body_chunk(stream, env.BodyChunk(msg({"event": "link.unpaired"}))))
-    unpair = False
+    unpair, files_, more, pause = False, {}, [], 0
 class Caller(Muse):
     """The mock of a VM's voice: takes /voice/realtime and /voice/end-call. What it says is a tone made here."""
     def __init__(self, plan=""):
@@ -140,6 +148,25 @@ class Caller(Muse):
                     if len(call["lines"]) == 2:
                         await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
                         await line(type="hatch.voice.session", call_id=call["lines"][0]["call_id"], session_id="s", thread_id=call["lines"][0].get("thread_id", "thread-1"))
+class Whole(Caller):
+    """Both connections at once, as the application opens them."""
+    async def http(self, conn, req):
+        if req.path == "/v1/noise?vm_id=vm%201": self.paths.append(req.path); return None
+        return await super().http(conn, req)
+    async def ws(self, ws): await (Caller.ws if "app_id" in ws.request.path else Muse.ws)(self, ws)
+async def application():
+    m = Whole(); video = (ROOT / "assets/rooms/2-tide-room/loop.mp4").read_bytes(); m.files_ = {"workspace/my%20room.mp4": video, "workspace/bad.mp4": b"not a video" * 9000}; m.pause = .8
+    m.more = [("display.set_scene", {"path": "/workspace/bad.mp4"}), ("display.set_scene", {"path": "workspace/none.mp4"}), ("display.set_scene", {"path": "../etc/x.mp4"}), ("display.set_scene", {"path": "workspace/my room.mp4"})]
+    async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s: out, err = await probe("app", TMP / "ca.pem", s.sockets[0].getsockname()[1])
+    r = {x["id"]: x for x in m.results}
+    check("app: a scene that Muse made is copied whole, checked and shown", value(out, "scene") == "1" and value(out, "chosen") == "muse-scene" and r.get("m3", {}).get("payload", {}).get("bytes") == len(video) and (TMP / "data/rooms/muse-scene/background.mp4").read_bytes() == video)
+    check("app: a bad file, a missing one and a path that climbs are refused", all(r.get(k, {}).get("ok") is False for k in ("m0", "m1", "m2")) and not (TMP / "data/rooms/muse-scene/coming.part").exists())
+    check("app: the avatar listens, thinks and speaks as the call does", all(value(out, k) == "1" for k in ("open", "calling", "listening", "thinking", "speaking", "again")))
+    check("app: the conversation goes on out of the full screen, and the room does not start again", value(out, "still") == "1" and value(out, "same") == "1")
+    check("app: it hangs up, and Muse acknowledges it", value(out, "over") == "1" and value(out, "end") == "user 1"); check("app: nothing said nor secret in the log", not any(t in err for t in ("PALABRA", "ACCESS-1", "VMTOKEN")))
+    print("   ", value(out, "bars"))
+    if bad: print("\n".join(out), err[-3000:], json.dumps(m.results)[:1500])
+    if os.environ.get("SHOTS"): import shutil; [shutil.copy(f, os.environ["SHOTS"]) for f in (TMP / "data").glob("*.bmp")]
 async def talk(plan, does="", seconds=4):
     m = Caller(plan)
     async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s:
@@ -267,6 +294,7 @@ async def main():
         else: check("pairing: tokens that Muse refuses are not kept", "auth_failed" in states and "access " in o and "state paired" not in o)
         if bad: print(result.get("error"), states, "\n".join(o), e[-1200:])
     await voices()
+    await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)
 def ph_has(ph): return False
 def feed(ph, bridge):

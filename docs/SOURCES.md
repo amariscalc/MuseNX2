@@ -1,0 +1,24 @@
+# What comes from where
+
+| Part | Origin | Kind |
+| --- | --- | --- |
+| Muse Link setup (`third_party/muse-gadget-sdk`, `mg_link_setup`) | Meta's SDK, commit `b09e6df` | **The SDK, unchanged** |
+| Device description, commands, results, `device.guide` (`muse/commands`) | `protocols/`, `linux/link_client.py` | Adapted to C++ |
+| Noise XX, frames, envelopes (`muse/noise`, `muse/envelope`, `muse/noise_link`) | `linux/noise/` | Adapted to C++, checked against Meta's code |
+| VM list, wake, token refresh (`muse/api`) | `linux/muse_api.py` | Adapted to C++ |
+| Voice call and reply gate (`muse/voice_protocol`) | `linux/voice_call.py`, `voice_gate.py` | Adapted to C++, compared event by event with Meta's |
+| Voice client: threads, recovery, microphone's gate (`muse/voice_client`) | The rules of `voice_call.py` | MuseNX2's |
+| Files from the VM (`WifiTransport::fetch`) | `esp32/.../muse_apps_vm.c` | Adapted to C++ |
+| Scene commands and folders (`ui/app_scenes`, `rooms/room`) | MuseRooms, `RoomControls.kt` | Same names and limits, code of MuseNX2 |
+| `tools/ble_bridge.py` | `linux/ble_server.py` | Uses the SDK, which it downloads |
+| `firmware/esp32s3-bridge` | The UUIDs of `ble_server.py` | MuseNX2's |
+| Echo cancellation (`third_party/speexdsp`) | SpeexDSP `47354aa` | Unchanged |
+| Rooms, avatar, icons, interface, sounds | This project | MuseNX2's |
+
+## Pending, or with a limit of the service
+
+- Nothing here has talked to Muse's real servers: it needs a pairing. The other end of the tests is Meta's own Python code
+  or a mock on the same computer, and each test says which.
+- A cut call cannot be resumed: the protocol has no such thing. MuseNX2 calls again in the same `thread_id`.
+- If a call is lost with no network, its end cannot be told to Muse. Its server ends it by itself.
+- Video calls, the wake word and chat by text are in Meta's Linux client and not here.

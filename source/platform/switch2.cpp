@@ -153,6 +153,10 @@ void describe(diag::Report& report) {
     report.set("mode", type == AppletType_Application || type == AppletType_SystemApplication ? Status::Available : Status::Pending,
                type == AppletType_Application || type == AppletType_SystemApplication ? "" : "applet mode: less memory");
     report.set("sockets", sockets ? Status::Available : Status::Error, sockets ? localAddress() : code(socketsResult));
+    // A key of this chip's own would be better than the serial number (docs/SECURITY.md). It is only asked whether the service opens.
+    const Result spl = splCryptoInitialize();
+    if (R_SUCCEEDED(spl)) splCryptoExit();
+    report.set("secure_keys", R_SUCCEEDED(spl) ? Status::Pending : Status::Unsupported, "spl:mig " + code(spl) + (R_SUCCEEDED(spl) ? ", not used yet" : ""));
     report.set("vault_key", deviceSecret().empty() ? Status::Pending : Status::Available, deviceSecret().empty() ? "not tied to this console" : "");
 }
 

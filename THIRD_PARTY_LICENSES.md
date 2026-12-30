@@ -7,6 +7,7 @@ MuseNX2's own code and art are MIT (`LICENSE`). Everything else keeps its licens
 | [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) `xplat/mg_link_setup`, `protocols/mgcommands.h` | `b09e6df` | Apache-2.0 | In `third_party/`, unchanged |
 | micro-ecc (inside it) | | BSD-2-Clause | In `third_party/`, unchanged |
 | [cJSON](https://github.com/DaveGamble/cJSON) | 1.7.19 | MIT | In `third_party/`, unchanged |
+| [SpeexDSP](https://github.com/xiph/speexdsp), echo canceller | `47354aa` | BSD-3-Clause | In `third_party/`, unchanged |
 | [stb_truetype](https://github.com/nothings/stb) | NUPlay's copy | MIT or public domain | In `third_party/`, unchanged |
 | [Figtree](https://github.com/erikdkennedy/figtree) | Fontsource, latin | SIL OFL 1.1 | `assets/fonts` |
 | Mozilla's root certificates, by [certifi](https://github.com/certifi/python-certifi) | see `tools/make_ca.py` | MPL-2.0 | `assets/certs/ca.pem` |

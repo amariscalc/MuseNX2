@@ -1020,7 +1020,7 @@ void App::drawDiagnostics(float a) {
         {"gpu", "Dibujo (GPU)", "Drawing (GPU)"}, {"cpu", "CPU: decodificación", "CPU: decoding"}, {"stability", "Estabilidad", "Stability"},
         {"link_setup", "Emparejamiento (núcleo del SDK)", "Pairing (the SDK's core)"}, {"muse", "Conexión con Muse", "Link to Muse"},
         {"sdk_token", "SDK token", "SDK token"}, {"pairing", "Emparejamiento", "Pairing"}, {"vault", "Almacén cifrado", "Encrypted store"},
-        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
+        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"secure_keys", "Claves del chip", "Keys of the chip"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
     const char* const tags[] = {tr("Disponible", "Available"), tr("No soportado", "Not supported"), tr("Por verificar", "To be verified"), "Error"};
     static const Color tones[] = {{.38f, .93f, .66f, 1}, {.58f, .63f, .72f, 1}, {1, .80f, .42f, 1}, {1, .47f, .50f, 1}};
     const Rect panel{40, 104, 1200, 552};
@@ -1117,7 +1117,7 @@ void App::drawToast() {
     const float t = float(now_ - toastAt_), a = ease(t / .2f) * ease((3.4f - t) / .4f);
     if (toast_.empty() || a <= 0) return;
     const float w = std::min(1000.f, canvas_.textWidth(toast_, Font::Bold, 18) + 56);
-    const Rect r{640 - w / 2, 600, w, 48};
+    const Rect r{640 - w / 2, full_ || talking_ ? 92.f : 600.f, w, 48};  // under it, a conversation has its controls
     canvas_.round(r, 24, Color{.10f, .15f, .26f, .97f * a}, Color{.08f, .12f, .22f, .97f * a});
     canvas_.outline(r, 24, 1.4f, accent_.alpha(.7f * a));
     canvas_.text(640, r.cy(), toast_, Font::Bold, 18, kWhite.alpha(a), Align::Center, w - 40);
