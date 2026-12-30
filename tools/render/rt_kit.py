@@ -70,7 +70,7 @@ def pillow(x, y, z, w, h, d, m, turn=(0, 0, 0), n=10):
             for j in range(n + 1): p, q = i / n * 2 - 1, j / n * 2 - 1; k = max(0, (1 - p ** 4) * (1 - q ** 4)); v.append((p * w / 2 * (1 - .06 * (1 - q * q)), side * d / 2 * k ** .5, q * h / 2 * (1 - .06 * (1 - p * p))))
     for s in range(2):
         for i in range(n):
-            for j in range(n): a = s * (n + 1) ** 2 + i * (n + 1) + j; t = (a, a + 1, a + n + 2, a + n + 1); f.append(t if s else t[::-1])
+            for j in range(n): a = s * (n + 1) ** 2 + i * (n + 1) + j; t = (a, a + 1, a + n + 2, a + n + 1); f.append(t[::-1] if s else t)
     o = mesh(v, f, m, (x, y, z), turn); w2 = o.modifiers.new("w", "WELD"); w2.merge_threshold = .002; return o
 def cloth(x, y, z, w, d, m, wave=.02, turn=0.0, drop=0.0, n=14):
     """A blanket or a rug: a grid with folds; `drop` lets its long sides hang."""
@@ -197,7 +197,10 @@ def lightmap(a, path):
     """Kept as the root of the light over SCALE, in a JPEG, after taking the grain out without crossing the edges."""
     med = np.stack([cv2.medianBlur(a[..., k].astype(np.float32), 5) for k in range(3)], 2); a = np.where(a > med * 1.9 + .02, med, a)  # grains of light that the samples have not settled
     e = np.sqrt(np.clip(a / SCALE, 0, 1)).astype(np.float32); hole = (a.max(2) <= 0).astype(np.uint8); e8 = (e * 255).astype(np.uint8); e8 = cv2.inpaint(e8, hole, 3, cv2.INPAINT_TELEA) if hole.mean() < .6 else e8
-    n8 = cv2.fastNlMeansDenoisingColored(cv2.cvtColor(e8, cv2.COLOR_RGB2BGR), None, 5, 5, 5, 15); f = cv2.bilateralFilter(cv2.cvtColor(n8, cv2.COLOR_BGR2RGB).astype(np.float32), 7, 11, 3); cv2.imwrite(path, cv2.cvtColor(np.clip(f, 0, 255).astype(np.uint8), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 93])
+    n8 = cv2.fastNlMeansDenoisingColored(cv2.cvtColor(e8, cv2.COLOR_RGB2BGR), None, 5, 5, 5, 15); f = cv2.bilateralFilter(cv2.cvtColor(n8, cv2.COLOR_BGR2RGB).astype(np.float32), 7, 11, 3)
+    if "lamps" in path:  # small lamps leave more grain
+        for _ in range(3): f = cv2.bilateralFilter(f, 9, 34, 2.6)
+    cv2.imwrite(path, cv2.cvtColor(np.clip(f, 0, 255).astype(np.uint8), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 93])
 
 def corner(o, second="light"):
     """Every corner of every triangle: where, which way, the two coordinates, and its colour. By material."""

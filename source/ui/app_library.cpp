@@ -106,6 +106,13 @@ int App::placeRoom(const std::string& id) {
         if (there) room = one.rooms[size_t(now)];
     }
     int i = catalog_.find(id);
+    // What it brought of its own maker's is needed by its things, and joins the others; what is there is not written over.
+    if (const std::string from = room.path + "/things3d"; there && isFolder(from)) {
+        ::mkdir(platform::dataPath("things3d").c_str(), 0777);
+        for (const std::string& f : listFolder(from, false))
+            if (const std::string to = platform::dataPath("things3d/" + f); plainName(f) && !isFile(to)) copyFile(from + "/" + f, to);
+        WorldView::readKinds();
+    }
     output_.setRoom(nullptr);
     if (there && i >= 0) {
         catalog_.rooms[size_t(i)] = room;

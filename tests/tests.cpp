@@ -27,6 +27,12 @@
 #include "audio/babble.h"
 #include "avatar/pack.h"
 #include "core/zip.h"
+#include "avatar/dress.h"
+#include "core/agenda.h"
+#include "muse/chat.h"
+#include "ui/world_view.h"
+#include "world/life.h"
+#include <set>
 #include "audio/gain.h"
 #include "avatar/lips.h"
 #include "model/gltf.h"
@@ -42,6 +48,7 @@
 #include "muse/vault.h"
 using namespace mnx;
 static int failed = 0, checks = 0;
+#define CHECK_QUIET(x) do { if (!(x)) { failed++; std::printf("FAILED %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
 #define CHECK(x) do { checks++; if (!(x)) { failed++; std::printf("FAILED %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
 static const std::string kRoom = "assets/rooms/1-aurora-loft/loop.mp4";
 
@@ -465,8 +472,68 @@ static void continuity() {
       ui::Input in; in.touches = {{ui::Touch::Kind::Down, 10, 300}, {ui::Touch::Kind::Move, 90, 305}, {ui::Touch::Kind::Move, 180, 305}}; a.frame(in); CHECK(a.screen() == ui::Screen::Rooms); }  // from the edge: back
     SDL_DestroyRenderer(r); SDL_FreeSurface(t);
 }
+// The rooms of three dimensions: their file, where one can walk, and whoever lives there.
+static void worlds() {
+    const std::string f = platform::dataPath("w1"); ::mkdir(platform::dataPath("").c_str(), 0755); ::mkdir(f.c_str(), 0755); std::string e;
+    auto write = [&](const std::string& name, const std::string& body) { FILE* o = std::fopen((f + "/" + name).c_str(), "wb"); std::fwrite(body.data(), 1, body.size(), o); std::fclose(o); };
+    { world::World w; for (const char* bad : {"", "{", "[]", "{\"format\":2,\"base\":\"a.glb\"}", "{\"format\":1}", "{\"format\":1,\"base\":\"../a.glb\"}", "{\"format\":1,\"base\":\"a.glb\",\"floor\":[0,0,0.1,3]}"}) { write("world.json", bad); CHECK(!world::loadWorld(f, w, e) && !e.empty()); } }
+    for (const char* id : {"0c-aurora-loft-3d", "0d-rainy-studio-3d", "0e-moonlight-bedroom-3d"}) {  // each spot of ours can be walked to
+        world::World w; CHECK(world::loadWorld(platform::assetPath(std::string("rooms/") + id), w, e)); CHECK(w.spots.size() >= 6 && w.blocks.size() >= 6 && w.bulbs.size() >= 2);
+        world::Floor floor; floor.set(w.floor, w.blocks, .285f); const world::Point home = floor.nearest(w.start[0], w.start[1]); int far = 0;
+        for (const auto& s : w.spots) { const world::Point to = s.hasFrom ? world::Point{s.fromX, s.fromZ} : world::Point{s.at.x, s.at.z}, q = floor.nearest(to.x, to.z); const auto way = floor.way(home, to); const bool good = !way.empty() && std::hypot(q.x - to.x, q.z - to.z) < .45f; far += !good; if (!good) std::printf("%s: %s cannot be reached (%.2f)\n", id, s.id.c_str(), double(std::hypot(q.x - to.x, q.z - to.z))); world::Point at = home; for (const auto& p : way) { CHECK(floor.straight(at, p)); at = p; } }
+        CHECK(far == 0);
+        world::Life l; l.set(w, {}, {}, .285f); l.home(); double t = 0; std::set<std::string> did; bool through = false; world::Life::Now n; n.hour = 15;
+        for (int i = 0; i < 30 * 900; i++) { t += 1 / 30.; n.at = t; l.update(1 / 30.f, n); did.insert(l.doing()); if (l.doing() == "walk") { const world::Point q = floor.nearest(l.at().x, l.at().z); through |= std::hypot(q.x - l.at().x, q.z - l.at().z) > .13f; } CHECK_QUIET(std::isfinite(l.at().x) && std::isfinite(l.yaw())); }
+        CHECK(did.count("walk") && did.count("sit") && did.size() >= 4 && !through && l.steps() > 10);
+        // It is called in the middle of something, comes, and goes back to it.
+        l.home(); CHECK(l.ask("sleep", world::Life::By::Muse) && l.by() == world::Life::By::Muse); CHECK(!l.ask("fly", world::Life::By::Muse)); l.home(); std::string was; for (int i = 0; i < 30 * 200 && !(l.doing() == "look" || l.doing() == "play" || l.doing() == "work"); i++) t += 1 / 30., n.at = t, l.update(1 / 30.f, n); was = l.where(); CHECK(!was.empty() && l.by() == world::Life::By::Itself);
+        n.attends = true; for (int i = 0; i < 30 * 12; i++) t += 1 / 30., n.at = t, l.update(1 / 30.f, n); CHECK(l.attending() && l.doing() == "stand" && std::fabs(std::remainder(l.yaw(), 6.2831853f)) < .2f && std::hypot(l.at().x - home.x, l.at().z - home.z) < 1.3f);
+        n.attends = false; for (int i = 0; i < 30 * 16; i++) t += 1 / 30., n.at = t, l.update(1 / 30.f, n); CHECK(l.where() == was);
+        n.asleep = true; for (int i = 0; i < 30 * 40; i++) t += 1 / 30., n.at = t, l.update(1 / 30.f, n); CHECK(l.doing() == "sleep");
+    }
+    { world::World w; w.things = {}; world::Thing t; t.kind = "lantern", t.at = {1.25f, .5f, -.75f}, t.turn[0] = 45, t.turn[1] = -10, t.size = 1.5f, t.on = false, t.group = 3, t.tint[1] = .5f, t.touch = "spin"; w.things = {t}; w.dayPower = .4f, w.lampsWhen = 2, w.camera.fov = .5f; CHECK(world::saveChanges(f, w)); world::World k; CHECK(world::loadChanges(f, k) && k.things.size() == 1); const world::Thing& q = k.things[0]; CHECK(q.kind == t.kind && q.at.x == t.at.x && q.at.z == t.at.z && q.turn[1] == -10 && q.size == 1.5f && !q.on && q.group == 3 && q.tint[1] == .5f && q.touch == "spin" && std::fabs(k.dayPower - .4f) < .001f && k.lampsWhen == 2 && std::fabs(k.camera.fov - .5f) < .001f); }
+    { const auto lib = world::loadLibrary(platform::assetPath("things3d"), "/none"); CHECK(lib.size() == 24); int bad = 0; for (const auto& k : lib) { if (k.id == "point") continue; model::Model m; if (!model::loadGlb(k.file, m, e) || m.vertices > 12000 || m.low.y < -.75f) bad++, std::printf("%s: %s\n", k.id.c_str(), e.c_str()); if (k.spot == "sit") CHECK(k.w > 0 && k.seat > .2f); } CHECK(bad == 0); for (const auto& k : world::loadLibrary(platform::assetPath("wear"), "/none")) if (k.id != "point") { model::Model m; CHECK(model::loadGlb(k.file, m, e)); } }
+    { model::Camera c; float u, v, far; CHECK(c.project({0, 1, 0}, 16.f / 9, u, v, far) && std::fabs(u - .5f) < .001f && std::fabs(v - .5f) < .001f); c.shift = -.4f; CHECK(c.project({.6f, 0, .4f}, 16.f / 9, u, v, far)); model::Vec3 p; CHECK(c.ground(u, v, 16.f / 9, 0, p) && std::fabs(p.x - .6f) < .01f && std::fabs(p.z - .4f) < .01f); CHECK(!c.project({0, 0, 9}, 16.f / 9, u, v, far)); }
+    { ui::WorldView v(platform::assetPath("rooms/0c-aurora-loft-3d"), ""); CHECK(!v.failed()); for (int i = 0; i < 400 && !v.ready(); i++) SDL_Delay(10); CHECK(v.ready() && v.bytes() > 100000); v.world().things.resize(1); v.world().things[0].kind = "armchair", v.world().things[0].at = {.3f, 0, -.4f}; v.changed(); for (int i = 0; i < 200; i++) SDL_Delay(2), v.update(i * .02, 12); CHECK(v.life().spots().back().what == "sit"); float U, V, far; CHECK(v.camera().project({.3f, .4f, -.4f}, ui::WorldView::kAspect, U, V, far) && v.hit(U, V) == 0 && v.hit(.02f, .02f) == -1); CHECK(v.use(0) == "armchair" && v.life().by() == world::Life::By::Owner); v.setLamps(true); CHECK(v.lampsLit()); v.sleep(); CHECK(v.bytes() == 0); }
+    { SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(s); Config c; c.setupDone = true; c.intro = false; c.avatar = "candela-3d"; c.lastRoom = "0e-moonlight-bedroom-3d"; c.save(platform::dataPath("config.ini")); SystemClock k;
+      { ui::App a(r, k, nullptr, nullptr); using B = ui::Button; auto run = [&](double q) { for (const double z = k.now() + q; k.now() < z;) a.frame({}); }; auto press = [&](B b, int n = 1) { while (n-- > 0) { ui::Input i; i.pressed.push_back(b); a.frame(i); } };  // with no GPU the room is its pictures, and all the rest is there
+        run(.6); a.startCreator(a.selected()); CHECK(a.creating() && a.fullScreen()); run(.6); press(B::A); press(B::A); auto& w = *a.view(a.selected())->world(); CHECK(w.world().things.size() == 1); press(B::Right, 3); CHECK(w.world().things[0].size > 1.2f); press(B::Down); press(B::Right, 2); CHECK(w.world().things[0].turn[0] == 30); a.press(3911); CHECK(w.world().things.size() == 2); press(B::L); CHECK(w.world().things.size() == 1); press(B::R); CHECK(w.world().things.size() == 2); press(B::Minus); CHECK(w.world().things.size() == 1); press(B::Plus); press(B::Left, 2); CHECK(std::fabs(w.world().dayPower - .8f) < .01f);
+        run(4.5); CHECK(isFile(platform::dataPath("draft3d/changes.json")));
+        press(B::X); CHECK(!a.creating() && !isFile(platform::dataPath("draft3d/changes.json"))); run(.4); const int mine = a.catalog().find("my-world-1"); CHECK(mine >= 0 && a.catalog().rooms[size_t(mine)].base == "0e-moonlight-bedroom-3d"); CHECK(a.view(mine)->world() && a.view(mine)->world()->world().things.size() == 1); const int from = a.catalog().find("0e-moonlight-bedroom-3d"); CHECK(from >= 0 && a.view(from)->world()->world().things.empty());
+        { const std::string z = platform::dataPath("w1.zip"), out = platform::dataPath("w1out"); ::mkdir(out.c_str(), 0755); CHECK(zipFolder(platform::dataPath("rooms/my-world-1"), z, e) && unzip(z, out, {}, e)); world::World k; CHECK(world::loadChanges(out, k) && k.things.size() == 1); removeFolder(out); std::remove(z.c_str()); }
+        a.startCreator(mine); run(.5); press(B::A); press(B::A); run(4.5); CHECK(isFile(platform::dataPath("draft3d/changes.json"))); a.view(mine)->world()->world().things.resize(1); a.startCreator(mine); CHECK(a.view(mine)->world()->world().things.size() == 2); press(B::L); CHECK(a.view(mine)->world()->world().things.size() == 1); press(B::B, 3); run(.4); CHECK(!a.creating());
+        const std::string said = a.commands().invoke("{\"id\":\"1\",\"command\":\"avatar.go\",\"params\":{\"to\":\"sleep\"}}"); CHECK(said.find("going") != std::string::npos); CHECK(a.commands().invoke("{\"id\":\"2\",\"command\":\"avatar.places\"}").find("\"asked_by\":\"muse\"") != std::string::npos);
+        CHECK(a.commands().invoke("{\"id\":\"3\",\"command\":\"desk.timer\",\"params\":{\"minutes\":0.002,\"text\":\"tea\"}}").find("minutes") != std::string::npos); run(1); CHECK(a.ringing().find("tea") != std::string::npos); press(B::A); CHECK(a.ringing().empty()); }
+      SDL_DestroyRenderer(r); SDL_FreeSurface(s); std::remove(platform::dataPath("config.ini").c_str()); }
+    removeFolder(f);
+}
+static void agenda() {
+    Agenda a; Agenda::Alarm k; k.hour = 8, k.minute = 30, k.days = 31; a.alarms = {k}; auto at = [&](int wd, int h, int m, double passed = 1) { return a.update(1e9, 2026, 12, 28 + wd, wd, h, m, passed); };
+    CHECK(at(0, 8, 29).empty()); auto s = at(0, 8, 30); CHECK(s.size() == 1 && s[0].kind == Agenda::Said::Kind::Alarm && !s[0].late); CHECK(at(0, 8, 30).empty() && at(0, 8, 31).empty()); CHECK(at(1, 8, 30).size() == 1); Agenda b; b.alarms = {k}; CHECK(b.update(1e9, 2027, 1, 2, 5, 8, 30, 1).empty());  // a Saturday
+    Agenda c; c.alarms = {k}; s = c.update(1e9, 2026, 12, 28, 0, 8, 45, 0); CHECK(s.size() == 1 && s[0].late); Agenda d; d.alarms = {k}; CHECK(d.update(1e9, 2026, 12, 28, 0, 12, 0, 0).empty() && d.update(1e9, 2026, 12, 28, 0, 12, 1, 1).empty());
+    k.days = 0; Agenda o; o.alarms = {k}; CHECK(o.update(1e9, 2026, 12, 28, 0, 8, 30, 1).size() == 1 && !o.alarms[0].on);
+    Agenda t; t.timers.push_back({3, 3, true, "x"}); CHECK(t.update(0, 2026, 1, 1, 3, 1, 1, 2).empty() && t.update(0, 2026, 1, 1, 3, 1, 1, 2).size() == 1 && !t.timers[0].on); t.notes.push_back({"n", 100, false, false}); CHECK(t.update(99, 2026, 1, 1, 3, 1, 1, 1).empty() && t.update(100, 2026, 1, 1, 3, 1, 1, 1).size() == 1 && t.update(101, 2026, 1, 1, 3, 1, 1, 1).empty());
+    t.workMinutes = 1, t.restMinutes = 1; t.focus(true); int rests = 0; for (int i = 0; i < 60 * 9; i++) for (const auto& q : t.update(0, 2026, 1, 1, 3, 1, 1, 1)) rests += q.kind == Agenda::Said::Kind::Rest; CHECK(rests == 4 && t.rounds() == 4); t.focus(false); CHECK(t.focusing() == Agenda::Focus::Off);
+    const std::string f = platform::dataPath("agenda-test.json"); a.notes.push_back({"\"ñ\"\n", 5e8, true, true}); CHECK(a.save(f)); Agenda z; CHECK(z.load(f) && z.alarms.size() == 1 && z.alarms[0].days == 31 && z.notes.size() == 1 && z.notes[0].text == a.notes[0].text && z.notes[0].done); std::remove(f.c_str());
+}
+static void dress() {
+    const std::string f = platform::dataPath("dress-test.json"); avatar::Dress d; d.clips["wave"] = "Hello", d.clips["sad"] = "-", d.shapes["open"] = "jawOpen", d.paints["skin"].g = .5f, d.paints["skin"].hidden = true, d.turn = 90, d.size = 1.2f; avatar::Dress::Wear w; w.what = "hat", w.at[1] = .9f, w.size = 1.1f; d.wear = {w}; CHECK(!d.usual() && d.save(f)); avatar::Dress k; CHECK(avatar::Dress::load(f, k) && k.clips == d.clips && k.shapes == d.shapes && k.paints["skin"].hidden && k.paints["skin"].g == .5f && k.wear.size() == 1 && k.wear[0].what == "hat" && std::fabs(k.wear[0].at[1] - .9f) < .001f && k.turn == 90);
+    { FILE* o = std::fopen(f.c_str(), "wb"); std::fputs("{\"wear\":[{\"what\":\"../../x\"},{\"what\":\"a/b\"},{\"what\":\"hat\",\"size\":1e9}]}", o); std::fclose(o); } CHECK(avatar::Dress::load(f, k) && k.wear.size() == 1 && k.wear[0].size == 5); CHECK(avatar::Dress().save(f) && !isFile(f));
+    CHECK(avatar::guessClip("walk", {"mixamo.com", "Walking"}) == "Walking" && avatar::guessClip("idle", {"Armature|Idle", "x"}) == "Armature|Idle" && avatar::guessClip("wave", {"a"}).empty() && avatar::guessShape("open", {"browInnerUp", "jawOpen"}) == "jawOpen" && avatar::guessShape("blink", {"Fcl_EYE_Close", "Fcl_MTH_A"}) == "Fcl_EYE_Close" && avatar::guessShape("open", {"Fcl_MTH_A"}) == "Fcl_MTH_A");
+    model::Model m, hat; std::string e; CHECK(model::loadGlb(platform::assetPath("avatars/candela-3d/candela.glb"), m, e) && model::loadGlb(platform::assetPath("wear/hat.glb"), hat, e)); const size_t t = m.triangles; CHECK(model::attach(m, hat, m.node("body"), {0, 1, 0}, {}, {1, 1, 1}) && m.triangles == t + hat.triangles && m.order.size() == m.nodes.size()); model::Pose p(m); p.play(m.clip("walk"), .3, 1, true), p.settle(); CHECK(std::fabs(p.world(int(m.nodes.size()) - 1).m[13] - 1.42f) < .1f);
+    // A .gltf with its parts inside, made into one piece.
+    { FILE* o = std::fopen(f.c_str(), "wb"); std::fputs("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":36,\"uri\":\"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}],\"scene\":0}", o); std::fclose(o); std::vector<uint8_t> g; model::Model one; CHECK(model::packGltf(f, g, e) && model::parseGlb(g.data(), g.size(), one, e) && one.triangles == 1 && one.high.x == 1); }
+    { FILE* o = std::fopen(f.c_str(), "wb"); std::fputs("{\"buffers\":[{\"byteLength\":3,\"uri\":\"../secret\"}]}", o); std::fclose(o); std::vector<uint8_t> g; CHECK(!model::packGltf(f, g, e) && e.find("folder") != std::string::npos); } std::remove(f.c_str());
+}
+static void chats() {
+    muse::Chat c; CHECK(!c.say("  \n ") && c.say(" hola ")); muse::Chat::Out o; CHECK(c.next(o) && o.text == "hola" && o.id.empty() && !c.next(o)); c.answered(o, 0, ""); CHECK(c.current().messages[0].state == muse::Chat::State::Failed); c.retry(o.key); CHECK(c.next(o)); c.answered(o, 200, "{\"ok\":true,\"result\":{\"message_id\":\"m1\"}}"); CHECK(c.current().messages[0].key == "m1" && c.busy());
+    c.followed(200); c.event("{\"type\":\"event\",\"event\":\"message.user\",\"seq\":4,\"payload\":{\"message_id\":\"m1\",\"display_text\":\"hola\"}}"); CHECK(c.current().messages.size() == 1); c.event("{\"type\":\"event\",\"event\":\"message.user\",\"seq\":3,\"payload\":{\"message_id\":\"old\",\"display_text\":\"viejo\"}}"); CHECK(c.current().messages.size() == 1);
+    for (const char* bad : {"", "{", "null", "[]", "{\"type\":\"event\"}", "{\"type\":\"event\",\"event\":\"delta.text_append\",\"payload\":{\"message_id\":5,\"text\":[]}}"}) c.event(bad), c.history(bad); CHECK(c.current().messages.size() == 1);
+    for (int i = 0; i < 40; i++) c.start(), c.say("n" + std::to_string(i)), c.next(o), c.answered(o, 200, "{}"); CHECK(c.talks().size() <= muse::Chat::kMostTalks && c.talks()[0].id.empty()); muse::Chat k; k.load(c.save()); CHECK(k.talks().size() == c.talks().size() && k.current().messages.back().text == "n39"); k.load("{\"talks\":[{\"id\":\"x\"}]}"); CHECK(k.talks().size() == c.talks().size()); k.forget(k.currentId()); CHECK(k.currentId().empty()); k.clear(); CHECK(k.talks().size() == 1);
+    std::string t; const std::string f = platform::dataPath("kept"); CHECK(muse::Vault::keep(f, "secreto", "ABCDEFGH") && muse::Vault::open(f, t, "ABCDEFGH", 1000) && t == "secreto" && !muse::Vault::open(f, t, "ABCDEFGX", 1000) && !muse::Vault::open(f, t, "ABCDEFGH", 20)); std::vector<uint8_t> raw; CHECK(readFile(f, raw, 1000) && std::string(raw.begin(), raw.end()).find("secreto") == std::string::npos); std::remove(f.c_str());
+}
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); gains(); models(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
+    agenda(); dress(); chats(); worlds(); machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); gains(); models(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }

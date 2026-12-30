@@ -47,6 +47,7 @@ void App::dropChat() {
 
 void App::openChat(bool open) {
     if (open && views_.empty()) return;
+    if (open) desk_ = false;
     if (open && !full_) {
         openRoom(selected_);
         if (!full_) wantOpen_ = selected_, wantAt_ = now_;  // its video is still opening
@@ -99,8 +100,8 @@ void App::updateChat(float dt) {
             if (!chatFelt_.empty() && last.at > 0 && std::time(nullptr) - last.at < 30) {
                 const std::string mood = avatar::moodOf(last.text.substr(0, 400));
                 express(mood.empty() || mood == "thinking" ? "happy" : mood, 2.2);
-                if (!chatOpen_) say(std::string("Muse: ") + last.text.substr(0, 70));
-                if (config_.sound && !chatOpen_) output_.ring();
+                if (!chatOpen_ && agenda_.focusing() != Agenda::Focus::Work) say(std::string("Muse: ") + last.text.substr(0, 70));
+                if (config_.sound && !chatOpen_ && agenda_.focusing() != Agenda::Focus::Work) output_.ring();
             }
             chatFelt_ = last.key;
         }
@@ -164,8 +165,8 @@ bool App::handleChat(Button b) {
 }
 
 bool App::actChat(int id) {
-    if (id >= kChatRetry && id < kChatRetry + 300) {
-        if (size_t(id - kChatRetry) < chatOrder_.size()) chat_.retry(chatOrder_[size_t(id - kChatRetry)]);
+    if (id >= kChatRetry && id < kChatRetry + 100) {  // counted from the last one
+        if (size_t(id - kChatRetry) < chatOrder_.size()) chat_.retry(chatOrder_[chatOrder_.size() - 1 - size_t(id - kChatRetry)]);
         return true;
     }
     if (id >= kChatTalk && id < kChatTalk + 40) {
@@ -277,7 +278,7 @@ void App::drawChat() {
             std::string foot = bad ? tr("No ha salido. Toca para reintentar", "Not sent. Touch to try again") : going ? tr("Enviando…", "Sending…") : b.when;
             if (b.voice) foot = std::string(tr("por voz", "by voice")) + (foot.empty() ? "" : "  ·  " + foot);
             canvas_.text(b.mine ? r.x + r.w - 6 : r.x + 8, y + h + 11, foot, Font::Regular, 12.5f, (bad ? Color{1, .55f, .55f, 1} : kMuted).alpha(a), b.mine ? Align::Right : Align::Left);
-            if (bad && r.y > in.y - 20) taps_.push_back({r, kChatRetry + int(n)});
+            if (const size_t back = chatOrder_.size() - 1 - n; bad && back < 100 && r.y > in.y - 20) taps_.push_back({r, kChatRetry + int(back)});
         }
         SDL_RenderFlush(renderer_);
         SDL_RenderSetClipRect(renderer_, nullptr);

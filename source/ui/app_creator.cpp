@@ -36,9 +36,30 @@ void App::startCreator(int index) {
     choose(index);
     openRoom(index);
     if (!full_) wantOpen_ = index, wantAt_ = now_;
+    // What was half done when the program ended comes back; a step back leaves it as the room was.
+    creatorDirty_ = false;
+    const std::string draft = platform::dataPath("draft3d");
+    std::vector<uint8_t> whose;
+    if (readFile(draft + "/room", whose, 256) && std::string(whose.begin(), whose.end()) == views_[size_t(index)]->room().id) {
+        world::World kept = creatorWas_;
+        kept.things.clear();
+        if (world::loadChanges(draft, kept)) creatorRemember(), creatorDirty_ = false, views_[size_t(index)]->world()->world() = kept, views_[size_t(index)]->world()->changed(), say(tr("Aquí sigue lo que dejaste a medias", "Here is what you left half done"));
+    }
+}
+
+// Every few seconds, if something has changed: a console that goes off takes nothing with it.
+void App::keepCreator() {
+    WorldView* w = creatorView();
+    if (!w || !creatorDirty_ || now_ - creatorKeptAt_ < 4) return;
+    creatorDirty_ = false, creatorKeptAt_ = now_;
+    const std::string draft = platform::dataPath("draft3d"), id = views_[size_t(creatorAt_)]->room().id;
+    ::mkdir(draft.c_str(), 0777);
+    if (!world::saveChanges(draft, w->world())) return;
+    if (FILE* f = std::fopen((draft + "/room").c_str(), "wb")) std::fwrite(id.data(), 1, id.size(), f), std::fclose(f);
 }
 
 void App::endCreator() {
+    if (creating_) removeFolder(platform::dataPath("draft3d"));  // it was saved, or left on purpose
     if (WorldView* w = creatorView()) w->choose(-1);
     creating_ = creatorShelf_ = false;
 }
@@ -49,6 +70,7 @@ void App::creatorRemember() {
     creatorUndo_.push_back({w->world(), creatorThing_});
     if (creatorUndo_.size() > kMostSteps) creatorUndo_.erase(creatorUndo_.begin());
     creatorRedo_.clear();
+    creatorDirty_ = true;
 }
 void App::creatorStep(bool forward) {
     WorldView* w = creatorView();
@@ -57,6 +79,7 @@ void App::creatorStep(bool forward) {
     to.push_back({w->world(), creatorThing_});
     w->world() = from.back().first, creatorThing_ = from.back().second;
     from.pop_back();
+    creatorDirty_ = true;
     w->changed();
 }
 
@@ -171,7 +194,6 @@ void App::creatorSave() {
     if (!rooms::saveRoom(folder, room) || !world::saveChanges(folder, made)) return say(tr("No se ha podido guardar", "It could not be saved"));
     if (views_[size_t(creatorAt_)]->room().id != room.id) w->world() = creatorWas_, w->changed();  // the one that it leans on stays as it was
     endCreator();
-    std::remove(platform::dataPath("creator.json").c_str());
     const int i = placeRoom(room.id);
     if (i < 0) return say(tr("No se ha podido guardar", "It could not be saved"));
     setPrefs(i, own);
@@ -315,6 +337,7 @@ bool App::actCreator(int id) {
         case kMakeUndo: creatorStep(false); return true;
         case kMakeRedo: creatorStep(true); return true;
         case kMakeSave: creatorSave(); return true;
+        case kMakeZip: exportFolder(views_[size_t(creatorAt_)]->room().path, views_[size_t(creatorAt_)]->room().id); return true;
         case kMakeOut: handleCreator(Button::B); return true;
         case kMakeMode: case kMakeMode + 1: case kMakeMode + 2: creatorMode_ = id - kMakeMode, creatorRow_ = 0, creatorShelf_ = false; return true;
         case kMakePanel: return true;
@@ -448,7 +471,13 @@ void App::drawCreator() {
     canvas_.text(bar.x + 190, bar.cy(), tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Regular, 16, kMuted, Align::Left, 230);
     const char* const modes[] = {tr("Objetos", "Things"), tr("Luz", "Light"), tr("Cámara", "Camera")};
     for (int i = 0; i < 3; i++) button({bar.x + 440 + float(i) * 112, bar.y + 7, 106, 40}, modes[i], kMakeMode + i, creatorMode_ == i, 1);
-    button({bar.x + 800, bar.y + 7, 46, 40}, "↶", kMakeUndo, false, creatorUndo_.empty() ? .4f : 1), button({bar.x + 852, bar.y + 7, 46, 40}, "↷", kMakeRedo, false, creatorRedo_.empty() ? .4f : 1);
+    for (const int s : {-1, 1}) {  // back and forth
+        const Rect b{s < 0 ? bar.x + 800 : bar.x + 852, bar.y + 7, 46, 40};
+        const float a = (s < 0 ? creatorUndo_ : creatorRedo_).empty() ? .4f : 1, x = b.cx(), y = b.cy(), k = float(s);
+        button(b, "", s < 0 ? kMakeUndo : kMakeRedo, false, a);
+        canvas_.stroke({{x - 9 * k, y + 7}, {x - 9 * k, y}, {x - 6 * k, y - 4}, {x + 9 * k, y - 4}}, 2.5f, kWhite.alpha(a), kWhite.alpha(a));
+        canvas_.stroke({{x + 4 * k, y - 9}, {x + 9 * k, y - 4}, {x + 4 * k, y + 1}}, 2.5f, kWhite.alpha(a), kWhite.alpha(a));
+    }
     button({bar.x + 912, bar.y + 7, 150, 40}, tr("X  Guardar", "X  Save"), kMakeSave, true, 1), button({bar.x + 1070, bar.y + 7, 136, 40}, tr("B  Salir", "B  Leave"), kMakeOut, false, 1);
 
     if (creatorShelf_) {
@@ -500,10 +529,12 @@ void App::drawCreator() {
     }
     // Below: what may be done.
     const bool has = creatorThing_ >= 0 && creatorMode_ == 0;
-    const Rect dock{32, 640, has ? 600.f : 210.f, 58};
+    const bool own = !has && views_[size_t(creatorAt_)]->room().fromUser && creatorUndo_.empty();
+    const Rect dock{32, 640, has ? 600.f : own ? 404.f : 210.f, 58};
     canvas_.glass(dock, 29);
     taps_.push_back({dock, kMakePanel});
     button({dock.x + 8, dock.y + 8, 194, 42}, tr("A  Añadir", "A  Add"), kMakeAdd, true, 1);
+    if (own) button({dock.x + 210, dock.y + 8, 186, 42}, tr("Exportar ZIP", "Take out as ZIP"), kMakeZip, false, 1);
     if (has) button({dock.x + 210, dock.y + 8, 186, 42}, tr("Duplicar", "Double"), kMakeCopy, false, 1), button({dock.x + 404, dock.y + 8, 188, 42}, tr("−  Quitar", "−  Take away"), kMakeErase, false, 1);
     const std::string tip = creatorMode_ == 2 ? tr("Dos dedos o el stick derecho mueven la cámara para mirar", "Two fingers or the right stick move the camera to look round") :
                             has ? tr("Arrastra para moverlo. Con dos dedos, gira y cambia de tamaño", "Drag to move it. With two fingers, turn it and change its size") : tr("Toca un objeto, o añade uno. Y pasa al siguiente", "Touch a thing, or add one. Y goes to the next");

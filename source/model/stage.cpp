@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <tuple>
 
 #include "core/log.h"
 #include "model/gl.h"
@@ -122,6 +123,7 @@ void main() {
 // thing such as wool shows wider.
 const char kFragment[] = R"(
 precision highp float;
+uniform sampler2D u_normalMap; uniform sampler2D u_surface; uniform vec2 u_maps;
 varying vec3 v_normal; varying vec3 v_way; varying vec2 v_uv;
 uniform vec4 u_base; uniform vec3 u_glow; uniform vec4 u_kind; uniform vec3 u_sun; uniform vec3 u_key; uniform vec3 u_sky; uniform vec3 u_floor; uniform vec3 u_rim; uniform sampler2D u_picture;
 void main() {
@@ -130,7 +132,15 @@ void main() {
   if (base.a < 0.02) discard;
   vec3 n = normalize(v_normal), v = normalize(v_way), l = normalize(u_sun), h = normalize(l + v);
   if (dot(n, v) < 0.0 && u_kind.w > 0.5) n = -n;
-  float metal = u_kind.x, rough = u_kind.y, a = rough * rough, nl = dot(n, l), nv = max(dot(n, v), 0.001), nh = max(dot(n, h), 0.0);
+  float metal = u_kind.x, rough = u_kind.y;
+  if (u_maps.y > 0.5) { vec3 s = texture2D(u_surface, v_uv).rgb; rough = clamp(rough * s.g, 0.05, 1.0); metal *= s.b; }
+#ifdef GL_OES_standard_derivatives
+  if (u_maps.x > 0.5) {  // the grain of its surface: the way of the picture's sides is found from how they change on the screen
+    vec3 q = texture2D(u_normalMap, v_uv).xyz * 2.0 - 1.0, px = dFdx(v_way), py = dFdy(v_way); vec2 ux = dFdx(v_uv), uy = dFdy(v_uv); vec3 a1 = cross(py, n), a2 = cross(n, px), t = a1 * ux.x + a2 * uy.x, b = a1 * ux.y + a2 * uy.y; float k = max(dot(t, t), dot(b, b));
+    if (k > 0.0) { k = inversesqrt(k); n = normalize(-t * k * q.x - b * k * q.y + n * q.z); }
+  }
+#endif
+  float a = rough * rough, nl = dot(n, l), nv = max(dot(n, v), 0.001), nh = max(dot(n, h), 0.0);
   float wrap = max((nl + 0.35) / 1.35, 0.0); wrap *= wrap;
   float d = nh * nh * (a * a - 1.0) + 1.0; float shine = min(a * a / (3.1416 * d * d), 40.0) * max(nl, 0.0) * 0.25;
   float edge = pow(1.0 - nv, mix(4.5, 2.6, rough));
@@ -217,12 +227,14 @@ private:
         GL_CALLS(X)
 #undef X
         if (!all) return why_ = "functions are missing", false;
+        const char* has = reinterpret_cast<const char*>(GetString(EXTENSIONS));
+        const bool derives = has && std::strstr(has, "GL_OES_standard_derivatives");
         GLint room = 0;
         GetIntegerv(0x8DFB, &room);  // MAX_VERTEX_UNIFORM_VECTORS: four for each joint, and some for the rest
         bones_ = std::clamp((room - 24) / 4, 1, 64);
         std::string text = kVertex;
         text.replace(text.find("BONES"), 5, std::to_string(bones_));
-        const GLuint v = shader(VERTEX, text.c_str()), f = shader(FRAGMENT, kFragment);
+        const GLuint v = shader(VERTEX, text.c_str()), f = shader(FRAGMENT, (std::string(derives ? "#extension GL_OES_standard_derivatives : enable\n" : "") + kFragment).c_str());
         if (!v || !f) return false;
         program_ = CreateProgram();
         AttachShader(program_, v), AttachShader(program_, f);
@@ -326,6 +338,23 @@ private:
                             for (GLenum w : {WRAP_S, WRAP_T}) TexParameteri(TEXTURE_2D, w, power ? REPEAT : CLAMP);
                         } else BindTexture(TEXTURE_2D, t);
                     }
+                    for (const auto& [n, unit, name] : {std::tuple<int, int, const char*>{mat.normal, 1, "u_normalMap"}, {mat.surface, 2, "u_surface"}}) {
+                        if (n < 0) continue;
+                        GLuint& t = kept.pictures[n];
+                        ActiveTexture(TEXTURE0 + GLenum(unit));
+                        if (!t) {
+                            const media::Picture& pic = m.pictures[size_t(n)];
+                            const bool power = !(pic.width & (pic.width - 1)) && !(pic.height & (pic.height - 1));
+                            GenTextures(1, &t), BindTexture(TEXTURE_2D, t);
+                            TexImage2D(TEXTURE_2D, 0, RGBA, pic.width, pic.height, 0, RGBA, UBYTE, pic.rgba.data());
+                            if (power) GenerateMipmap(TEXTURE_2D);
+                            TexParameteri(TEXTURE_2D, MIN, power ? MIPS : LINEAR), TexParameteri(TEXTURE_2D, MAG, LINEAR);
+                            for (GLenum w : {WRAP_S, WRAP_T}) TexParameteri(TEXTURE_2D, w, power ? REPEAT : CLAMP);
+                        } else BindTexture(TEXTURE_2D, t);
+                        Uniform1i(at(name), unit);
+                        ActiveTexture(TEXTURE0);
+                    }
+                    Uniform2f(at("u_maps"), mat.normal >= 0, mat.surface >= 0);
                     if (mat.bothSides) Disable(CULL);
                     else Enable(CULL);
                     Uniform4f(base, mat.r, mat.g, mat.b, mat.a), Uniform3f(glow, mat.glowR, mat.glowG, mat.glowB), Uniform4f(kind, mat.metal, mat.rough, mat.picture >= 0, mat.bothSides);

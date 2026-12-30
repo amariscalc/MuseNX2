@@ -67,9 +67,30 @@ deko3D, the first Switch's graphics library, is not in ounce-devkit: there is no
 - Candela 3D: 40,592 triangles, 12 joints, 11 clips, 3.4 MB. It is drawn at up to 1280 pixels of height.
 - Relief of a room with `depth.png`: the picture on a net of 48 x 27, one draw.
 
+## The rooms in three dimensions (0.9.0)
+
+`source/model/scene.cpp`. What each picture is made of:
+
+1. The shadow of what may be moved, 1024 x 1024. What does not move has its own baked.
+2. The room under the floor, at two fifths of the size: what the waxed floor gives back. Not in *Saving*.
+3. The room, its things and the window. The light is that of two baked pictures, mixed by the hour, and six lamps for what moves. What is seen small is drawn with fewer triangles, made when it is read.
+4. The grains in the air, 700 for each kind: four numbers each, and the GPU works out the rest.
+5. The glow of what is bright, smooth edges, and a little of dark in the corners.
+6. Once more, only the part where the character stands and only what is nearer than it: so any character, also one of pictures, goes behind the sofa.
+
+| | Triangles | On the card | Pictures of light |
+| --- | --- | --- | --- |
+| Aurora Loft 3D | 17,432 | 2.0 MB | 2 of 1024 x 1024 |
+| Rainy Studio 3D | 24,332 | 2.7 MB | 2 of 1024 x 1024 |
+| Moonlight Bedroom 3D | 10,736 | 1.5 MB | 2 of 1024 x 1024 |
+
+The whole room follows the [resolution that follows the pace](#resolution-that-follows-the-pace). **Its pace on a Switch 2 is not known**: the test of the pace has two of these rooms, and that is what will tell. If the console could not draw one, its still pictures take its place, and the log says why.
+
+**Vulkan** was looked at again. OunceVK gives it, and ounce-devkit links with it, but SDL draws the interface with OpenGL ES, and neither SDL's renderer nor libounce documents how a picture goes from one to the other without a copy through the processor. A second backend would be a second renderer for the interface too. With no figure from a console that says that OpenGL ES is what is slow, it is not worth what it risks; it stays out of 0.9.0.
+
 ## The test of the pace
 
-Settings › Advanced › *Test of the pace*. It goes by itself through six fixed situations, 7 seconds each after 2.5 to settle, and writes `/switch/MuseNX2/hardware-test.txt`: pictures a second, the slowest hundredth, thinking, drawing, the worst one, the 3D engine and the memory. Nothing in it is private. **It is the way to know this on a console**: run it once handheld and once in the dock, and send the file.
+Settings › Advanced › *Test of the pace*. It goes by itself through eight fixed situations, 7 seconds each after 2.5 to settle, and writes `/switch/MuseNX2/hardware-test.txt`: pictures a second, the slowest hundredth, thinking, drawing, the worst one, the 3D engine and the memory. Nothing in it is private. **It is the way to know this on a console**: run it once handheld and once in the dock, and send the file.
 
 On a computer, `link-probe bench assets/certs/ca.pem 0 0` does the same; with no GPU (llvmpipe) those figures say nothing of a console.
 

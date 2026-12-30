@@ -29,6 +29,9 @@ Config Config::load(const std::string& path) {
     c.micName = ini.get("mic_name");
     c.talkOver = ini.getBool("talk_over", c.talkOver);
     c.captions = ini.getBool("captions", c.captions);
+    c.clockFace = ini.getInt("clock_face", c.clockFace, 0, 3);
+    c.routines = ini.getBool("routines", c.routines);
+    c.lastCompanion = ini.getBool("last_companion", c.lastCompanion);
     c.wander = ini.getBool("wander", c.wander);
     c.keepChat = ini.getBool("keep_chat", c.keepChat);
     c.roomVolume = ini.getInt("room_volume", c.roomVolume, 0, 100);
@@ -118,6 +121,9 @@ bool Config::save(const std::string& path) const {
     ini.set("mic_name", micName);
     ini.set("talk_over", talkOver ? "1" : "0");
     ini.set("captions", captions ? "1" : "0");
+    ini.set("clock_face", std::to_string(clockFace));
+    ini.set("routines", routines ? "1" : "0");
+    ini.set("last_companion", lastCompanion ? "1" : "0");
     ini.set("wander", wander ? "1" : "0");
     ini.set("keep_chat", keepChat ? "1" : "0");
     ini.set("room_volume", std::to_string(roomVolume));

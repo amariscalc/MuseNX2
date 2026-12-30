@@ -7,6 +7,9 @@
 | Noise XX, frames, envelopes (`muse/noise`, `muse/envelope`, `muse/noise_link`) | `linux/noise/` | Adapted to C++, checked against Meta's code |
 | VM list, wake, token refresh (`muse/api`) | `linux/muse_api.py` | Adapted to C++ |
 | Waking the VM (`muse/waker`), the look's ETag | `linux/muse_api.py`, `esp32/main/app.c` | MuseNX2's code, with their rules |
+| Chat in writing (`muse/chat`, `WifiTransport`) | `linux/link_client.py`, `terminal_chat.py`, `muse_turn.py`; `esp32/components/muse_apps/muse_apps_chat.c` for the history | Adapted to C++. Meta's own examples (`protocols/test-vectors/reply-text-v1.json`) are part of the tests |
+| Rooms in three dimensions, their light, their furniture, the clothes | This project, `tools/render/rt_*.py`, with Blender as a tool | MuseNX2's |
+| Whoever lives in them (`world/life`, `world/nav`), the creator, the studio, the desk | This project | MuseNX2's. None of it is Muse's doing |
 | 3D engine (`model/`, `ui/model_view`), Candela 3D | This project; the format is Khronos' glTF 2.0 | MuseNX2's |
 | Voice call and reply gate (`muse/voice_protocol`) | `linux/voice_call.py`, `voice_gate.py` | Adapted to C++, compared event by event with Meta's |
 | Voice client: threads, recovery, microphone's gate (`muse/voice_client`) | The rules of `voice_call.py` | MuseNX2's |
@@ -34,4 +37,5 @@ Muse's clips: the six names of `esp32/main/avatar_clip_refs.c`. What each one is
 - A cut call cannot be resumed: the protocol has no such thing. MuseNX2 calls again in the same `thread_id`.
 - If a call is lost with no network, its end cannot be told to Muse. Its server ends it by itself.
 - The SDK has no way to choose Muse's voice or its personality. The personality is a wish in the device's guide, and Muse decides.
-- Video calls, the wake word and chat by text are in Meta's Linux client and not here.
+- Video calls, the wake word are in Meta's Linux client and not here.
+- `GET /chat/history` is in the SDK's documents with `limit=1`. MuseNX2 asks for the last 20, and for one if that is refused. Of a side chat they do not say how to ask: what is shown is what this console has kept.

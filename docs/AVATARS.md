@@ -74,7 +74,7 @@ A clip begins with the state or expression in `with` (its own name, if there is 
 - `bounce`: how much a video or a picture moves as a whole with the voice and the touches, 0 to 2. `trim`: the empty space around its pictures does not count for its size.
 - The room's light tints it by itself. Movement and shadow can also be changed in Avatars › Size and place.
 
-## 3D models (0.8.0)
+## 3D models
 
 `"model": "file.glb"` in place of `animations` or `layers`. `assets/avatars/candela-3d` is one, and `tools/render/candela_glb.py` makes it with Blender. The reader is MuseNX2's own (`source/model`), and takes **glTF 2.0 in one piece (.glb)**:
 
@@ -82,11 +82,26 @@ A clip begins with the state or expression in `with` (its own name, if there is 
 | --- | --- |
 | Read | Meshes, up to 200,000 vertices and 64 materials; base colour, its picture (PNG or JPEG), metal, roughness, glow, both sides; skins of up to 256 joints, four for each vertex; shapes (morph targets); clips with `STEP`, `LINEAR` and `CUBICSPLINE` |
 | Refused, with its reason in the log and in Diagnostics | Draco, sparse accessors, nodes with a matrix (export with move, turn and scale), files of more than 48 MB, and any extension that the file says it needs, except `unlit` and `emissive_strength` |
-| Not read | Pictures of normals, of roughness and of shade; cameras and lights of the file: the light is the room's |
+| Read, since 0.9.0 | Pictures of normals, and of roughness and metal; `KHR_materials_emissive_strength` |
+| Not read | Pictures of shade; cameras and lights of the file: the light is the room's |
+
+**The short way**: leave a `.glb`, a `.vrm` or a `.gltf` with its files in `/switch/MuseNX2/import/`, and choose *Avatars › Bring in*. It becomes a character. It is read whole before, and one that does not fit in 128 MB of pictures is refused, with its reason in the log.
+
+**The studio**, *Avatars › 3D style*, for any character of three dimensions. It turns with a finger and comes near with two:
+
+| | |
+| --- | --- |
+| Measures | Size, height and turn; triangles, joints and memory |
+| Movements | Which clip of the file is each movement. Without a choice, the name decides: the usual ones of Mixamo and of Blender are known |
+| Face | Which morph target opens the mouth, rounds it, blinks… ARKit's and VRM's are known by themselves |
+| Colours | A tone for each material, or hidden |
+| Clothes | Hat, woolly hat, scarf, glasses, bow, headphones, crown, flowers, or a `.glb` of yours in `/switch/MuseNX2/wear/`: made for somebody one metre tall, with the feet at 0. Each with its place, size, tilt and colour |
+
+It is kept apart, in `dress/ID.json`, or in the character's folder if you brought it in, so that it goes with it when it is taken out. The character's own files are not touched. Your original Muse is pictures of Meta's, and has no such page.
 
 What it looks for by its name; all of it is optional:
 
-- **Clips**: `idle`, `listening`, `thinking`, `speaking`, `sleeping`, `happy`, `surprised`, `sad`, `wave`, and `look` and `stretch`, which it does by itself now and then when nothing is asked of it. One melts into the next in a third of a second.
+- **Clips**: `idle`, `listening`, `thinking`, `speaking`, `sleeping`, `happy`, `surprised`, `sad`, `wave`, `walk`, `sit`, `lie`, `work` and `play` for [the rooms where it moves](WORLDS.md), and `look` and `stretch`, which it does by itself now and then when nothing is asked of it. One melts into the next in a third of a second.
 - **Shapes**: `blink`, `happy`, `wide`, `sad` for the eyes; `open`, `round`, `mouth-wide`, `smile`, `mouth-sad` for the mouth, which three bands of the voice drive. Meta's protocol gives no visemes.
 - **Nodes**: `body` turns to where it looks, `eyes` go before it, and those that begin with `leaf`, `ear`, `tail` or `hair` hang from a spring.
 

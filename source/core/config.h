@@ -29,6 +29,9 @@ struct Config {
     bool keepChat = true;    // what is written and said in the chat stays on the card, encrypted
     bool immersive = false;  // at full screen nothing is over the room but what the user calls
     bool nightDim = true;    // in Companion, at night, the screen goes down
+    int clockFace = 0;       // of Companion's clock: thin figures, hands, small, none
+    bool routines = true;    // good morning and good night, in Companion
+    bool lastCompanion = false;  // it was in Companion when it was closed
     bool wander = true;      // in the rooms of three dimensions, the character goes about its own things
     bool liveCamera = true;  // in rooms with depth, the camera moves a little
     int videos = 0;          // how many may play at once; 0: MuseNX2 decides

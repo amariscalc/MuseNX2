@@ -20,6 +20,7 @@ const Trial kTrials[] = {
     {"home, video room, layers", "0-winter-lounge", "candela-plush", false, false}, {"home, video room, 3D", "0-winter-lounge", "candela-3d", false, false},
     {"full screen, video room with depth, 3D", "0a-rainy-attic", "candela-3d", true, false}, {"companion, video room, 3D", "0b-glasshouse", "candela-3d", true, true},
     {"full screen, video room, account's Muse", "0b-glasshouse", "muse", true, false}, {"full screen, drawn room, layers", "9-rain-shelter", "candela", true, false},
+    {"full screen, room in 3D, 3D", "0c-aurora-loft-3d", "candela-3d", true, false}, {"companion, room in 3D, 3D", "0d-rainy-studio-3d", "candela-3d", true, true},
 };
 }  // namespace
 

@@ -145,7 +145,7 @@ void main() {
   vec3 c = mix(low, top, smoothstep(-0.02, 0.55, el));
   float night = 1.0 - max(day, dusk * 0.6);
   vec2 s = vec2(az, el) * 46.0; float star = hash(floor(s)); vec2 sq = fract(s) - 0.5; c += vec3(0.85, 0.9, 1.0) * step(0.965, star) * smoothstep(0.16, 0.0, length(sq + (star - 0.98) * 9.0)) * (0.55 + 0.45 * sin(u_time * (1.0 + 3.0 * star) + star * 90.0)) * night * (1.0 - grey) * smoothstep(0.05, 0.25, el);
-  vec2 body = vec2(0.30, 0.395); float md = length(vec2(az, el) - body); vec3 moon = vec3(0.95, 0.96, 1.0) * (smoothstep(0.052, 0.048, md) * (0.80 + 0.2 * noise(vec2(az, el) * 70.0)) + 0.16 * exp(-md * 9.0)); c += moon * night * (1.0 - grey);
+  vec2 body = vec2(0.30, 0.395); float md = length((vec2(az, el) - body) * vec2(1.35, 1.0)); vec3 moon = vec3(0.95, 0.96, 1.0) * (smoothstep(0.052, 0.048, md) * (0.80 + 0.2 * noise(vec2(az, el) * 70.0)) + 0.16 * exp(-md * 9.0)); c += moon * night * (1.0 - grey);
   float cl = smoothstep(0.42, 0.78, clouds(vec2(az * 2.6 + u_time * 0.006, el * 6.5))); c = mix(c, mix(low * 1.05, vec3(1.0), day * 0.65), cl * (0.30 + 0.4 * grey) * smoothstep(0.0, 0.2, el));
   if (u_view < 0.5) {
     for (int k = 0; k < 3; k++) {

@@ -11,7 +11,11 @@
 #include "core/config.h"
 #include "core/guard.h"
 #include "core/zip.h"
+#include "avatar/dress.h"
 #include "avatar/mood.h"
+#include "core/agenda.h"
+#include "muse/chat.h"
+#include "world/life.h"
 #include "network/weather.h"
 #include "avatar/lips.h"
 #include "model/gltf.h"
@@ -32,7 +36,7 @@ extern "C" int LLVMFuzzerInitialize(int*, char***) {
 }
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* d, size_t n) {
     if (n < 1) return 0;
-    const int what = *d++ % 11;
+    const int what = *d++ % 15;
     n--;
     std::string error;
     switch (what) {
@@ -54,6 +58,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* d, size_t n) {
         case 7: { muse::JsonSplitter s; std::vector<std::string> out; for (size_t i = 0; i < n; i += 7) if (!s.add(muse::Bytes(d + i, d + std::min(n, i + 7)), out)) break; } break;
         case 8: { muse::VoiceProtocol p("c", "gadget-abcdef", ""); std::vector<muse::VoiceEvent> e; for (size_t i = 0; i < n; i += 33) if (!p.feed(d + i, std::min<size_t>(33, n - i), e, error)) break; } break;
         case 9: { const std::string s(d, d + n); net::Weather::Place p; rooms::Sky k; net::Weather::parsePlace(s, p); net::Weather::parseSky(s, k); net::Weather::encoded(s); avatar::moodOf(s); } break;
+        case 11: { const std::string s(d, d + n); muse::Chat c; c.followed(200); c.say("a"); size_t from = 0; for (size_t i = 0; i <= s.size(); i++) if (i == s.size() || s[i] == '\n') c.event(s.substr(from, i - from)), from = i + 1; c.history(s); muse::Chat::Out o; if (c.next(o)) c.answered(o, 200, s); c.load(s); c.save(); } break;
+        case 12: put("room/world.json", d, n); { world::World w; if (world::loadWorld(dir + "room", w, error)) { world::Life l; l.set(w, {}, {}, .28f); l.home(); world::Life::Now q; for (int i = 0; i < 200; i++) q.at = i * .2, l.update(.1f, q); } } std::remove((dir + "room/world.json").c_str()); break;
+        case 13: put("room/changes.json", d, n); { world::World w; world::loadChanges(dir + "room", w), world::saveChanges(dir + "room", w); } break;
+        case 14: put("dress.json", d, n); { avatar::Dress a; avatar::Dress::load(dir + "dress.json", a), a.save(dir + "dress.json"); Agenda g; g.load(dir + "dress.json"); } break;
         case 10: { model::Model m; std::string e; if (model::parseGlb(d, n, m, e)) { model::Pose p(m); for (int c = 0; c < int(m.clips.size()); c++) p.play(c, .7, 1, true); p.settle(); } avatar::Lips::parse(std::string(d, d + n)); } break;
     }
     return 0;

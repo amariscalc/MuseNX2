@@ -5,6 +5,8 @@
 | Data | File, in `/switch/MuseNX2/` | Protection |
 | --- | --- | --- |
 | SDK token, Muse's access and refresh tokens, this device's id, the bridge's code | `vault.bin` | Encrypted, as below |
+| What is written in the chat, and what Muse says in it and in a call | `chat.bin` | Encrypted as the vault, with a salt of its own. It goes with the pairing, one conversation at a time from the list, or all with *Settings › Conversation › Keep the chat* off. Muse keeps its own copy: deleting it here does not delete it there |
+| Alarms, notes and timers | `agenda.json` | None: do not write secrets in a note |
 | Settings, favourites, last room, profiles | `config.ini`, `profiles/` | None: nothing in it is secret |
 | Log and reports | `musenx2.log`, `diagnostics.txt`, `diagnostics.json` | No tokens, no words, no sound. The local address and the device's id are hidden in the reports unless you say otherwise, each time, in Settings |
 | Your Muse's look | `avatars/muse/` | None: it is a picture and videos. It goes when you forget the pairing |
@@ -13,7 +15,7 @@
 | The town whose weather is shown, if you wrote one | `config.ini` | None: `place`, and its position to a hundredth of a degree |
 | The Bluetooth name that has to be put back | `adapter-name.bin`, only while the console's radio pairs | None |
 
-The sound of a conversation and Muse's captions are never written.
+The sound of a conversation is never written, and no word of it goes to the log or to the reports. What Muse says in a call goes to the chat, encrypted, if it is kept.
 
 ## The encryption of `vault.bin`
 

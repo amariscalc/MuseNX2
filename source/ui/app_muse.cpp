@@ -20,7 +20,7 @@ const char kGuide[] =
     "avatar in it changes with the state of the conversation.\n\n## What you can do\n\n- `rooms.list`: the rooms, and which one is chosen.\n"
     "- `rooms.show`: shows one at full screen, by its `id`.\n- `rooms.home`: goes back to the list of rooms.\n"
     "- `device.status`: version, room, network and battery.\n- `scene.brief`, then `display.set_scene` and `scene.add_action`: make a scene of your own "
-    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n- `avatar.list`, `avatar.choose`: the characters that it has.\n- `room.things`, `room.touch`: what its owner has put in the room, and to touch it, as a lamp.\n- `avatar.react`: the character shows happy, surprised, sad or wave for a moment. Use it now and then, when it fits what you say.\n\n## Voice\n\nIts owner starts and ends a "
+    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n- `avatar.list`, `avatar.choose`: the characters that it has.\n- `avatar.places`, `avatar.go`: in the rooms in three dimensions, where the character can go, and to send it there, as to sit.\n- `desk.timer`, `desk.note`: a timer, or something to be remembered, on the screen.\n- `room.things`, `room.touch`: what its owner has put in the room, and to touch it, as a lamp.\n- `avatar.react`: the character shows happy, surprised, sad or wave for a moment. Use it now and then, when it fits what you say.\n\n## Voice\n\nIts owner starts and ends a "
     "voice conversation with a button. You cannot start one, and the microphone is only open during it.\n\n## Limits\n\nIt has no camera, and it only answers while "
     "the application is open.\n";
 }  // namespace
@@ -32,6 +32,30 @@ std::unique_ptr<muse::Transport> App::connectWith(std::unique_ptr<muse::Transpor
     real->setChat(&chat_);
     link_ = real.get();
     return real;
+}
+
+// What Muse may ask of whoever lives in a room of three dimensions. It is told apart from what it does by itself.
+void App::addLifeCommands() {
+    auto here = [this]() -> WorldView* { return views_.empty() || creating_ ? nullptr : views_[size_t(full_ ? fullRoom_ : selected_)]->world(); };
+    commands_.add("avatar.places", "Where the character can go in the room that shows, what it does there, and what it is doing now, by itself or because it was asked.", "{}", [here](const cJSON*, cJSON* out) {
+        cJSON* list = cJSON_AddArrayToObject(out, "places");
+        WorldView* w = here();
+        if (!w) return cJSON_AddStringToObject(out, "note", "this room is not one where it moves about"), std::string();
+        for (const world::Spot& s : w->life().spots()) {
+            cJSON* o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "id", s.id.c_str()), cJSON_AddStringToObject(o, "does", s.what.c_str());
+            cJSON_AddItemToArray(list, o);
+        }
+        cJSON_AddStringToObject(out, "doing", w->life().doing().c_str()), cJSON_AddStringToObject(out, "at", w->life().where().c_str()), cJSON_AddStringToObject(out, "asked_by", world::Life::name(w->life().by()));
+        return std::string();
+    });
+    commands_.add("avatar.go", "Sends the character to a place of the room, by its id or by what is done there (sit, sleep, look, play, work, stand). It goes back to its own things after a while.", "{\"to\":{\"type\":\"string\"}}", [here](const cJSON* p, cJSON* out) {
+        WorldView* w = here();
+        if (!w) return std::string("this room is not one where it moves about");
+        if (!w->life().ask(str(p, "to"), world::Life::By::Muse, num(p, "minutes") > 0 ? std::min(60., num(p, "minutes")) * 60 : 0)) return std::string("there is no such place: see avatar.places");
+        cJSON_AddBoolToObject(out, "going", true);
+        return std::string();
+    }, "{\"minutes\":{\"type\":\"number\",\"description\":\"How long it stays.\"}}");
 }
 
 std::string App::guide() { return kGuide; }
@@ -103,6 +127,17 @@ void App::addCommands() {
     commands_.add("room.things", "The things that its owner has put in the room that shows, and what each one does when it is touched.", "{}", [this](const cJSON*, cJSON* out) {
         cJSON* list = cJSON_AddArrayToObject(out, "things");
         if (views_.empty()) return std::string();
+        if (const WorldView* w = views_[size_t(full_ ? fullRoom_ : selected_)]->world()) {
+            int n = 1;
+            for (const world::Thing& t : w->world().things) {
+                const world::Kind* k = world::find(WorldView::kinds(), t.kind);
+                cJSON* one = cJSON_CreateObject();
+                cJSON_AddNumberToObject(one, "number", n++), cJSON_AddStringToObject(one, "kind", t.kind.c_str()), cJSON_AddStringToObject(one, "touch", !t.touch.empty() ? t.touch.c_str() : k ? k->touch.c_str() : "none");
+                cJSON_AddItemToArray(list, one);
+            }
+            cJSON_AddBoolToObject(out, "lamps_lit", w->lampsLit());
+            return std::string();
+        }
         const std::vector<rooms::Prop>& all = views_[size_t(full_ ? fullRoom_ : selected_)]->props().props();
         for (size_t i = 0; i < all.size(); i++) {
             cJSON* one = cJSON_CreateObject();
@@ -116,7 +151,14 @@ void App::addCommands() {
     commands_.add("room.touch", "Touches one of the things of the room: a lamp is lit or put out, a clock turns, and so on.", "{\"thing\":{\"type\":\"string\",\"description\":\"Its number, or its kind, from room.things.\"}}", [this](const cJSON* p, cJSON* out) {
         const cJSON* v = cJSON_GetObjectItemCaseSensitive(p, "thing");
         const std::string which = cJSON_IsNumber(v) ? std::to_string(v->valueint) : str(p, "thing");
-        if (views_.empty() || editing_) return std::string("the owner is busy with the rooms");
+        if (views_.empty() || editing_ || creating_) return std::string("the owner is busy with the rooms");
+        if (WorldView* w = views_[size_t(full_ ? fullRoom_ : selected_)]->world()) {
+            if (which == "lamps") return w->setLamps(!w->lampsLit()), cJSON_AddBoolToObject(out, "lamps_lit", w->lampsLit()), std::string();
+            for (size_t i = 0; i < w->world().things.size(); i++)
+                if (which == std::to_string(i + 1) || which == w->world().things[i].kind)
+                    if (const std::string did = w->use(i); !did.empty()) return cJSON_AddStringToObject(out, "touched", did.c_str()), std::string();
+            return std::string("nothing there answers to a touch; \"lamps\" lights those of the room");
+        }
         PropsView& things = views_[size_t(full_ ? fullRoom_ : selected_)]->props();
         for (size_t i = 0; i < things.props().size(); i++) {
             const rooms::Prop& q = things.props()[i];
@@ -129,6 +171,8 @@ void App::addCommands() {
         }
         return std::string("nothing there answers to a touch");
     });
+    addDeskCommands();
+    addLifeCommands();
     addSceneCommands();
     addAvatarCommands();
 }

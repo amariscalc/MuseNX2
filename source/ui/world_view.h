@@ -25,6 +25,8 @@ public:
     bool setSky(const rooms::Sky& sky) override;
     std::string touch(float u, float v) override;  // a lamp, a thing, or the floor
 
+    std::string use(size_t thing);                 // what a finger does with it: its kind, or empty
+
     bool ready();                 // all has come from the card
     bool failed() const { return !error_.empty(); }
     const std::string& error() const { return error_; }

@@ -32,3 +32,10 @@ for f in sorted((root / "assets/avatars/candela").glob("*.png"), key=lambda p: p
 put(10, "glb", small_glb())
 put(6, "frame", b"\x08\x01\x12\x04\x08\xc8\x01\x12" + bytes(80)); put(7, "json", b"\x02\0\0\0{}\0\0\0\0")
 put(8, "voice", b"".join(json.dumps(x).encode() + b"\n" for x in ({"type": "session.created"}, {"type": "response.created", "response": {"id": "r"}}, {"type": "response.output_audio.delta", "response_id": "r", "delta": "AAAA"}, {"type": "response.done", "response": {"id": "r"}})))
+
+ev = lambda e, **p: json.dumps({"type": "event", "event": e, "seq": 1, "payload": p}).encode() + b"\n"
+put(11, "chat", ev("delta.message_start", message_id="r1") + ev("delta.text_append", message_id="r1", text="Hola") + ev("message.assistant", role="assistant", message_id="assistant-msg-r1", display_text="Hola", transcript={"messages": [{"id": "r1", "role": "assistant", "content": [{"type": "text", "text": "x"}]}]}) + ev("agent.status", activity_code="thinking"))
+put(11, "past", json.dumps({"ok": True, "result": {"chat_events": [{"role": "user", "event_name": "message.user", "message_id": "a", "display_text": "b"}]}}).encode())
+put(12, "world", (root / "assets/rooms/0c-aurora-loft-3d/world.json").read_bytes())
+put(13, "changes", json.dumps({"format": 1, "things": [{"kind": "lantern", "at": [1, 0, 1], "turn": [1, 2, 3], "size": 1, "group": 2, "tint": [1, 1, 1], "touch": "spin", "on": False}], "camera": {"at": [0, 1, 5], "look": [0, 1, 0], "fov": 30}, "light": {"window": 1, "lamps": 1, "when": 1, "tint": [1, 1, 1]}}).encode())
+put(14, "dress", json.dumps({"clips": {"wave": "a"}, "shapes": {"open": "-"}, "materials": {"m": {"tint": [1, 2, 3], "hidden": True}}, "wear": [{"what": "hat", "at": [0, 1, 0], "size": 1}], "turn": 3, "size": 1, "up": 0}).encode())

@@ -12,6 +12,7 @@
 #include "audio/vad.h"
 #include "avatar/avatar.h"
 #include "avatar/pack.h"
+#include "core/agenda.h"
 #include "core/closing.h"
 #include "core/config.h"
 #include "core/events.h"
@@ -88,6 +89,9 @@ public:
     muse::Chat& chat() { return chat_; }
     void openChat(bool open);
     void startCreator(int index);
+    void openDesk(bool open);
+    Agenda& agenda() { return agenda_; }
+    const std::string& ringing() const { return ringing_; }
     bool creating() const { return creating_; }
     void press(int id) { act(id); }  // for the tests: as a finger on a button
     void sendChat(const std::string& text);
@@ -287,9 +291,21 @@ private:
     bool actStudio(int id);
     void drawStudio(const Rect& panel, float alpha);
     void drawStudioStage(const Rect& stage, AvatarView& view, float alpha);
+    // The desk of Companion.
+    void updateDesk(float dt);
+    void settleFocus();
+    bool handleDesk(Button button);
+    bool actDesk(int id);
+    void addDeskCommands();
+    void addLifeCommands();
+    void drawDesk();
+    void drawRing();
+    void drawDay(const Rect& r, float alpha);
+    void drawFace(float x, float y, float size, float alpha);
     // Aurora Creator: the editor of the rooms of three dimensions.
     WorldView* creatorView();
     void endCreator();
+    void keepCreator();
     void creatorRemember();
     void creatorStep(bool forward);
     std::vector<size_t> creatorGroup(int index);
@@ -470,6 +486,12 @@ private:
     int chatPick_ = 0;
     uint64_t chatSeen_ = 0, chatSaved_ = 0;
     double chatSavedAt_ = 0;
+    Agenda agenda_;
+    bool desk_ = false;
+    int deskTab_ = 0, deskRow_ = 0, deskMonth_ = 0, routine_ = -1;
+    float deskAt_ = 0;
+    double deskClock_ = 0, ringAt_ = -100, ringNext_ = 0, routineAt_ = -100;
+    std::string ringing_;
     int studioTab_ = 0, studioRow_ = 0, studioWear_ = 0;
     float studioYaw_ = 0, studioPitch_ = .05f, studioZoom_ = 1;
     std::string studioShows_;
@@ -480,6 +502,8 @@ private:
     int creatorAt_ = 0, creatorThing_ = -1, creatorRow_ = 0, creatorMode_ = 0, creatorPick_ = 0, creatorBy_ = 3, creatorHour_ = 0, creatorLamp_ = 0;
     float creatorGrab_[2] = {0, 0}, creatorGuide_[2] = {1e9f, 1e9f};
     world::World creatorWas_;
+    bool creatorDirty_ = false;
+    double creatorKeptAt_ = 0;
     std::vector<std::pair<world::World, int>> creatorUndo_, creatorRedo_;
     std::map<std::string, SDL_Texture*> thingPictures_;
     int way_ = -1;              // which bridge the assistant explains; -1: none in particular

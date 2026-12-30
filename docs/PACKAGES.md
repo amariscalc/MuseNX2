@@ -10,7 +10,7 @@ A package is a plain **ZIP**. One holds one room or one character, with its file
 | It has | It is | Its format |
 | --- | --- | --- |
 | `avatar.json` or `manifest.json` | A character | [AVATARS.md](AVATARS.md) |
-| `room.ini`, `loop.mp4` or `background.mp4` | A room, also one of MuseRooms | [ROOMS.md](ROOMS.md) |
+| `room.ini`, `world.json`, `loop.mp4` or `background.mp4` | A room, also one of MuseRooms | [ROOMS.md](ROOMS.md) |
 
 ## `musenx2.json`
 

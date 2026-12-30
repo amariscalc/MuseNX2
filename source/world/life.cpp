@@ -23,6 +23,8 @@ void Life::set(const World& w, const std::vector<Spot>& extra, const std::vector
     spots_ = w.spots;
     spots_.insert(spots_.end(), extra.begin(), extra.end());
     home_ = floor_.nearest(w.start[0], w.start[1]);
+    // What cannot be reached is not asked for: something of its owner's may be in the way.
+    spots_.erase(std::remove_if(spots_.begin(), spots_.end(), [&](const Spot& s) { return floor_.way(home_, s.hasFrom ? Point{s.fromX, s.fromZ} : Point{s.at.x, s.at.z}).empty(); }), spots_.end());
     if (seat_ <= 0 && !floor_.free(at_.x, at_.z)) {  // something has been put where it was
         const Point p = floor_.nearest(at_.x, at_.z);
         at_ = {p.x, 0, p.z};

@@ -346,19 +346,22 @@ LiveScene::Light WorldView::ambient() const {
     return {{tone(l.x), tone(l.y), tone(l.z), 1}, 0};
 }
 
+std::string WorldView::use(size_t i) {
+    if (i >= world_.things.size()) return "";
+    world::Thing& t = world_.things[i];
+    const world::Kind* k = world::find(kinds(), t.kind);
+    const std::string what = !t.touch.empty() ? t.touch : k ? k->touch : "none";
+    if (what == "none") return "";
+    touched_[i] = time_;
+    if (what == "switch") t.on = !t.on;
+    if (what == "go") life_.ask("thing-" + std::to_string(i + 1) + "-" + t.kind, world::Life::By::Owner);
+    return t.kind;
+}
+
 std::string WorldView::touch(float u, float v) {
     if (!drawn_) return "";
     const int i = hit(u, v);
-    if (i >= 0) {
-        world::Thing& t = world_.things[size_t(i)];
-        const world::Kind* k = world::find(kinds(), t.kind);
-        const std::string what = !t.touch.empty() ? t.touch : k ? k->touch : "none";
-        if (what == "none") return "";
-        touched_[size_t(i)] = time_;
-        if (what == "switch") t.on = !t.on;
-        if (what == "go") life_.ask("thing-" + std::to_string(i + 1) + "-" + t.kind, world::Life::By::Owner);
-        return t.kind;
-    }
+    if (i >= 0) return use(size_t(i));
     // A lamp of the room: it puts them all on, or out.
     const model::Camera c = camera();
     for (const auto& b : world_.bulbs) {

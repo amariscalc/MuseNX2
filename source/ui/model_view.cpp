@@ -218,6 +218,7 @@ void ModelView::update(float dt, const Now& n) {
 
 bool ModelView::draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, float height, float alpha, float light, Rect& bounds) {
     if (!ready()) return false;
+    renderer = canvas.renderer();
     if (!stage_) stage_ = model::Stage::make(renderer, gpu_);
     const float tall = model_.high.y - model_.low.y, wide = std::max(model_.high.x - model_.low.x, tall * .5f);
     // Room over its head and at its sides, for whoever jumps or opens the arms.

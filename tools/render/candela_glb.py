@@ -133,7 +133,7 @@ clip("sleeping", 6, {"body": lambda t: quat(11 + 1.6 * S(t), 0, 7 + 1.4 * S(t, 1
 # How it stands, over what it does: only the bones that are named here are moved. The walk is one step of each foot.
 clip("walk", 1, {"body": lambda t: quat(4, 5 * S(t), 5.5 * S(t, 1, .25)), "foot.L": lambda t: quat(34 * S(t), 0, 0), "foot.R": lambda t: quat(-34 * S(t), 0, 0), **arms(lambda t: quat(-26 * S(t), 0, 6), lambda t: quat(26 * S(t), 0, -6)), **leaves(9, 2, 3)}, {"root": lambda t: [.018 * S(t, 1, .25), .042 * abs(S(t)), 0], "foot.L": lambda t: at("foot.L")(0, .07 * max(0, S(t, 1, .25)), 0), "foot.R": lambda t: at("foot.R")(0, .07 * max(0, -S(t, 1, .25)), 0)})
 clip("sit", 4, {"foot.L": lambda t: quat(-76 + 5 * S(t, 2), 0, 7), "foot.R": lambda t: quat(-76 + 5 * S(t, 2, .5), 0, -7)}, {"root": lambda t: [0, -.40, 0]})
-clip("lie", 6, {"root": lambda t: quat(-84, 0, 0), "foot.L": lambda t: quat(-4, 0, 6), "foot.R": lambda t: quat(-4, 0, -6)}, {"root": lambda t: [0, .34, .30]})
+clip("lie", 6, {"root": lambda t: quat(-52, 0, 9), "foot.L": lambda t: quat(-26, 0, 8), "foot.R": lambda t: quat(-26, 0, -8), **arms(lambda t: quat(-20, 0, -4), lambda t: quat(-20, 0, 4))}, {"root": lambda t: [0, .10, .34]})
 clip("work", 2.4, {"body": lambda t: quat(9, 2 * S(t), 1.5 * S(t, 2)), **arms(lambda t: quat(-74 + 7 * S(t, 6), 0, 10), lambda t: quat(-74 - 7 * S(t, 6, .1), 0, -10))})
 clip("play", 3.2, {"body": lambda t: quat(5 + 2 * S(t, 4), 9 * S(t), 5 * S(t, 2)), **arms(lambda t: quat(-52 + 12 * S(t, 4), 0, 18 + 8 * S(t, 2)), lambda t: quat(-46 - 14 * S(t, 4, .2), 0, -14 - 8 * S(t, 2))), **leaves(10, 4)}, {"body": lambda t: body(.02 * S(t, 2), .012 * abs(S(t, 4)), 0)})
 
