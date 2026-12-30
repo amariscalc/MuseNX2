@@ -19,8 +19,10 @@ const char kGuide[] =
     "# MuseNX2\n\nA Nintendo Switch 2 that shows animated rooms. Its owner chooses a room by touch or with the controllers, and the "
     "avatar in it changes with the state of the conversation.\n\n## What you can do\n\n- `rooms.list`: the rooms, and which one is chosen.\n"
     "- `rooms.show`: shows one at full screen, by its `id`.\n- `rooms.home`: goes back to the list of rooms.\n"
-    "- `device.status`: version, room, network and battery.\n\n## Limits\n\nIt has no voice conversation yet, it does not record, and it only "
-    "answers while the application is open.\n";
+    "- `device.status`: version, room, network and battery.\n- `scene.brief`, then `display.set_scene` and `scene.add_action`: make a scene of your own "
+    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n\n## Voice\n\nIts owner starts and ends a "
+    "voice conversation with a button. You cannot start one, and the microphone is only open during it.\n\n## Limits\n\nIt has no camera, and it only answers while "
+    "the application is open.\n";
 }  // namespace
 
 std::unique_ptr<muse::Transport> App::connectWith(std::unique_ptr<muse::Transport> given, bool live) {
@@ -65,8 +67,10 @@ void App::addCommands() {
         cJSON_AddBoolToObject(out, "full_screen", full_);
         cJSON_AddBoolToObject(out, "wifi", network_.wifi);
         if (battery_ >= 0) cJSON_AddNumberToObject(out, "battery_percent", battery_);
+        cJSON_AddBoolToObject(out, "in_conversation", talking_);
         return std::string();
     });
+    addSceneCommands();
 }
 
 void App::updateMuse() {
@@ -108,6 +112,7 @@ void App::nextRoom(int side) {
 
 void App::startCheckup() {
     if (checking_) return;
+    if (talking_ || voice_.active()) return say(tr("Termina antes la conversación", "End the conversation first"));
     if (pairing_.state() != Pair::Closed) return say(tr("Cierra antes el emparejamiento", "Close the pairing first"));
     runChecks();
     if (!checkup_.start(views_.empty() ? "" : views_[size_t(selected_)]->room().clip("loop", false))) return;
@@ -119,7 +124,33 @@ void App::startCheckup() {
     say(tr("Prueba completa: unos 20 segundos", "Full test: about 20 seconds"));
 }
 
+void App::announce() {
+    if (announcer_ || checking_) return;
+    if (!announceAsked_) {
+        announceAsked_ = true;
+        return say(tr("Usa la radio de los mandos 12 s y podría cortarlos. Pulsa otra vez", "It uses the controllers' radio for 12 s and could cut them. Press again"));
+    }
+    announceAsked_ = announced_ = false;
+    announcer_ = SDL_CreateThread([](void* p) {
+        App& me = *static_cast<App*>(p);
+        platform::probeAnnounce(me.announceReport_, 12);
+        me.announced_ = true;
+        return 0;
+    }, "announce", this);
+    if (announcer_) say(tr("Anunciándose 12 s: busca MNX2 con un escáner BLE", "Announcing for 12 s: look for MNX2 with a BLE scanner"));
+}
+
 void App::updateCheckup() {
+    if (announcer_ && announced_) {
+        SDL_WaitThread(announcer_, nullptr);
+        announcer_ = nullptr;
+        for (const diag::Item& i : announceReport_.items()) {
+            report_.set(i.id, i.status, i.detail);
+            logf("check %s: %s | %s", i.id.c_str(), diag::statusId(i.status), i.detail.c_str());
+        }
+        announceReport_ = {};
+        saveReport();
+    }
     if (!checking_) return;
     if (checkMic_ && now_ - checkMicAt_ > 2) {
         updateReport();  // with what it has measured
@@ -130,28 +161,98 @@ void App::updateCheckup() {
     if (checkup_.running() || checkMic_) return;
     checkup_.collect(report_);
     checking_ = false;
+    if (const diag::Item* hard = report_.find("decoder_hw"); hard && hard->status != diag::Status::Pending) {
+        const std::string proved = hard->status == diag::Status::Available ? MUSENX2_VERSION : "";
+        if (proved != config_.hardwareProved) {
+            config_.hardwareProved = proved;
+            saveConfig();
+        }
+    }
     say(saveReport() ? tr("Prueba terminada: diagnostics.txt guardado", "Test finished: diagnostics.txt saved") : tr("No se ha podido guardar", "It could not be saved"));
 }
 
-bool App::saveReport() {
+// The local address and this device's id say who and where it is: they go in a file only when the user says so.
+std::string App::hideNetwork(std::string s) {
+    if (shareNetwork_) return s;
+    const std::string node = vault_.nodeId();
+    for (const std::string& secret : {platform::localAddress(), node}) {
+        if (secret.size() < 7) continue;
+        for (size_t at; (at = s.find(secret)) != std::string::npos;) s.replace(at, secret.size(), "(hidden)");
+    }
+    return s;
+}
+
+std::string App::reportText(bool json) {
     updateReport();
-    FILE* f = std::fopen(platform::dataPath("diagnostics.txt").c_str(), "w");
-    if (!f) return false;
-    std::fprintf(f, "%s %s (%s)\n%s, firmware %s\navailable %d, unsupported %d, pending %d, error %d\n\n%s\n", MUSENX2_NAME, MUSENX2_VERSION, MUSENX2_RELEASE,
-                 platform::name(), platform::firmware().c_str(), report_.count(diag::Status::Available), report_.count(diag::Status::Unsupported),
-                 report_.count(diag::Status::Pending), report_.count(diag::Status::Error), report_.text().c_str());
+    using diag::Status;
+    if (json) {
+        Json j = newObject();
+        cJSON* o = j.get();
+        cJSON_AddNumberToObject(o, "format", 1);
+        cJSON_AddStringToObject(o, "application", MUSENX2_NAME);
+        cJSON_AddStringToObject(o, "version", MUSENX2_VERSION);
+        cJSON_AddStringToObject(o, "release", MUSENX2_RELEASE);
+        cJSON_AddStringToObject(o, "machine", platform::name());
+        cJSON_AddStringToObject(o, "firmware", platform::firmware().c_str());
+        cJSON_AddBoolToObject(o, "network_data_hidden", !shareNetwork_);
+        cJSON* count = cJSON_AddObjectToObject(o, "count");
+        for (Status s : {Status::Available, Status::Unsupported, Status::Pending, Status::Error}) cJSON_AddNumberToObject(count, diag::statusId(s), report_.count(s));
+        cJSON* checks = cJSON_AddArrayToObject(o, "checks");
+        for (const diag::Item& i : report_.items()) {
+            cJSON* one = cJSON_CreateObject();
+            cJSON_AddStringToObject(one, "id", i.id.c_str());
+            cJSON_AddStringToObject(one, "status", diag::statusId(i.status));
+            cJSON_AddStringToObject(one, "detail", hideNetwork(i.detail).c_str());
+            cJSON_AddItemToArray(checks, one);
+        }
+        cJSON* rooms = cJSON_AddArrayToObject(o, "rooms");
+        for (const auto& v : views_) {
+            const media::Player* p = v->player();
+            if (!p) continue;
+            const auto s = p->stats();
+            cJSON* one = cJSON_CreateObject();
+            cJSON_AddStringToObject(one, "id", v->room().id.c_str());
+            cJSON_AddStringToObject(one, "decoder", p->info().decoder);
+            cJSON_AddNumberToObject(one, "decoded", double(s.decoded));
+            cJSON_AddNumberToObject(one, "shown", double(s.presented));
+            cJSON_AddNumberToObject(one, "dropped", double(s.dropped));
+            cJSON_AddNumberToObject(one, "loops", double(s.loops));
+            cJSON_AddNumberToObject(one, "opens", s.opens);
+            cJSON_AddNumberToObject(one, "decode_ms", s.decodeMs);
+            cJSON_AddNumberToObject(one, "worst_ms", s.worstMs);
+            cJSON_AddStringToObject(one, "fallback", p->fallbackReason().c_str());
+            cJSON_AddItemToArray(rooms, one);
+        }
+        return text(o) + "\n";
+    }
+    char line[400];
+    std::snprintf(line, sizeof line, "%s %s (%s)\n%s, firmware %s\navailable %d, unsupported %d, pending %d, error %d\n\n", MUSENX2_NAME, MUSENX2_VERSION, MUSENX2_RELEASE,
+                  platform::name(), platform::firmware().c_str(), report_.count(Status::Available), report_.count(Status::Unsupported), report_.count(Status::Pending), report_.count(Status::Error));
+    std::string out = line + report_.text() + "\n";
     for (const auto& v : views_) {
         const media::Player* p = v->player();
         if (!p) continue;
         const auto s = p->stats();
-        std::fprintf(f, "room %s: %s, decoded %llu, shown %llu, dropped %llu, loops %llu, slips %llu, %.2f ms (worst %.1f), %.1f MB, opens %d%s%s\n",
-                     v->room().id.c_str(), p->info().decoder, (unsigned long long)s.decoded, (unsigned long long)s.presented, (unsigned long long)s.dropped,
-                     (unsigned long long)s.loops, (unsigned long long)s.slips, s.decodeMs, s.worstMs, double(s.bytes) / 1048576, s.opens,
-                     p->fallbackReason().empty() ? "" : ", fallback: ", p->fallbackReason().c_str());
+        std::snprintf(line, sizeof line, ": %s, decoded %llu, shown %llu, dropped %llu, loops %llu, slips %llu, %.2f ms (worst %.1f), %.1f MB, opens %d", p->info().decoder,
+                      (unsigned long long)s.decoded, (unsigned long long)s.presented, (unsigned long long)s.dropped, (unsigned long long)s.loops, (unsigned long long)s.slips,
+                      s.decodeMs, s.worstMs, double(s.bytes) / 1048576, s.opens);
+        out += "room " + v->room().id + line + (p->fallbackReason().empty() ? "" : ", fallback: " + p->fallbackReason()) + "\n";
     }
-    for (const std::string& p : catalog_.problems) std::fprintf(f, "room not loaded: %s\n", p.c_str());
-    std::fprintf(f, "events dropped %u, hardware decoder failures %d\n", unsigned(bus_.dropped()), media::hardwareFailures());
-    return std::fclose(f) == 0;
+    for (const std::string& p : catalog_.problems) out += "room not loaded: " + p + "\n";
+    std::snprintf(line, sizeof line, "events dropped %u, hardware decoder failures %d\n", unsigned(bus_.dropped()), media::hardwareFailures());
+    return hideNetwork(out + line);
+}
+
+bool App::saveReport() {
+    bool ok = true;
+    for (bool json : {false, true}) {
+        FILE* f = std::fopen(platform::dataPath(json ? "diagnostics.json" : "diagnostics.txt").c_str(), "w");
+        if (!f) return false;
+        const std::string all = reportText(json);
+        ok = std::fwrite(all.data(), 1, all.size(), f) == all.size() && ok;
+        ok = std::fclose(f) == 0 && ok;
+    }
+    return ok;
 }
 
 // ---- What is seen --------------------------------------------------------------------------------------------------
@@ -189,7 +290,7 @@ void App::drawMuse(float a) {
     canvas_.round(left, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
     canvas_.round(right, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
 
-    drawLumi(canvas_, left.cx(), left.y + 126, 170, avatar_.look(), avatar_.state(), now_, a);
+    drawLumi(canvas_, left.cx(), left.y + 126, 170, avatar_.look(), avatar_.state(), now_, a, prefs(selected_).avatar);
     const muse::LinkInfo link = link_ ? link_->info() : muse::LinkInfo{};
     const bool open = session_.state() == muse::SessionState::Open;
     canvas_.text(left.cx(), left.y + 248, open && !link.museName.empty() ? link.museName : sessionText(), Font::Bold, 24, kWhite.alpha(a), Align::Center, left.w - 40);
@@ -286,15 +387,15 @@ void App::drawWizard() {
     } else if (wizard_ == 1) {
         title = tr("Red", "Network");
         lines = {network_.up ? std::string(tr("Conectada", "Connected")) + (ip.empty() ? "" : "  ·  " + ip) : std::string(tr("Sin conexión", "Offline")),
-                 tr("Las habitaciones funcionan sin red.", "The rooms work with no network."), tr("Solo hace falta para hablar con Muse.", "It is only needed to reach Muse.")};
+                 tr("Las habitaciones funcionan sin red.", "The rooms work with no network."), tr("Solo hace falta para hablar con Muse.", "It is only needed to talk to Muse.")};
     } else if (wizard_ == 2) {
         title = "Muse";
         lines = {tr("Para conectar necesitas un SDK token, que se crea en", "To connect you need an SDK token, from"), "gadgets.muse.ai › Account › SDK tokens",
                  token ? tr("Ya hay uno guardado.", "There is one saved already.") : tr("Pulsa Y para ponerlo, o déjalo para luego.", "Press Y to set it, or leave it for later.")};
     } else {
         title = tr("Todo listo", "All set");
-        lines = {tr("En «Muse» se empareja con tu teléfono.", "“Muse” is where it pairs with your phone."), tr("En «Diagnóstico», la prueba completa revisa", "In “Diagnostics”, the full test checks"),
-                 tr("la consola y guarda el resultado.", "the console and saves the result.")};
+        lines = {tr("En «Muse» se empareja con tu teléfono;", "“Muse” is where it pairs with your phone;"), tr("después, X en una habitación para hablar.", "then, X in a room to talk."),
+                 tr("«Diagnóstico» revisa la consola entera.", "“Diagnostics” checks the whole console.")};
     }
     const float x = r.x + 390;
     canvas_.text(x, r.y + 130, title, Font::Bold, 36, kWhite.alpha(a));

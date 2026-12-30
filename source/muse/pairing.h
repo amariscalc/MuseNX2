@@ -5,17 +5,12 @@
 #include "core/clock.h"
 #include "muse/api.h"
 #include "muse/link_setup.h"
-#include "muse/noise.h"
+#include "muse/setup_radio.h"
 
 namespace mnx::muse {
-// Pairing needs a Bluetooth LE peripheral that notifies, and libounce has none that works (docs/BLUETOOTH.md). So the
-// radio is another machine's: tools/ble_bridge.py announces the console and passes the bytes of the two characteristics
-// over the local network. The protocol runs whole in the console, and what matters travels encrypted between it and the
-// phone: the bridge cannot read the tokens, and only the owner of the console accepts.
-//
-// Each message: a type byte, a little-endian 16-bit length, and that many bytes.
-//   bridge -> console  'H' "MNX2BRIDGE1" | 'C' connected (MTU, 2 bytes) | 'M' MTU | 'W' a write on RX | 'D' disconnected
-//   console -> bridge  'A' the name to announce | 'N' a notification on TX | 'X' disconnect the phone
+// Pairing with the phone's Muse app. The protocol (Meta's mg_link_setup) runs whole in the console, over a Bluetooth LE
+// peripheral that SetupRadio hides: the console's own when it can, and today a bridge on the local network. What matters
+// travels encrypted between the console and the phone, and only the owner of the console accepts.
 class Pairing final : public SetupPeripheral {
 public:
     static constexpr int kPort = 39520;
@@ -34,14 +29,13 @@ public:
     bool accept(uint32_t shownBeforePress);
     void reject();
     int port() const { return port_; }
+    const char* radio() const { return radio_->name(); }
     static const char* stateName(State s);
 
 private:
     Notify notify(const uint8_t* data, size_t size) override;
     void disconnect() override;
-    bool put(char type, const std::string& data);
-    void drop();
-    void handle(char type, const uint8_t* data, size_t size);
+    void handle(const SetupRadio::Event& event);
     void enter(State s, const std::string& detail = "");
     void verify(const Credentials& c);
 
@@ -51,9 +45,9 @@ private:
     std::unique_ptr<LinkSetup> setup_;
     State state_ = State::Closed;
     std::string detail_;
-    int port_, listener_ = -1, socket_ = -1;
-    Bytes in_, out_;
-    bool greeted_ = false, phone_ = false;
+    std::unique_ptr<SetupRadio> radio_;
+    int port_;
+    bool open_ = false, phone_ = false;
     SDL_Thread* checker_ = nullptr;
     std::atomic<bool> cancel_{false};
     std::atomic<int> checked_{0};  // 0 at work, 1 taken, 2 refused, 3 no answer

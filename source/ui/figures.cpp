@@ -20,7 +20,7 @@ void drawMark(Canvas& c, float x, float y, float size, float progress, float alp
     c.ellipse(x + size * .5f, y + size * .80f, size * .075f, size * .075f, kWhite.alpha(light), kWhite.alpha(light));
 }
 
-void drawLumi(Canvas& c, float x, float y, float size, const avatar::Look& look, avatar::State state, double time, float alpha) {
+void drawLumi(Canvas& c, float x, float y, float size, const avatar::Look& look, avatar::State state, double time, float alpha, int style) {
     const float t = float(std::fmod(time, 3600.));
     const Color tone{look.r, look.g, look.b, alpha};
     const float hop = std::sin(t * (1.4f + look.energy * 1.6f)) * size * (.015f + .03f * look.energy);
@@ -34,7 +34,24 @@ void drawLumi(Canvas& c, float x, float y, float size, const avatar::Look& look,
 
     // Ears: two small flames, which rise when it listens.
     const float up = state == avatar::State::Listening ? .12f : state == avatar::State::Disconnected ? -.10f : 0.f;
-    for (float side : {-1.f, 1.f}) {
+    if (style == 1) {  // Sol: rays all round
+        for (int i = 0; i < 11; i++) {
+            const float a = -kPi * (.02f + .96f * float(i) / 10), out = 1.28f + up * .8f + .05f * std::sin(t * 2.6f + float(i));
+            c.stroke({{x + std::cos(a) * w * 1.04f, y + std::sin(a) * h * 1.04f}, {x + std::cos(a) * w * out, y + std::sin(a) * h * out}}, size * .045f, mix(tone, kWhite.alpha(alpha), .35f), tone);
+        }
+    } else if (style == 2) {  // Nube: a cloud
+        for (int i = 0; i < 5; i++) {
+            const float a = -kPi * (.10f + .80f * float(i) / 4), puff = w * (.42f + .03f * std::sin(t * 1.7f + float(i) * 1.3f));
+            const Color cloud = mix(kWhite.alpha(alpha), tone, .30f);
+            c.ellipse(x + std::cos(a) * w * .78f, y + std::sin(a) * h * (.80f + up), puff, puff * .92f, mix(kWhite.alpha(alpha), tone, .10f), cloud);
+        }
+    } else if (style == 3) {  // Gota: an antenna with a light
+        const float sway = std::sin(t * 2.1f) * size * .03f, top = y - h * (1.42f + up);
+        c.stroke({{x, y - h * .92f}, {x + sway * .5f, y - h * 1.16f}, {x + sway, top}}, size * .035f, tone, mix(tone, kWhite.alpha(alpha), .3f));
+        c.glow(x + sway, top, size * .13f, size * .13f, tone.alpha(.5f + .4f * talk));
+        c.ellipse(x + sway, top, size * .045f, size * .045f, kWhite.alpha(alpha), tone);
+    }
+    else for (float side : {-1.f, 1.f}) {
         const float sway = std::sin(t * 2.3f + side) * size * .015f;
         c.stroke({{x + side * w * .52f, y - h * .70f}, {x + side * w * .74f + sway, y - h * (1.18f + up)}}, size * .10f,
                  mix(tone, kWhite.alpha(alpha), .25f), tone);

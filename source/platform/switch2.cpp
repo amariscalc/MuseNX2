@@ -199,12 +199,32 @@ void probeBluetooth(diag::Report& report) {
         }
         btmuExit();
     }
-    // The other role, which pairing needs. The service is asked whether it opens and no more: libounce's btdrv.h says
-    // of its calls to add a GATT service and characteristics "Broken behaviour due to internal bugs", has none to send
-    // a notification, and a mistake there can cut the controllers, which use this same radio.
+    // The other role, which pairing needs. The service is asked whether it opens and no more: what libounce documents of
+    // it is not enough for a GATT server that notifies (muse/setup_radio.cpp), whatever the service answers here.
     rc = btdrvInitialize();
     if (R_SUCCEEDED(rc)) btdrvExit();
     report.set("ble_peripheral", Status::Unsupported, "btdrv " + code(rc) + "; libounce: no GATT notify");
+}
+
+void probeAnnounce(diag::Report& report, double seconds) {
+    using diag::Status;
+    Result rc = btdrvInitialize();
+    std::string how = "btdrv " + code(rc);
+    if (R_FAILED(rc)) return report.set("ble_announce", Status::Error, how);
+    BtdrvBleAdvertisePacketData data{};
+    data.adv_data_mask = BtdrvBleAdBit_Flags | BtdrvBleAdBit_Manufacturer;
+    data.flag = BtdrvBleAdFlag_GeneralDiscovery;
+    const u8 mark[] = {0xff, 0xff, 'M', 'N', 'X', '2'};  // 0xffff: the company number for tests
+    data.manu_data_len = sizeof mark;
+    std::memcpy(data.manu_data, mark, sizeof mark);
+    const Result set = btdrvSetBleAdvertiseData(&data);
+    const Result on = R_SUCCEEDED(set) ? btdrvSetBleVisibility(true, false) : set;  // seen, and nobody may connect
+    if (R_SUCCEEDED(on)) svcSleepThread(s64(seconds * 1e9));
+    const Result off = R_SUCCEEDED(on) ? btdrvSetBleVisibility(false, false) : on;
+    btdrvExit();
+    how += "; data " + code(set) + "; visible " + code(on) + "; hidden " + code(off);
+    // What it answers is not what goes out: only another device can see it.
+    report.set("ble_announce", R_FAILED(on) ? Status::Error : Status::Pending, how + (R_FAILED(on) ? "" : "; look for MNX2 with a phone's scanner"));
 }
 }  // namespace mnx::platform
 

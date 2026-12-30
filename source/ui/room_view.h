@@ -23,6 +23,8 @@ public:
     void preload(const std::string& name, bool night);
     // Closes every video but the usual loop, or all of them: for the rooms that are far.
     void release(bool all);
+    // The video of `name` begins again the next time that it shows.
+    void restart(const std::string& name, bool night);
     size_t bytes() const;
     void update(SDL_Renderer* renderer);
     void draw(Canvas& canvas, const Rect& r, float radius, float light, float alpha);
@@ -30,6 +32,7 @@ public:
     SDL_FPoint place(const Rect& r, float u, float v) const;
 
     const rooms::Room& room() const { return room_; }
+    media::Player* playerOf(const std::string& name, bool night) const;
     media::Player* player() const { return shown_ ? shown_->player.get() : nullptr; }  // the one that shows
     int texturesCreated() const;
     size_t players() const { return tracks_.size(); }

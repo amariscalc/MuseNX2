@@ -1,21 +1,38 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
+#include <map>
 #include <string>
 
 namespace mnx {
 enum class Language { Spanish, English };
-enum class DecoderChoice { Software, Hardware };
+enum class DecoderChoice { Automatic, Software, Hardware };
+enum class TalkMode { Open, PushToTalk };
 
 struct Config {
     Language language = Language::Spanish;
-    DecoderChoice decoder = DecoderChoice::Software;
+    DecoderChoice decoder = DecoderChoice::Automatic;
+    std::string hardwareProved;  // the version whose hardware decoder passed its test here: Automatic uses it then
     bool intro = true;
     bool movingSky = true;
     bool sound = true;
     bool stats = false;      // the player's figures over the full screen
     bool setupDone = false;  // the first-run assistant
-    int volume = 80;  // 0 to 100
+    int volume = 80;         // 0 to 100
+    int voiceVolume = 100;   // of Muse alone
+    TalkMode talk = TalkMode::Open;
+    bool talkOver = false;   // the microphone stays open while Muse speaks, with the echo taken out
+    bool captions = true;    // what Muse says, on the screen and nowhere else
+    bool immersive = false;  // at full screen nothing is over the room but what the user calls
+    int videos = 0;          // how many may play at once; 0: MuseNX2 decides
     std::string lastRoom;
+
+    struct Room {
+        int avatar = 0;      // which Lumi
+        bool sound = true;
+        bool favourite = false;
+        bool usual() const { return avatar == 0 && sound && !favourite; }
+    };
+    std::map<std::string, Room> rooms;  // by id; only those that are not as usual
 
     // A missing file or a bad value gives the default; it never fails.
     static Config load(const std::string& path);

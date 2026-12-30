@@ -16,6 +16,7 @@ public:
     int getInt(const std::string& key, int fallback, int low, int high) const;
     bool getBool(const std::string& key, bool fallback) const;
     void set(const std::string& key, const std::string& value) { values_[key] = value; }
+    const std::map<std::string, std::string>& all() const { return values_; }
     std::string text() const;
 
 private:

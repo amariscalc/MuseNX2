@@ -52,6 +52,29 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
                 file.find(':') == std::string::npos && isFile(folder + "/" + file))
                 out.clips[key] = file;
         }
+    for (const char* when : {"", "-night"}) {
+        const std::string file = std::string("background") + when + ".mp4";
+        if (!out.clips.count(std::string("loop") + when) && isFile(folder + "/" + file)) out.clips[std::string("loop") + when] = file;
+    }
+    if (DIR* d = opendir((folder + "/actions").c_str())) {
+        // The names that older versions of MuseRooms gave to the states.
+        static const char* const old[][2] = {{"connecting", "connect"}, {"waking", "connect"}, {"listening", "listen"}, {"thinking", "think"}, {"working", "think"}, {"speaking", "speak"}, {"sleeping", "sleep"}};
+        while (dirent* e = readdir(d)) {
+            std::string file = e->d_name;
+            if (file[0] == '.' || file.size() < 5 || file.compare(file.size() - 4, 4, ".mp4") != 0) continue;
+            std::string base = file.substr(0, file.size() - 4), when;
+            if (base.size() > 6 && base.compare(base.size() - 6, 6, "-night") == 0) base.resize(base.size() - 6), when = "-night";
+            for (const auto& o : old)
+                if (base == o[0]) base = o[1];
+            if (!out.clips.count(base + when)) out.clips[base + when] = "actions/" + file;
+            bool state = false;
+            for (const char* name : names) state |= base == name;
+            if (!state && std::find(out.actions.begin(), out.actions.end(), base) == out.actions.end()) out.actions.push_back(base);
+        }
+        closedir(d);
+        std::sort(out.actions.begin(), out.actions.end());
+    }
+    if (!out.clips.count("loop") && out.clips.count("loop-night")) out.clips["loop"] = out.clips["loop-night"];
     if (!out.clips.count("loop")) {
         error = "loop.mp4";
         return false;

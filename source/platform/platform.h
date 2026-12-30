@@ -36,4 +36,7 @@ bool memory(uint64_t& used, uint64_t& total);
 void describe(diag::Report& report);
 // Takes some seconds: a worker calls it. It listens and changes nothing, so the controllers go on.
 void probeBluetooth(diag::Report& report);
+// Asks the console to announce itself over Bluetooth LE for some seconds, to know what this firmware lets an application
+// do, and puts it back as it was. It touches the radio that the controllers use: only when the user accepts it, twice.
+void probeAnnounce(diag::Report& report, double seconds);
 }  // namespace mnx::platform

@@ -30,6 +30,7 @@ public:
     void play(avatar::Cue cue);
 
     Voice& voice() { return voice_; }
+    const Voice& voice() const { return voice_; }
     void setVoiceVolume(float volume);  // 0 to 1, of Muse alone
     // What the speakers play also goes to `echo`; null: to nobody.
     void setEcho(Echo* echo);

@@ -49,6 +49,16 @@ void RoomView::release(bool all) {
     }
 }
 
+void RoomView::restart(const std::string& name, bool night) {
+    auto i = tracks_.find(room_.clip(name, night));
+    if (i != tracks_.end() && i->second.get() != shown_ && i->second.get() != wanted_ && i->second.get() != before_) tracks_.erase(i);
+}
+
+media::Player* RoomView::playerOf(const std::string& name, bool night) const {
+    auto i = tracks_.find(room_.clip(name, night));
+    return i == tracks_.end() ? nullptr : i->second->player.get();
+}
+
 size_t RoomView::bytes() const {
     size_t n = 0;
     for (auto& [file, t] : tracks_) n += t->player->stats().bytes;

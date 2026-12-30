@@ -49,7 +49,11 @@ bool askText(const std::string&, size_t, std::string&) { return false; }
 
 bool memory(uint64_t&, uint64_t&) { return false; }
 
-void describe(diag::Report& report) { report.set("system", diag::Status::Available, SDL_GetPlatform()); }
+void describe(diag::Report& report) {
+    report.set("system", diag::Status::Available, SDL_GetPlatform());
+    report.set("sockets", diag::Status::Available, localAddress());
+}
+void probeAnnounce(diag::Report& report, double) { report.set("ble_announce", diag::Status::Unsupported, "console only"); }
 void probeBluetooth(diag::Report& report) {
     report.set("ble_central", diag::Status::Unsupported, "console only");
     report.set("ble_scan", diag::Status::Unsupported, "console only");

@@ -4,10 +4,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
+#include <sys/stat.h>
 #include "core/ini.h"
 #include "ui/app.h"
 #include "muse/link_setup.h"
+#include "audio/vad.h"
 #include "audio/voice.h"
+#include "muse/voice_protocol.h"
+#include "muse/wifi_transport.h"
 #include "muse/commands.h"
 #include "muse/envelope.h"
 #include "muse/vault.h"
@@ -98,6 +103,59 @@ static void voice() {
     v.finish(); size_t n = 1024; while (size_t k = v.mix(out.data(), 1024)) n += k; CHECK(n > 8400 && n < 8800 && v.gaps() == 0 && !v.speaking());
     audio::PcmRing mic(24000, 1); mic.write(in.data(), 400, 0); CHECK(!audio::Voice::take(mic, b)); mic.write(in.data(), 100, 400); CHECK(audio::Voice::take(mic, b) && b.size() == 480 && mic.available() == 20);
 }
+// ---- 0.3.0
+static std::vector<int16_t> tone(size_t n, double hz, double rate, double loud) { std::vector<int16_t> v(n); for (size_t i = 0; i < n; i++) v[i] = int16_t(loud * std::sin(2 * 3.14159265 * hz * double(i) / rate)); return v; }
+static double rmsOf(const int16_t* s, size_t n) { double e = 0; for (size_t i = 0; i < n; i++) e += double(s[i]) * s[i]; return std::sqrt(e / double(n ? n : 1)); }
+static void jitter() {
+    // A reply whose blocks of 40 ms come up to 90 ms late, in the time of the speaker: it may break at first, and the wait adapts.
+    audio::Voice v; const auto block = tone(960, 300, 24000, 6000); std::vector<int16_t> out(2048); std::mt19937 r(5); size_t heard = 0; uint64_t early = 0; double next = 0; int sent = 0;
+    for (int k = 0; k < 3000; k++) { const double t = k * 1024 / 48000.; while (next <= t && next < 58) { v.push(block.data(), 960); sent++; next = std::max(next, sent * .04 + double(r() % 90) / 1000); } std::fill(out.begin(), out.end(), int16_t(0)); heard += v.mix(out.data(), 1024); if (t < 20) early = v.gaps(); }
+    CHECK(v.gaps() < 12 && v.gaps() - early <= 2); CHECK(v.wait() >= .08 && v.wait() <= .4); CHECK(heard > 48000 * 50);
+    v.clear(); CHECK(!v.audible() && !v.speaking() && v.waiting() == 0); const std::vector<int16_t> none(960); v.push(none.data(), 960); CHECK(!v.audible()); v.push(block.data(), 960); CHECK(v.audible()); v.finish(); while (v.mix(out.data(), 1024)) {} CHECK(!v.audible());
+    v.clear(); size_t kept = 0; while (kept < 2000 && v.push(block.data(), 960)) kept++; CHECK(kept > 490 && kept < 501);  // 20 s, and it says no
+    audio::Output o; v.clear(); for (int i = 0; i < 30; i++) o.voice().push(tone(960, 200, 24000, 32000).data(), 960); o.play(avatar::Cue::Connect); o.setVolume(1); int top = 0, flat = 0; for (int i = 0; i < 12; i++) { o.mix(out.data(), 1024); for (int16_t s : out) { top = std::max(top, std::abs(int(s))); flat += std::abs(int(s)) >= 32767; } } CHECK(top <= 32100 && flat == 0 && o.limited() > 0);
+    o.setVoiceVolume(0); o.voice().clear(); for (int i = 0; i < 10; i++) o.voice().push(block.data(), 960); for (int i = 0; i < 20; i++) o.mix(out.data(), 1024); o.voice().clear(); for (int i = 0; i < 10; i++) o.voice().push(block.data(), 960); o.mix(out.data(), 1024); CHECK(rmsOf(out.data(), 2048) < 1);
+}
+static void echo() {
+    // A made-up room: the speaker comes back 95 ms later, through two reflections. Then somebody talks at the same time.
+    audio::Echo e; std::mt19937 r(3); std::normal_distribution<double> d; const int seconds = 14; std::vector<double> far(size_t(24000) * seconds); double low = 0;
+    for (size_t i = 0; i < far.size(); i++) { low = low * .85 + d(r) * .15; far[i] = low * 9000 * (.55 + .45 * std::sin(double(i) / 24000 * 5)); }
+    std::vector<int16_t> clean, near = tone(far.size(), 700, 24000, 2500); double dirty = 0, left = 0, both = 0, best = 0; size_t n1 = 0, n2 = 0;
+    for (size_t at = 0; at + 480 <= far.size(); at += 480) {
+        std::vector<int16_t> spk(1920), mic(480); for (size_t i = 0; i < 480; i++) { for (int c = 0; c < 4; c++) spk[i * 4 + size_t(c)] = int16_t(far[at + i]); auto f = [&](size_t back) { return at + i >= back ? far[at + i - back] : 0.; }; const bool talk = at > size_t(24000) * 12; mic[i] = int16_t(.45 * f(2280) + .22 * f(2700) + .12 * f(3500) + (talk ? near[at + i] : 0)); }
+        e.played(spk.data(), 960); clean.clear(); e.clean(mic.data(), 480, clean); const double t = double(at) / 24000;
+        if (t > 8 && t < 12) dirty += rmsOf(mic.data(), 480), left += rmsOf(clean.data(), clean.size()), n1++, best = e.removed(); if (t > 12.5) both += rmsOf(clean.data(), clean.size()), n2++;
+    }
+    const double db = 20 * std::log10(dirty / std::max(left, 1.)); std::printf("echo (made up): %.0f dB less, near voice at %.0f of %.0f\n", db, both / double(n2), 2500 / std::sqrt(2)); CHECK(db > 15); CHECK(both / double(n2) > 900); CHECK(best > 15);
+    audio::Vad v; const std::vector<int16_t> hum = tone(480, 100, 24000, 150), loud = tone(480, 300, 24000, 9000), burst(480, 32767); for (int i = 0; i < 100; i++) v.add(hum.data(), 480, 24000); CHECK(!v.voice()); v.add(loud.data(), 480, 24000); CHECK(v.voice() && !v.clipping()); for (int i = 0; i < 10; i++) v.add(hum.data(), 480, 24000); CHECK(v.voice()); for (int i = 0; i < 20; i++) v.add(hum.data(), 480, 24000); CHECK(!v.voice()); v.add(burst.data(), 480, 24000); CHECK(v.clipping());
+}
+static void copyFile(const std::string& from, const std::string& to) { FILE *a = std::fopen(from.c_str(), "rb"), *b = std::fopen(to.c_str(), "wb"); char x[4096]; size_t n; while (a && b && (n = std::fread(x, 1, sizeof x, a)) > 0) std::fwrite(x, 1, n, b); if (a) std::fclose(a); if (b) std::fclose(b); }
+static void museRooms() {
+    const std::string f = platform::dataPath("rooms/x-muserooms"); ::mkdir(f.c_str(), 0755); ::mkdir((f + "/actions").c_str(), 0755);
+    for (const char* n : {"/background.mp4", "/background-night.mp4", "/actions/listening.mp4", "/actions/speak-night.mp4", "/actions/wave.mp4"}) copyFile(kRoom, f + n);
+    rooms::Room r; std::string e; CHECK(rooms::loadRoom(f, r, e)); CHECK(r.clip("loop", false) == f + "/background.mp4" && r.clip("loop", true) == f + "/background-night.mp4"); CHECK(r.clip("listen", true) == f + "/actions/listening.mp4" && r.clip("speak", false).empty()); CHECK(r.actions == std::vector<std::string>{"wave"});
+    std::string p; using W = muse::WifiTransport; CHECK(W::cleanPath("/workspace/a room.mp4", p) && p == "workspace/a%20room.mp4"); CHECK(!W::cleanPath("../secret", p) && !W::cleanPath("a/../b", p) && !W::cleanPath("a//b", p) && !W::cleanPath("", p) && !W::cleanPath("a\nb", p));
+    Config c; c.rooms["a"].avatar = 2; c.rooms["a"].favourite = true; c.rooms["b"]; c.talk = TalkMode::PushToTalk; c.videos = 2; const std::string q = platform::dataPath("t.ini"); CHECK(c.save(q)); c = Config::load(q); CHECK(c.rooms.size() == 1 && c.rooms["a"].avatar == 2 && c.rooms["a"].favourite && c.rooms["a"].sound && c.talk == TalkMode::PushToTalk && c.videos == 2);
+    muse::Commands k; std::string held; k.addLater("slow", "x", "{\"a\":{\"type\":\"string\"}}", [&](const cJSON*, const std::string& id) { held = id; return std::string(); }, "{\"b\":{\"type\":\"string\"}}"); CHECK(k.invoke("{\"id\":\"9\",\"command\":\"slow\",\"params\":{\"a\":\"1\"}}").empty() && held == "9"); CHECK(k.invoke("{\"id\":\"9\",\"command\":\"slow\"}").find("a is required") != std::string::npos); CHECK(k.describe("d", "0").find("\"optional\":{\"b\"") != std::string::npos); CHECK(muse::Commands::result("9", nullptr, "").find("\"ok\":true") != std::string::npos);
+    ManualClock t; avatar::Machine m(t); m.apply(avatar::Trigger::ConnectStarted); m.apply(avatar::Trigger::Connected); bool noisy = false; m.onChange([&](avatar::State, avatar::State) { noisy |= !m.quiet(); }); for (int i = 0; i < 400; i++) { m.converse(avatar::State::Thinking); t.advance(.5); m.update(); } CHECK(m.state() == avatar::State::Thinking && !noisy);
+}
+static void protocol() {
+    // The rules that an instant of a call needs, one by one. tests/voice_diff.py compares the whole with Meta's client.
+    using P = muse::VoiceProtocol; using K = muse::VoiceEvent::Kind; std::vector<muse::VoiceEvent> e; std::string error; auto feed = [&](P& p, const std::string& s) { e.clear(); return p.feed(reinterpret_cast<const uint8_t*>(s.data()), s.size(), e, error); };
+    const std::string hello = "{\"type\":\"hatch.voice.session\",\"call_id\":\"c\",\"session_id\":\"s\",\"thread_id\":\"t\"}\n", sound = "{\"type\":\"response.audio.delta\",\"delta\":\"0AfQBw==\"}\n";
+    { P p("c", "d"); CHECK(!feed(p, sound)); } { P p("c", "d"); CHECK(!feed(p, "[1]\n")); } { P p("c", "d", "other"); CHECK(!feed(p, hello)); }
+    P p("c", "d"); CHECK(feed(p, hello.substr(0, 30)) && e.empty() && feed(p, hello.substr(30)) && e.size() == 1 && e[0].kind == K::Ready && p.thread() == "t"); CHECK(feed(p, sound) && e.size() == 1 && e[0].pcm.size() == 2 && e[0].pcm[0] == 2000);
+    CHECK(!feed(p, hello)); CHECK(P::ended("{\"ok\":true,\"result\":{\"ok\":true}}") && !P::ended("{\"ok\":true}")); CHECK(p.ending(1000.5, 1000.5).find("1970-01-01T00:16:40.500+00:00") != std::string::npos);
+    { P q("c", "d"); CHECK(!feed(q, std::string(P::kMostLine + 1, ' '))); }
+}
+static void cycles() {
+    // Many comings and goings: nothing is left behind.
+    SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(0, 64, 36, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(target); SystemClock c;
+    { rooms::Room room; std::string e; rooms::loadRoom(platform::dataPath("rooms/x-muserooms"), room, e); ui::RoomView v(room, c, {}); v.setPlaying(true); size_t most = 0, players = 0; int changes = 0;
+      for (int i = 0; i < 60; i++) { static const char* const clips[] = {"loop", "listen", "speak", "wave"}; v.setClip(clips[i % 4], i % 2); for (int k = 0; k < 6; k++) { v.update(r); SDL_Delay(4); } if (i % 10 == 9) { v.setPlaying(false); v.release(i % 20 == 19); v.setPlaying(true); changes++; } most = std::max(most, v.bytes()); players = std::max(players, v.players()); }
+      CHECK(changes == 6 && players <= 5); CHECK(most < 80u << 20); v.setPlaying(false); v.release(true); CHECK(v.bytes() == 0 && v.players() == 0); }
+    SDL_DestroyRenderer(r); SDL_FreeSurface(target);
+}
 static void shot(SDL_Renderer* r, const char* name) {
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 24, SDL_PIXELFORMAT_RGB24); SDL_RenderReadPixels(r, nullptr, SDL_PIXELFORMAT_RGB24, s->pixels, s->pitch);
     SDL_SaveBMP(s, platform::dataPath(name).c_str()); SDL_FreeSurface(s);
@@ -121,11 +179,13 @@ static void application() {
       press(ui::Button::B); run(.7); CHECK(!a.fullScreen() && a.fullAmount() == 0 && p->stats().opens == 1);
       press(ui::Button::R); CHECK(a.screen() == ui::Screen::Avatar); run(.3); press(ui::Button::Right); run(.5); shot(r, "avatar.bmp"); press(ui::Button::R); CHECK(a.screen() == ui::Screen::Muse); run(.5); shot(r, "muse.bmp"); press(ui::Button::R); run(.3); press(ui::Button::A); run(3); { ui::Input d; for (int i = 0; i < 5; i++) d.pressed.push_back(ui::Button::Down); a.frame(d); } run(.4); shot(r, "diagnostics.bmp"); CHECK(a.report().find("clock") && a.report().find("vault")->status == diag::Status::Available); for (int i = 0; i < 40 && !a.report().find("tls_check"); i++) run(1); CHECK(a.report().find("tls_check") && a.report().find("tls_api"));
       CHECK(a.report().find("muse")->status == diag::Status::Unsupported && a.report().find("link_setup")->status == diag::Status::Available);
-      press(ui::Button::R); run(.4); shot(r, "settings.bmp"); }
+      press(ui::Button::R); run(.4); shot(r, "settings.bmp"); for (int i = 0; i < 13; i++) press(ui::Button::Down); { const std::string all = a.reportText(true); Json j = parseJson(all); CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(j.get(), "checks")) > 30); CHECK(all.find("127.0.0.1") == std::string::npos && all.find("(hidden)") != std::string::npos); press(ui::Button::A); CHECK(a.reportText(false).find("127.0.0.1") == std::string::npos); press(ui::Button::A); CHECK(a.reportText(false).find("127.0.0.1") != std::string::npos); }
+      press(ui::Button::B); run(.4); press(ui::Button::X); CHECK(!a.talking() && a.fullScreen()); run(.6);  // not paired: it says so, and no call begins
+      { const int at = a.catalog().find("x-muserooms"); CHECK(at >= 0); a.commands().invoke("{\"id\":\"1\",\"command\":\"rooms.home\"}"); for (int i = 0; i < 6; i++) { press(ui::Button::Right); run(.5); } press(ui::Button::A); run(.6); CHECK(a.fullRoom() == at); const std::string once = a.commands().invoke("{\"id\":\"1\",\"command\":\"scene.action\",\"params\":{\"name\":\"wave\"}}"); CHECK(once.find("\"playing\":\"wave\"") != std::string::npos); media::Player* main = a.view(at)->player(); run(1.5); CHECK(a.view(at)->player() != main); run(6.2); CHECK(a.view(at)->player() == main && main->stats().opens == 1); CHECK(a.commands().invoke("{\"id\":\"1\",\"command\":\"scene.action\",\"params\":{\"name\":\"none\"}}").find("\"ok\":false") != std::string::npos); } }
     SDL_DestroyRenderer(r); SDL_FreeSurface(target);
 }
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); player(); application(); SDL_Quit();
+    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); cycles(); player(); application(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }

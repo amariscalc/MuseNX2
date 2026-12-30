@@ -47,9 +47,24 @@ bool fromKey(SDL_Keycode k, Button& b) {
 }
 }  // namespace
 
-InputReader::InputReader() {
-    for (int i = 0; i < SDL_NumJoysticks(); i++)
-        if (SDL_Joystick* pad = SDL_JoystickOpen(i)) pads_.push_back(pad);
+InputReader::InputReader() { addPads(); }
+
+void InputReader::addPads() {
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        SDL_Joystick* pad = SDL_JoystickOpen(i);
+        if (!pad) continue;
+        bool known = false;
+        for (SDL_Joystick* p : pads_) known |= p == pad;
+        if (known) SDL_JoystickClose(pad);  // SDL counts how many times it is open
+        else pads_.push_back(pad);
+    }
+}
+
+std::string InputReader::pads() const {
+    std::string s;
+    for (SDL_Joystick* pad : pads_)
+        if (SDL_JoystickGetAttached(pad)) s += (s.empty() ? "" : ", ") + std::string(SDL_JoystickName(pad) ? SDL_JoystickName(pad) : "?");
+    return s;
 }
 
 InputReader::~InputReader() {
@@ -82,9 +97,24 @@ Input InputReader::read(float width, float height) {
             case SDL_JOYBUTTONDOWN:
                 if (fromPad(e.jbutton.button, b)) input.pressed.push_back(b);
                 break;
+            case SDL_JOYBUTTONUP:
+                if (fromPad(e.jbutton.button, b)) input.released.push_back(b);
+                break;
+            case SDL_JOYDEVICEADDED: addPads(); break;
+            case SDL_JOYDEVICEREMOVED:
+                for (size_t i = pads_.size(); i-- > 0;)
+                    if (SDL_JoystickInstanceID(pads_[i]) == e.jdevice.which) {
+                        SDL_JoystickClose(pads_[i]);
+                        pads_.erase(pads_.begin() + long(i));
+                    }
+                input.lost = true;
+                break;
             case SDL_JOYAXISMOTION: stick(e.jaxis.axis, e.jaxis.value, input); break;
             case SDL_KEYDOWN:
-                if (fromKey(e.key.keysym.sym, b)) input.pressed.push_back(b);
+                if (fromKey(e.key.keysym.sym, b) && !e.key.repeat) input.pressed.push_back(b);
+                break;
+            case SDL_KEYUP:
+                if (fromKey(e.key.keysym.sym, b)) input.released.push_back(b);
                 break;
             case SDL_FINGERDOWN:  // one finger: the others are left out
                 if (finger_ == -1) {

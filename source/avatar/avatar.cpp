@@ -71,6 +71,17 @@ void Machine::enter(State to) {
     for (auto& listener : listeners_) listener(old, to);
 }
 
+void Machine::converse(State state) {
+    if (previewing_) {
+        beforePreview_ = state;
+        return;
+    }
+    quiet_ = true;
+    enter(state);
+    quiet_ = false;
+    if (behaviours_[size_t(state)].limit > 0) entered_ = std::max(entered_, clock_.now() - 1);
+}
+
 bool Machine::apply(Trigger trigger) {
     const State real = previewing_ ? beforePreview_ : state_;
     State to;

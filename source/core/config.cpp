@@ -1,6 +1,8 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "core/config.h"
 
+#include <cstdlib>
+
 #include "core/ini.h"
 
 namespace mnx {
@@ -9,28 +11,54 @@ Config Config::load(const std::string& path) {
     Ini ini;
     if (!Ini::load(path, ini)) return c;
     c.language = ini.get("language") == "en" ? Language::English : Language::Spanish;
-    c.decoder = ini.get("decoder") == "hardware" ? DecoderChoice::Hardware : DecoderChoice::Software;
+    const std::string decoder = ini.get("decoder");
+    c.decoder = decoder == "hardware" ? DecoderChoice::Hardware : decoder == "software" ? DecoderChoice::Software : DecoderChoice::Automatic;
+    c.hardwareProved = ini.get("hardware_proved");
     c.intro = ini.getBool("intro", c.intro);
     c.movingSky = ini.getBool("moving_sky", c.movingSky);
     c.sound = ini.getBool("sound", c.sound);
     c.stats = ini.getBool("stats", c.stats);
     c.setupDone = ini.getBool("setup_done", c.setupDone);
     c.volume = ini.getInt("volume", c.volume, 0, 100);
+    c.voiceVolume = ini.getInt("voice_volume", c.voiceVolume, 0, 100);
+    c.talk = ini.get("talk") == "push" ? TalkMode::PushToTalk : TalkMode::Open;
+    c.talkOver = ini.getBool("talk_over", c.talkOver);
+    c.captions = ini.getBool("captions", c.captions);
+    c.immersive = ini.getBool("immersive", c.immersive);
+    c.videos = ini.getInt("videos", c.videos, 0, 3);
     c.lastRoom = ini.get("last_room");
+    // room.ID = avatar,sound,favourite
+    for (const auto& [key, value] : ini.all()) {
+        if (key.rfind("room.", 0) != 0 || value.size() != 5) continue;
+        Room r;
+        r.avatar = value[0] >= '0' && value[0] <= '9' ? value[0] - '0' : 0;
+        r.sound = value[2] != '0';
+        r.favourite = value[4] == '1';
+        if (!r.usual()) c.rooms[key.substr(5)] = r;
+    }
     return c;
 }
 
 bool Config::save(const std::string& path) const {
     Ini ini;
     ini.set("language", language == Language::English ? "en" : "es");
-    ini.set("decoder", decoder == DecoderChoice::Hardware ? "hardware" : "software");
+    ini.set("decoder", decoder == DecoderChoice::Hardware ? "hardware" : decoder == DecoderChoice::Software ? "software" : "auto");
+    ini.set("hardware_proved", hardwareProved);
     ini.set("intro", intro ? "1" : "0");
     ini.set("moving_sky", movingSky ? "1" : "0");
     ini.set("sound", sound ? "1" : "0");
     ini.set("stats", stats ? "1" : "0");
     ini.set("setup_done", setupDone ? "1" : "0");
     ini.set("volume", std::to_string(volume));
+    ini.set("voice_volume", std::to_string(voiceVolume));
+    ini.set("talk", talk == TalkMode::PushToTalk ? "push" : "open");
+    ini.set("talk_over", talkOver ? "1" : "0");
+    ini.set("captions", captions ? "1" : "0");
+    ini.set("immersive", immersive ? "1" : "0");
+    ini.set("videos", std::to_string(videos));
     ini.set("last_room", lastRoom);
+    for (const auto& [id, r] : rooms)
+        if (!r.usual()) ini.set("room." + id, std::to_string(r.avatar) + "," + (r.sound ? "1," : "0,") + (r.favourite ? "1" : "0"));
     return ini.save(path);
 }
 }  // namespace mnx

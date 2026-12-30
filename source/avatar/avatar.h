@@ -41,6 +41,9 @@ public:
     State state() const { return state_; }
     // False when the trigger means nothing in this state: nothing changes.
     bool apply(Trigger trigger);
+    // What a voice conversation is doing now, frame by frame: Listening, Thinking or Speaking. It has its own ends, so no
+    // limit runs, and no sound marks each turn. A preview goes on.
+    void converse(State state);
     void update();               // ends the states that have a limit
     void setLevel(float level);  // 0 to 1: the sound that is heard or said now
     Look look() const;
@@ -51,6 +54,7 @@ public:
     void preview(State state);
     void endPreview();
     bool previewing() const { return previewing_; }
+    bool quiet() const { return quiet_; }  // the change that is being told has no sound
 
     using Listener = std::function<void(State from, State to)>;
     void onChange(Listener listener) { listeners_.push_back(std::move(listener)); }
@@ -71,6 +75,6 @@ private:
     Look from_;
     double entered_ = 0;
     float level_ = 0;
-    bool previewing_ = false;
+    bool previewing_ = false, quiet_ = false;
 };
 }  // namespace mnx::avatar

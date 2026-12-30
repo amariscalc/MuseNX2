@@ -2,6 +2,7 @@
 #pragma once
 #include <SDL2/SDL.h>
 
+#include <string>
 #include <vector>
 
 namespace mnx::ui {
@@ -13,9 +14,10 @@ struct Touch {
 };
 
 struct Input {
-    std::vector<Button> pressed;
+    std::vector<Button> pressed, released;
     std::vector<Touch> touches;
     bool quit = false, hidden = false, shown = false;
+    bool lost = false;  // a controller went away: what it held is let go
     bool has(Button b) const {
         for (Button p : pressed)
             if (p == b) return true;
@@ -30,9 +32,11 @@ public:
     InputReader();
     ~InputReader();
     Input read(float width, float height);
+    std::string pads() const;  // what is connected, for the diagnostics
 
 private:
     void stick(int axis, int value, Input& input);
+    void addPads();
     std::vector<SDL_Joystick*> pads_;
     int stick_[2] = {};
     Uint64 repeatAt_ = 0;

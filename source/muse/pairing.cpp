@@ -1,34 +1,16 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "muse/pairing.h"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
-#include <cerrno>
-#include <cstring>
-
 #include "core/log.h"
 #include "core/version.h"
 #include "platform/platform.h"
 
 namespace mnx::muse {
-namespace {
-#ifdef MSG_NOSIGNAL
-constexpr int kQuiet = MSG_NOSIGNAL;  // a closed socket is an error, not a signal
-#else
-constexpr int kQuiet = 0;
-#endif
-constexpr size_t kMostFrame = 1024, kMostQueued = 32 * 1024;
-void quiet(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
-bool again() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
-}  // namespace
-
 Pairing::Pairing(Vault& vault, const net::Trust& trust, const Clock& clock, int port)
     : vault_(vault), trust_(trust), clock_(clock), port_(port) {
+    std::string why;
+    radio_ = makeNativeRadio(why);
+    if (!radio_) radio_ = makeBridgeRadio(port_);
     LinkSetup::Options o;
     o.address = vault.address();
     o.version = MUSENX2_VERSION;
@@ -73,33 +55,17 @@ bool Pairing::open(std::string& error) {
         if (e == E::Ended && state_ != State::Paired && state_ != State::Failed) enter(State::WaitingPhone, detail_);
     };
     setup_ = std::make_unique<LinkSetup>(std::move(o), *this, vault_);
-    listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
-    a.sin_port = htons(uint16_t(port_));
-    int on = 1;
-    if (listener_ >= 0) ::setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
-    if (!setup_->ready() || listener_ < 0 || ::bind(listener_, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0 || ::listen(listener_, 1) < 0) {
-        error = "port " + std::to_string(port_) + ": " + std::to_string(errno);
-        close();
+    error.clear();
+    if (!setup_->ready() || !radio_->open(name(), error)) {
+        if (error.empty()) error = "the pairing could not start";
+        radio_->close();
         enter(State::Failed, error);
         return false;
     }
-    socklen_t size = sizeof a;
-    if (!port_ && ::getsockname(listener_, reinterpret_cast<sockaddr*>(&a), &size) == 0) port_ = ntohs(a.sin_port);
-    quiet(listener_);
+    port_ = radio_->port();
+    open_ = true;
     enter(State::WaitingBridge);
     return true;
-}
-
-void Pairing::drop() {
-    if (phone_) setup_->disconnected();
-    phone_ = greeted_ = false;
-    if (socket_ >= 0) ::close(socket_);
-    socket_ = -1;
-    in_.clear();
-    out_.clear();
 }
 
 void Pairing::close() {
@@ -107,44 +73,35 @@ void Pairing::close() {
     if (checker_) SDL_WaitThread(checker_, nullptr);
     checker_ = nullptr;
     cancel_ = false;
-    drop();
-    if (listener_ >= 0) ::close(listener_);
-    listener_ = -1;
+    if (phone_) setup_->disconnected();
+    phone_ = open_ = false;
+    radio_->close();
     enter(State::Closed);
 }
 
-bool Pairing::put(char type, const std::string& data) {
-    if (socket_ < 0 || out_.size() + data.size() > kMostQueued) return false;
-    out_.insert(out_.end(), {uint8_t(type), uint8_t(data.size()), uint8_t(data.size() >> 8)});
-    out_.insert(out_.end(), data.begin(), data.end());
-    return true;
-}
+SetupPeripheral::Notify Pairing::notify(const uint8_t* data, size_t size) { return phone_ ? radio_->notify(data, size) : Notify::Failed; }
+void Pairing::disconnect() { radio_->disconnect(); }
 
-SetupPeripheral::Notify Pairing::notify(const uint8_t* data, size_t size) {
-    if (!phone_) return Notify::Failed;
-    return put('N', std::string(reinterpret_cast<const char*>(data), size)) ? Notify::Queued : Notify::Busy;
-}
-void Pairing::disconnect() { put('X', ""); }
-
-void Pairing::handle(char type, const uint8_t* data, size_t size) {
-    const uint32_t ms = uint32_t(clock_.now() * 1000);
-    const uint16_t mtu = size >= 2 ? uint16_t(data[0] | data[1] << 8) : 23;
-    switch (type) {
-        case 'C':
+void Pairing::handle(const SetupRadio::Event& e) {
+    using K = SetupRadio::Event::Kind;
+    switch (e.kind) {
+        case K::Ready: enter(State::WaitingPhone); break;
+        case K::Connected:
             if (phone_) setup_->disconnected();
             phone_ = true;
-            setup_->connected(ms);
-            setup_->mtu(mtu);
+            setup_->connected(uint32_t(clock_.now() * 1000));
+            setup_->mtu(e.mtu);
             break;
-        case 'M': setup_->mtu(mtu); break;
-        case 'W':
-            if (phone_) setup_->receive(data, size);
+        case K::Mtu: setup_->mtu(e.mtu); break;
+        case K::Write:
+            if (phone_) setup_->receive(e.data.data(), e.data.size());
             break;
-        case 'D':
+        case K::Disconnected:
+        case K::Gone:
             if (phone_) setup_->disconnected();
             phone_ = false;
+            if (e.kind == K::Gone && state_ != State::Paired && state_ != State::Failed) enter(State::WaitingBridge, "the bridge went away");
             break;
-        default: break;
     }
 }
 
@@ -165,7 +122,7 @@ void Pairing::verify(const Credentials& c) {
 }
 
 void Pairing::update() {
-    if (listener_ < 0) return;
+    if (!open_) return;
     if (state_ == State::Checking && checked_) {
         const int r = checked_;
         checked_ = 0;
@@ -173,50 +130,9 @@ void Pairing::update() {
         if (r != 1) detail_ = r == 2 ? "Muse refused the tokens" : "Muse does not answer";
         setup_->verified(r == 1);
     }
-    if (socket_ < 0) {
-        sockaddr_in from{};
-        socklen_t size = sizeof from;
-        socket_ = ::accept(listener_, reinterpret_cast<sockaddr*>(&from), &size);
-        if (socket_ < 0) return;
-        quiet(socket_);
-        int on = 1;
-        ::setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-        char text[INET_ADDRSTRLEN] = "";
-        ::inet_ntop(AF_INET, &from.sin_addr, text, sizeof text);
-        logf("pairing: bridge at %s", text);
-    }
-    auto lost = [&] {
-        drop();
-        if (state_ != State::Paired && state_ != State::Failed) enter(State::WaitingBridge, "the bridge went away");
-    };
-    uint8_t block[2048];
-    ssize_t n;
-    while ((n = ::recv(socket_, block, sizeof block, 0)) > 0) in_.insert(in_.end(), block, block + n);
-    const bool ended = n == 0 || (n < 0 && !again());
-    size_t at = 0;
-    while (in_.size() - at >= 3) {
-        const size_t size = size_t(in_[at + 1]) | size_t(in_[at + 2]) << 8;
-        if (size > kMostFrame) return lost();
-        if (in_.size() - at - 3 < size) break;
-        const char type = char(in_[at]);
-        const uint8_t* data = in_.data() + at + 3;
-        if (!greeted_) {
-            if (type != 'H' || size != 11 || std::memcmp(data, "MNX2BRIDGE1", 11) != 0) return lost();
-            greeted_ = true;
-            put('A', name());
-            enter(State::WaitingPhone);
-        } else {
-            handle(type, data, size);
-        }
-        at += 3 + size;
-    }
-    in_.erase(in_.begin(), in_.begin() + long(at));
+    SetupRadio::Event e;
+    while (open_ && radio_->next(e)) handle(e);
     setup_->poll(uint32_t(clock_.now() * 1000));
-    while (!out_.empty()) {
-        n = ::send(socket_, out_.data(), out_.size(), kQuiet);
-        if (n <= 0) break;
-        out_.erase(out_.begin(), out_.begin() + n);
-    }
-    if (ended) lost();
+    radio_->flush();
 }
 }  // namespace mnx::muse

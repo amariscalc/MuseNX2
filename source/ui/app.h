@@ -1,11 +1,13 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "audio/microphone.h"
 #include "audio/output.h"
+#include "audio/vad.h"
 #include "avatar/avatar.h"
 #include "core/config.h"
 #include "core/events.h"
@@ -14,6 +16,7 @@
 #include "muse/commands.h"
 #include "muse/pairing.h"
 #include "muse/session.h"
+#include "muse/voice_client.h"
 #include "muse/wifi_transport.h"
 #include "platform/platform.h"
 #include "rooms/room.h"
@@ -54,6 +57,13 @@ public:
     bool wizardShowing() const { return wizard_ >= 0; }
     int fullRoom() const { return fullRoom_; }
     const muse::Commands& commands() const { return commands_; }
+    bool talking() const { return talking_; }
+    muse::VoiceClient& voice() { return voice_; }
+    muse::Vault& vault() { return vault_; }
+    net::Trust& trust() { return trust_; }
+    const std::string& caption() const { return caption_; }
+    std::string reportText(bool json);
+    void setPads(const std::string& pads) { pads_ = pads; }
 
 private:
     struct Tap {
@@ -88,6 +98,25 @@ private:
     void changeSetting(int row, int step);
     void saveConfig();
     void toggleMicrophone();
+    void toggleTalk();
+    void stopTalking();
+    void updateTalk();
+    void handleTalk(Button button);
+    void drawTalk(float hud);
+    void drawVoiceBars(float x, float y, float w, float h, float alpha);
+    float talkLevel() const;
+    std::string talkEnd(muse::VoiceClient::End end) const;
+    std::vector<std::string> wrap(const std::string& text, Font font, float size, float width);
+    std::string scenePath(const std::string& file) const;
+    int reloadScene();
+    void addSceneCommands();
+    void updateScenes();
+    std::string playOnce(const std::string& name, double& seconds);
+    std::string hideNetwork(std::string text);
+    int videosAtOnce();
+    Config::Room prefs(int index) const;
+    void setPrefs(int index, const Config::Room& prefs);
+    void announce();
     void say(const std::string& text);
     media::Clip::DecoderFactory hardware() const;
 
@@ -127,6 +156,9 @@ private:
     std::vector<std::unique_ptr<RoomView>> views_;
     audio::Output output_;  // after the views: it lets go of their players first
     audio::Microphone microphone_;
+    audio::Echo echo_;
+    audio::Vad vad_;
+    muse::VoiceClient voice_;  // after the output, whose voice it fills: it ends first
     diag::Report report_;
     diag::DecoderTest decoderTest_;
     diag::Checkup checkup_;
@@ -149,6 +181,26 @@ private:
     int battery_ = -1, hour_ = 12;
     bool charging_ = false, wasUp_ = false, testReported_ = true, testHardware_ = false;
     double systemAt_ = -10, reportAt_ = -10;
+    // Talking.
+    static constexpr size_t kBars = 28;
+    bool talking_ = false, muted_ = false, micFailed_ = false, replying_ = false, holdButton_ = false, holdTouch_ = false;
+    std::vector<int16_t> heard_, clean_;
+    std::string caption_, wrapped_;
+    std::vector<std::string> captionLines_;
+    double captionAt_ = -10, barAt_ = 0;
+    float bars_[kBars] = {};
+    // A video that plays once, and the copy of one that Muse has made.
+    std::string once_, copyTo_, copySaved_;
+    int onceRoom_ = -1;
+    double onceEnd_ = 0;
+    // What the diagnostics keep.
+    std::string pads_;
+    int settingTop_ = 0, touches_ = 0, buttons_ = 0, atOnce_ = 3, stalls_ = 0;
+    double slowSince_ = -1, worstEver_ = 0;
+    bool shareNetwork_ = false, shareAsked_ = false, announceAsked_ = false;
+    SDL_Thread* announcer_ = nullptr;
+    std::atomic<bool> announced_{false};
+    diag::Report announceReport_;
     std::string toast_;
     double toastAt_ = -10;
 };

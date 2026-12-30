@@ -33,8 +33,8 @@ int main(int, char**) {
         SystemClock clock;
         ui::InputReader reader;
         ui::App app(renderer, clock, nullptr, audio::makeCaptureDevice(), true);
-        while (app.frame(reader.read(1920, 1080))) {
-        }
+        for (int n = 0; app.frame(reader.read(1920, 1080)); n++)
+            if (n % 120 == 0) app.setPads(reader.pads());
     }
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

@@ -14,9 +14,10 @@ constexpr Color kPanel{.055f, .085f, .155f, .80f};
 // MuseNX2's mark: an M that is also the roof and the walls of a room, with a light inside. `progress` draws it.
 void drawMark(Canvas& canvas, float x, float y, float size, float progress = 1, float alpha = 1);
 
-// Lumi, the avatar of MuseNX2's own rooms. `size` is its height.
+// Lumi, the avatar of MuseNX2's own rooms. `size` is its height. It comes in several ways, which the user chooses.
+constexpr int kStyles = 4;
 void drawLumi(Canvas& canvas, float x, float y, float size, const avatar::Look& look, avatar::State state, double time,
-              float alpha = 1);
+              float alpha = 1, int style = 0);
 
 // The small sign of a state: a dot and its rings, which move as the state does.
 void drawIndicator(Canvas& canvas, float x, float y, float radius, const avatar::Look& look, avatar::State state,
