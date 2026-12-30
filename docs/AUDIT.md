@@ -14,6 +14,8 @@ Found by the new tests, before anybody had it:
 
 What this version opens, and how it is closed: a room, a thing or a character that somebody else made is read with limits on its size, on its points and on its names (`world.cpp`, `gltf.cpp`), and all of those readers are in the fuzzer. A `.gltf` cannot name a file out of its folder. The chat is kept encrypted.
 
+Run for 0.9.0, all on a computer: 771 checks of the parts, also under AddressSanitizer and UndefinedBehaviorSanitizer; 88 of interoperability, with whole conversations and chats against a mock server; 3,000 random calls against Meta's own client with no difference; 1.57 million broken inputs in five minutes; 60 rooms left with every picture of the decoder given back; and ten minutes of random use, whose memory settled at 365 MB. ThreadSanitizer gives one warning: cJSON writes where its last error was in a variable that all threads share, and MuseNX2 never reads it.
+
 ## 0.8.0
 
 | | What | Since | Now |

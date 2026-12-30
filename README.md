@@ -79,7 +79,7 @@ OpenGL ES 2, in a context that shares its textures with the interface: baked lig
 
 | Writing | Talking |
 | --- | --- |
-| ![Chat](docs/images/chat.jpg) | ![Conversation](docs/images/talk.jpg) |
+| ![Chat](docs/images/chat.jpg) | ![Conversation](docs/images/talk.jpg) In Spanish, in the Valley Study |
 
 - **Voice**: open conversation or push-to-talk, captions, speaking over Muse to stop it, echo and noise taken out, and a call that comes back if the network drops.
 - **Chat**: the console's keyboard, the answer as it is written, history, and side conversations. A call that begins in a conversation stays in it. Nothing is ever sent twice by itself.
