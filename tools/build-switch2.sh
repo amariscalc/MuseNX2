@@ -4,12 +4,17 @@
 # The first time it builds SDL2, a small LGPL FFmpeg and Mbed TLS into .deps/switch2, with the recipes of devkitPro;
 # after that it only builds MuseNX2.
 set -eo pipefail
-SRC=${SRC:-/src} WORK=${WORK:-/work} JOBS=${JOBS:-6}
+SRC=${SRC:-/src} WORK=${WORK:-/tmp/work} JOBS=${JOBS:-6}
 export DEVKITPRO=/opt/devkitpro DEVKITA64=/opt/devkitpro/devkitA64
 export PATH=$DEVKITA64/bin:$DEVKITPRO/tools/bin:$PATH
 D=$SRC/.deps/switch2 O=$DEVKITPRO/libounce P=$DEVKITPRO/portlibs/switch2
 RECIPE=2   # change it when something below changes
-[[ -d $O ]] || { echo "La imagen no tiene libounce en $O" >&2; exit 1; }
+no() { echo "MuseNX2: $1" >&2; exit 1; }
+[[ -d $O ]] || no "la imagen no tiene libounce en $O: no es ounce-devkit"
+[[ -f $O/switch2_rules && -f $O/switch2_cpu.mk && -f $O/lib/libounce.a ]] || no "libounce no está entera en la imagen: vuelve a crearla con docker build --no-cache"
+for t in aarch64-none-elf-gcc aarch64-none-elf-g++ elf2nro nacptool make git tar; do command -v $t >/dev/null || no "a la imagen le falta $t"; done
+for f in EGL/egl.h; do [[ -f $P/include/$f ]] || no "a la imagen le falta $f (portlibs de Switch 2)"; done
+[[ -w $SRC ]] || no "no se puede escribir en la carpeta del proyecto"
 CPU=$(sed -n 's/^SWITCH2_CPU[[:space:]]*:=[[:space:]]*//p' "$O/switch2_cpu.mk")
 A="$CPU -mtp=soft -fPIC -ftls-model=local-exec"
 C="-D__SWITCH__ -D__SWITCH2__ -isystem $O/include"
