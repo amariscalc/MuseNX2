@@ -26,12 +26,14 @@ public:
     virtual void flush() {}
     virtual int port() const { return 0; }
     virtual void setCode(const std::string&) {}  // before open()
+    virtual void done() {}                       // it is paired: whoever lends the radio can forget what it was told
 };
 
 // A bridge on the local network: tools/ble_bridge.py, or firmware/esp32s3-bridge. Each message is a type byte, a
 // little-endian 16-bit length, and that many bytes.
 //   bridge -> console  'H' "MNX2BRIDGE1" | 'C' connected (MTU, 2 bytes) | 'M' MTU | 'W' a write on RX | 'D' disconnected
-//   console -> bridge  'A' the name to announce | 'N' a notification on TX | 'X' disconnect the phone
+//   console -> bridge  'P' paired: delete what you were told for this |
+//                      'A' the name to announce | 'N' a notification on TX | 'X' disconnect the phone
 //
 // With the bridge's code nobody writes an address, and each side knows that the other has the code:
 //   console, UDP broadcast to kFindPort  "MNX2FIND2" | Nc (16) | TCP port (2) | HMAC(K, "find" | Nc | port)
@@ -46,6 +48,4 @@ std::unique_ptr<SetupRadio> makeBridgeRadio(int port, int findPort = kFindPort);
 bool cleanCode(const std::string& typed, std::string& code);  // "abcd-efgh-..." to its 16 letters; false: it is not one
 void bridgeProof(const std::string& code, const char* who, const uint8_t* a, size_t an, const uint8_t* b, size_t bn, uint8_t out[32]);
 
-// The console's own radio, when it can do it. Empty: it cannot, and `why` says so (docs/BLUETOOTH.md).
-std::unique_ptr<SetupRadio> makeNativeRadio(std::string& why);
 }  // namespace mnx::muse

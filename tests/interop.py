@@ -4,7 +4,7 @@
 The other end of the Noise session is musegadget.noise from muse-gadget-sdk (MUSE_SDK, its checkout), and the phone is
 xplat/mg_link_setup/tests/phone.py. The servers are local MOCKS of api.muse.ai and hatch.metaaivm.com with certificates of
 a throwaway authority: nothing here talks to Muse. Needs websockets and cryptography."""
-import asyncio, datetime, json, os, pathlib, socket, ssl, struct, subprocess, sys, tempfile, threading
+import threading, asyncio, datetime, json, os, pathlib, socket, ssl, struct, subprocess, sys, tempfile, threading
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -226,15 +226,16 @@ async def post_server(tokens):
         calls.append((line, auth, body)); status, d = tokens(line, auth); b = json.dumps(d).encode()
         w.write(f"HTTP/1.1 {status} x\r\nTransfer-Encoding: chunked\r\n\r\n{len(b):x}\r\n".encode() + b + b"\r\n0\r\n\r\n"); await w.drain(); w.close()
     return await asyncio.start_server(handle, "127.0.0.1", 0, ssl=GOOD), calls
+import shutil, threading
 sys.path.insert(0, str(ROOT / "tools")); import bridge_link
 CODE, FINDS = "ABCDEFGHJKLMNP23", 39721
-def pair_phone(port, tokens, result, code=None):
+def pair_phone(port, tokens, result, code=None, pipe=None):
     """The phone of the SDK's tests, over a bridge like tools/ble_bridge.py with no radio."""
     import time
     from phone import Phone
     class Bridge:
         def __init__(self):
-            self.s = bridge_link.find(code, FINDS, 6) if code else socket.create_connection(("127.0.0.1", port)); self.s.settimeout(.05); self.b = b""; self.notes = []; self.name = None; self.put(b"S", b"test|-40|1|2") if code else self.put(b"H", b"MNX2BRIDGE1")
+            self.s = pipe if pipe else bridge_link.find(code, FINDS, 9) if code else socket.create_connection(("127.0.0.1", port)); self.s.settimeout(.05); self.b = b""; self.notes = []; self.name = None; self.paired = False; result["bridge"] = self; self.put(b"S", b"test|-40|1|2") if code or pipe else self.put(b"H", b"MNX2BRIDGE1")
             while not self.name: self.pump()
         def put(self, t, d): self.s.sendall(t + struct.pack("<H", len(d)) + d)
         def pump(self):
@@ -243,6 +244,7 @@ def pair_phone(port, tokens, result, code=None):
             while len(self.b) >= 3 and len(self.b) >= 3 + struct.unpack_from("<H", self.b, 1)[0]:
                 n = struct.unpack_from("<H", self.b, 1)[0]; t, d, self.b = self.b[:1], self.b[3:3 + n], self.b[3 + n:]
                 if t == b"A": self.name = d.decode()
+                if t == b"P": self.paired = True
                 if t == b"N": self.notes.append(d)
         def cmd(self, line):
             w = line.split()
@@ -269,6 +271,7 @@ def pair_phone(port, tokens, result, code=None):
         ph.write(ph.hello()); ready = recv(); result["ready"] = ready; ph.accept_ready(ready)
         ph.write(ph.seal({"action": "pairing_client_finished"})); until("pairing_confirmed")
         ph.write(ph.seal(tokens)); until("auth_ok", "auth_failed")
+        for _ in range(12): b.pump()
     except Exception as e: result["error"] = repr(e)
 async def main():
     check("TLS: a good certificate is taken", (await tls(GOOD)).startswith("ok TLSv1.2"))
@@ -336,6 +339,52 @@ async def main():
             check("bridge code: a bridge with another code does not see the console", not found)
             check("bridge code: without it nobody gets the name", kinds == [b"", b""] and "refused 2" in o and "state paired" not in o)
         if bad: print(result.get("error"), "\n".join(o), e[-1200:])
+    # The console's own radio, over a made-up GATT stack; and the bridges of Android and macOS, with their real link.
+    async def paired(kind):
+        s, _ = await post_server(lambda line, auth: (200, {"vm_list": [{"vm_id": "v", "vm_url": "wss://x", "vm_auth_token": "t"}]}))
+        fake = kind[7:] if kind.startswith("native-") else ""; result = {"states": []}
+        async with s:
+            p = await asyncio.create_subprocess_exec(PROBE, "pair", str(TMP / "ca.pem"), str(s.sockets[0].getsockname()[1]), "14" if fake == "broken" else "9", CODE, str(FINDS), *([fake] if fake else []), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, MUSENX2_DATA=str(TMP / "data")))
+            port = 0
+            while not port:
+                w = (await p.stdout.readline()).split()
+                if w and w[0] == b"port": port = int(w[1])
+            if fake == "good": await asyncio.to_thread(pair_phone, port, give, result)
+            elif fake: await asyncio.to_thread(pair_phone, port, give, result, CODE)
+            else:
+                ours, theirs = socket.socketpair()
+                if kind == "android":
+                    java = subprocess.Popen(["java", "-cp", str(ROOT / "build/link-probe-java"), "com.amariscalc.musenx2.bridge.LinkProbe", CODE, str(FINDS)], stdin=theirs, stdout=theirs, stderr=subprocess.DEVNULL); theirs.close()
+                    await asyncio.to_thread(pair_phone, port, give, result, None, ours); java.kill(); java.wait()
+                else:
+                    import mac_bridge
+                    class Pipe:  # where bless would be
+                        def __init__(self, written, gone):
+                            self.written = written; theirs.setblocking(True); threading.Thread(target=self.read, daemon=True).start()
+                        def read(self):
+                            try:
+                                while True:
+                                    k, d = bridge_link.receive(theirs)
+                                    if k == b"W": self.written(d)
+                            except (OSError, EOFError): pass
+                        async def open(self, name): bridge_link.send(theirs, b"A", name.encode())
+                        async def notify(self, d): bridge_link.send(theirs, b"N", d)
+                        async def watch(self): await asyncio.sleep(60)
+                        async def close(self): theirs.close()
+                    task = asyncio.create_task(mac_bridge.bridge(await asyncio.to_thread(bridge_link.find, CODE, FINDS, 6), Pipe)); await asyncio.to_thread(pair_phone, port, give, result, None, ours)
+                    result["forgets"] = await task
+            o, e = await p.communicate(); o = o.decode().splitlines(); done = "state paired" in o and "access ACCESS-NEW" in o
+            if not done: print(kind, result.get("error"), "\n".join(o), e.decode()[-900:])
+            return done, o, result
+    done, o, r = await paired("native-good"); check("console radio (made-up stack): it pairs with no bridge", done and "native yes" in o)
+    check("console radio (made-up stack): all is undone after", any(x.startswith("undone") and "silent" in x and "server3" in x and "closed" in x for x in o))
+    for how, why in (("broken", "no server takes"), ("half", "TX has no answer"), ("closed", "open 0x")):
+        done, o, r = await paired("native-" + how); check(f"console radio ({how} stack): it says why and a bridge pairs", done and any(x.startswith("native no: ") and why in x for x in o) and r["bridge"].paired)
+    if shutil.which("java") and shutil.which("javac"):
+        subprocess.run(["javac", "-nowarn", "-d", str(ROOT / "build/link-probe-java"), str(ROOT / "android/bridge/src/com/amariscalc/musenx2/bridge/Link.java"), str(ROOT / "tests/android/com/amariscalc/musenx2/bridge/LinkProbe.java")], check=True, stderr=subprocess.DEVNULL)
+        done, o, r = await paired("android"); check("Android bridge's own link: it finds the console and pairs", done and r["bridge"].name.startswith("MuseGadget")); check("Android bridge: it is told that it is over", r["bridge"].paired)
+    else: print("no Java here: the Android bridge's link is not checked")
+    done, o, r = await paired("mac"); check("macOS bridge's own link: it finds the console and pairs", done and r.get("forgets") is True)
     await voices()
     await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)

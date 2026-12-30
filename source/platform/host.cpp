@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "audio/microphone.h"
+#include "muse/native_radio.h"
 
 namespace mnx::platform {
 namespace {
@@ -101,4 +102,8 @@ private:
 }  // namespace
 std::unique_ptr<CaptureDevice> makeCaptureDevice() { return std::make_unique<SdlCapture>(); }
 }  // namespace mnx::audio
+
+namespace mnx::muse {
+std::unique_ptr<GattPort> makeGattPort() { return nullptr; }
+}  // namespace mnx::muse
 #endif

@@ -1,1 +1,1 @@
-idf_component_register(SRCS "main.c" "setup.c" PRIV_REQUIRES bt esp_wifi esp_netif esp_event nvs_flash lwip esp_driver_usb_serial_jtag esp_driver_gpio esp_http_server esp_timer mbedtls bootloader_support esp_app_format)
+idf_component_register(SRCS "main.c" "setup.c" PRIV_REQUIRES bt esp_wifi esp_netif esp_event nvs_flash lwip esp_driver_usb_serial_jtag esp_driver_gpio esp_http_server esp_timer mbedtls bootloader_support esp_app_format esp_hw_support esp_rom)

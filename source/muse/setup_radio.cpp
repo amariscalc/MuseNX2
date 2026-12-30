@@ -81,6 +81,7 @@ public:
         return put('N', data, size) ? SetupPeripheral::Notify::Queued : SetupPeripheral::Notify::Busy;
     }
     void disconnect() override { put('X', nullptr, 0); }
+    void done() override { put('P', nullptr, 0); }
 
     bool next(Event& event) override {
         if (events_.empty()) read();
@@ -236,11 +237,4 @@ void bridgeProof(const std::string& code, const char* who, const uint8_t* a, siz
     mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, 32, m.data(), m.size(), out);
 }
 
-// Muse Link setup needs a GATT server that notifies. libounce 20261127 has none: btdrv.h documents its calls to add
-// services and characteristics as broken by the system's own bugs, says that RegisterGattServer does not give the
-// server's number back, and has no call to notify. When one appears, this is the only place to change.
-std::unique_ptr<SetupRadio> makeNativeRadio(std::string& why) {
-    why = "no GATT server that notifies";
-    return nullptr;
-}
 }  // namespace mnx::muse

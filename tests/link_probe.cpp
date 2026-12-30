@@ -13,10 +13,40 @@
 #include "muse/wifi_transport.h"
 #include "platform/platform.h"
 #include "core/zip.h"
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <deque>
+
+#include "muse/native_radio.h"
 #include "ui/app.h"
 #include "ui/live_scene.h"
 using namespace mnx;
 static void say(const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); }
+// A made-up GATT stack, as btdrv.h describes it: the number in the registration is junk, the server is the third, and what
+// "broken" does is what libounce fears: it takes the calls and never answers. A phone comes over a socket.
+struct FakeGatt final : muse::GattPort {
+    static int port; static std::string undone; std::string how; int listener = -1, phone = -1; std::deque<Event> events; std::vector<uint8_t> in; std::string name; bool on = false;
+    explicit FakeGatt(const std::string& h) : how(h) { listener = ::socket(AF_INET, SOCK_STREAM, 0); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); ::bind(listener, reinterpret_cast<sockaddr*>(&a), sizeof a); ::listen(listener, 1); socklen_t n = sizeof a; ::getsockname(listener, reinterpret_cast<sockaddr*>(&a), &n); port = ntohs(a.sin_port); ::fcntl(listener, F_SETFL, O_NONBLOCK); }
+    ~FakeGatt() override { ::close(listener); if (phone >= 0) ::close(phone); }
+    uint32_t open() override { return how == "closed" ? 0x1015 : 0; } void close() override { undone += "closed "; } uint32_t rename(const std::string& n) override { name = n; return 0; }
+    uint32_t registerServer() override { events.push_back({Event::Kind::Registered, 0, 0xcd, 0, 0, Attribute::Service, {}}); return 0; } uint32_t unregisterServer(uint8_t s) override { undone += "server" + std::to_string(s) + " "; return 0; }
+    uint32_t add(uint8_t s, Attribute w) override { if (how != "broken" && s == 3 && !(how == "half" && w == Attribute::Tx)) events.push_back({Event::Kind::Added, 0, 3, 0, uint16_t(40 + int(w) * 2), w, {}}); return 0; }
+    uint32_t enable(uint8_t) override { return 0; } uint32_t announce(bool o) override { on = o; undone += o ? "" : "silent "; return 0; } uint32_t disconnect(uint8_t) override { return 0; }
+    void put(char t, const uint8_t* d, size_t n) { std::vector<uint8_t> m{uint8_t(t), uint8_t(n), uint8_t(n >> 8)}; m.insert(m.end(), d, d + n); if (phone >= 0) (void)!::send(phone, m.data(), m.size(), MSG_NOSIGNAL); }
+    uint32_t notify(uint8_t s, const uint8_t* d, size_t n) override { if (s != 3 || n > 20) return 1; put('N', d, n); return 0; }
+    bool next(Event& e) override {
+        if (on && phone < 0 && (phone = ::accept(listener, nullptr, nullptr)) >= 0) { ::fcntl(phone, F_SETFL, O_NONBLOCK); put('A', reinterpret_cast<const uint8_t*>(name.data()), name.size()); }
+        uint8_t b[2048]; ssize_t n; while (phone >= 0 && (n = ::recv(phone, b, sizeof b, 0)) > 0) in.insert(in.end(), b, b + n);
+        while (in.size() >= 3 && in.size() >= 3u + in[1] + in[2] * 256u) { const size_t z = in[1] + in[2] * 256u; const std::vector<uint8_t> d(in.begin() + 3, in.begin() + 3 + long(z)); if (in[0] == 'C') events.push_back({Event::Kind::Connected, 0, 3, 9, 0, Attribute::Service, {}}); if (in[0] == 'W') events.push_back({Event::Kind::Written, 0, 3, 9, 42, Attribute::Rx, muse::Bytes(d.begin(), d.end())}); in.erase(in.begin(), in.begin() + 3 + long(z)); }
+        if (events.empty()) return false; e = events.front(); events.pop_front(); return true;
+    }
+};
+int FakeGatt::port = 0; std::string FakeGatt::undone;
+
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "", ca = argc > 2 ? argv[2] : "";
     const int port = argc > 3 ? std::atoi(argv[3]) : 0; const double seconds = argc > 4 ? std::atof(argv[4]) : 6;
@@ -146,8 +176,8 @@ int main(int argc, char** argv) {
         SDL_DestroyRenderer(r); SDL_FreeSurface(target);
     } else if (mode == "pair") {
         vault.erase(); vault.setSdkToken("mgst_" + std::string(42, 'T') + "A");
-        { muse::Secrets c = vault.get(); c.bridgeCode = argc > 5 ? argv[5] : ""; vault.put(c); } muse::Pairing p(vault, trust, clock, 0, argc > 6 ? std::atoi(argv[6]) : muse::kFindPort); std::string e; if (!p.open(e)) return say("closed " + e), 1;
-        say("port " + std::to_string(p.port())); muse::Pairing::State last = p.state(); uint32_t before = 0;
+        { muse::Secrets c = vault.get(); c.bridgeCode = argc > 5 ? argv[5] : ""; vault.put(c); } const std::string fake = argc > 7 ? argv[7] : ""; muse::Pairing p(vault, trust, clock, 0, argc > 6 ? std::atoi(argv[6]) : muse::kFindPort); if (!fake.empty()) { p.setNative(std::make_unique<FakeGatt>(fake), [](const std::string& s) { if (!s.empty()) say("step " + s); }); p.wantNative(true); } std::string e; if (!p.open(e)) return say("closed " + e), 1;
+        say("port " + std::to_string(p.native() ? FakeGatt::port : p.port())); muse::Pairing::State last = p.state(); uint32_t before = 0;
         for (double end = clock.now() + seconds; clock.now() < end; SDL_Delay(2)) {
             p.update();
             if (p.state() != last) { last = p.state(); say(std::string("state ") + muse::Pairing::stateName(last)); }
@@ -155,7 +185,7 @@ int main(int argc, char** argv) {
             before = p.promptShown();
             if (last == muse::Pairing::State::Paired) end = std::min(end, clock.now() + .5);
         }
-        say("bridge " + p.bridge()); say("refused " + std::to_string(p.refused())); const auto s = vault.get(); say("access " + s.access); say("vm " + s.vmId); say("node " + vault.nodeId());
+        say("native " + std::string(p.native() ? "yes" : "no: ") + p.nativeWhy()); p.close(); if (!fake.empty()) say("undone " + FakeGatt::undone); say("bridge " + p.bridge()); say("refused " + std::to_string(p.refused())); const auto s = vault.get(); say("access " + s.access); say("vm " + s.vmId); say("node " + vault.nodeId());
     }
     return 0;
 }

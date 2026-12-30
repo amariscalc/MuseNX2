@@ -8,9 +8,8 @@
 namespace mnx::muse {
 Pairing::Pairing(Vault& vault, const net::Trust& trust, const Clock& clock, int port, int findPort)
     : vault_(vault), trust_(trust), clock_(clock), port_(port) {
-    std::string why;
-    radio_ = makeNativeRadio(why);
-    if (!radio_) radio_ = makeBridgeRadio(port_, findPort);
+    bridgeRadio_ = makeBridgeRadio(port_, findPort);
+    radio_ = bridgeRadio_.get();
     LinkSetup::Options o;
     o.address = vault.address();
     o.version = MUSENX2_VERSION;
@@ -50,7 +49,7 @@ bool Pairing::open(std::string& error) {
         if (e == E::Confirmed) enter(State::Pairing);
         if (e == E::NoSdkToken) logf("pairing: there is no SDK token, and Muse will refuse");
         if (e == E::Timeout) enter(State::WaitingPhone, "timeout");
-        if (e == E::Paired) enter(State::Paired);
+        if (e == E::Paired) enter(State::Paired), radio_->done();
         if (e == E::StorageFailed) enter(State::Failed, "storage");
         if (e == E::Ended && state_ != State::Paired && state_ != State::Failed) enter(State::WaitingPhone, detail_);
     };
@@ -58,8 +57,15 @@ bool Pairing::open(std::string& error) {
     error.clear();
     bridge_.clear();
     refused_ = 0;
-    radio_->setCode(vault_.get().bridgeCode);
-    if (!setup_->ready() || !radio_->open(name(), error)) {
+    bridgeRadio_->setCode(vault_.get().bridgeCode);
+    radio_ = bridgeRadio_.get();
+    nativeWhy_.clear();
+    if (nativeWanted_ && nativeRadio_) {
+        std::string why;
+        if (nativeRadio_->open(name(), why)) radio_ = nativeRadio_.get();
+        else nativeWhy_ = why;  // and a bridge is still there
+    }
+    if (!setup_->ready() || (radio_ == bridgeRadio_.get() && !radio_->open(name(), error))) {
         if (error.empty()) error = "the pairing could not start";
         radio_->close();
         enter(State::Failed, error);
@@ -108,6 +114,16 @@ void Pairing::handle(const SetupRadio::Event& e) {
         case K::Gone:
             if (phone_) setup_->disconnected();
             phone_ = false;
+            if (e.kind == K::Gone && radio_ == nativeRadio_.get()) {  // the console's radio cannot: a bridge, then
+                nativeWhy_.assign(e.data.begin(), e.data.end());
+                std::string error;
+                radio_ = bridgeRadio_.get();
+                if (!radio_->open(name(), error)) return enter(State::Failed, error);
+                port_ = radio_->port();
+                state_ = State::Closed;  // so that it is told again
+                enter(State::WaitingBridge);
+                return;
+            }
             if (e.kind == K::Gone && state_ != State::Paired && state_ != State::Failed) enter(State::WaitingBridge, "the bridge went away");
             break;
     }
@@ -127,6 +143,12 @@ void Pairing::verify(const Credentials& c) {
         return 0;
     }, "pairing check", this);
     if (!checker_) checked_ = 3;
+}
+
+void Pairing::setNative(std::unique_ptr<GattPort> port, std::function<void(const std::string&)> mark) {
+    close();
+    radio_ = bridgeRadio_.get();
+    nativeRadio_ = makeNativeRadio(std::move(port), [this] { return clock_.now(); }, std::move(mark));
 }
 
 void Pairing::update() {

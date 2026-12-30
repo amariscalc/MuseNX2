@@ -16,6 +16,9 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_attr.h"
+#include "esp_rom_crc.h"
+#include "esp_sleep.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -26,8 +29,20 @@
 static const char *TAG = "setup";
 char g_wifi[33], g_password[65], g_code[CODE + 1];
 static char s_door[13], s_token[17], s_try[33], s_try_password[65], s_name[24];  // s_door: the password of the board's own Wi-Fi
-static volatile enum { WAITING, TRYING, DONE, WRONG, MISSING } s_state;
+static volatile enum { WAITING, TRYING, TAKEN, DONE, WRONG, MISSING } s_state;
 static esp_timer_handle_t s_restart;
+
+// The usual way: the Wi-Fi is never written in the flash. This memory lasts while the board restarts by itself, and is
+// lost when it is unplugged. The flash spreads its writes, so what was once there is hard to be sure to delete.
+#define MARK 0x4d4e5832
+static RTC_NOINIT_ATTR struct {
+    uint32_t mark;
+    char wifi[33], password[65];
+    uint32_t sum;
+} s_brief;
+static bool s_kept, s_try_keep;
+static uint32_t brief_sum(void) { return esp_rom_crc32_le(MARK, (const uint8_t *)s_brief.wifi, sizeof s_brief.wifi + sizeof s_brief.password); }
+static void wipe(void *p, size_t n) { for (volatile uint8_t *q = p; n--;) *q++ = 0; }
 
 static void letters(char *out, int n) {
     uint8_t r[32];
@@ -42,6 +57,40 @@ static void keep(const char *key, const char *value) {
     ESP_ERROR_CHECK(value ? nvs_set_str(nvs, key, value) : nvs_set_u8(nvs, "page", 1));
     ESP_ERROR_CHECK(nvs_commit(nvs));
     nvs_close(nvs);
+}
+
+// The whole partition is erased, which a deleted key is not, and only the code goes back.
+static void clean_flash(void) {
+    ESP_ERROR_CHECK(nvs_flash_erase());
+    ESP_ERROR_CHECK(nvs_flash_init());
+    if (g_code[0]) keep("code", g_code);
+}
+
+static void remember(const char *wifi, const char *password, bool kept) {
+    wipe(&s_brief, sizeof s_brief);
+    clean_flash();
+    if (kept) {
+        keep("wifi", wifi);
+        keep("password", password);
+        keep("kept", "1");
+        return;
+    }
+    strcpy(s_brief.wifi, wifi);
+    strcpy(s_brief.password, password);
+    s_brief.sum = brief_sum();
+    s_brief.mark = MARK;
+}
+
+bool setup_kept(void) { return s_kept; }
+
+void setup_forget(void) {
+    wipe(&s_brief, sizeof s_brief);
+    wipe(g_wifi, sizeof g_wifi);
+    wipe(g_password, sizeof g_password);
+    clean_flash();
+    ESP_LOGI(TAG, "the Wi-Fi is forgotten. Press RESET to use the bridge again");
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_deep_sleep_start();  // with nothing to wake it but RESET or the plug
 }
 
 static void say(void) {
@@ -78,9 +127,11 @@ static void usb(void *arg) {
         say();
         if (!ask("Wi-Fi name, 2.4 GHz (or Enter to see this again)", name, sizeof name, false)) continue;
         ask("Wi-Fi password", password, sizeof password, true);
-        keep("wifi", name);
-        keep("password", password);
-        printf("Kept. Restarting.\n");
+        char kept[4] = "";
+        ask("Remember it in the board after pairing? y/N", kept, sizeof kept, false);
+        remember(name, password, kept[0] == 'y' || kept[0] == 'Y' || kept[0] == 's' || kept[0] == 'S');
+        wipe(password, sizeof password);
+        printf("Done. Restarting.\n");
         vTaskDelay(pdMS_TO_TICKS(300));
         esp_restart();
     }
@@ -121,9 +172,10 @@ static bool ours(httpd_req_t *r) {
 
 static esp_err_t page(httpd_req_t *r) {
     if (!ours(r)) return ESP_OK;
-    if (s_state == TRYING) httpd_resp_set_hdr(r, "Refresh", "3");
+    const bool busy = s_state == TRYING || s_state == TAKEN;
+    if (busy) httpd_resp_set_hdr(r, "Refresh", "3");
     put(r, HEAD);
-    if (s_state == TRYING) {
+    if (busy) {
         put(r, "<p>Conectando… / Connecting…</p><small>Si el teléfono pierde esta red, vuelve a entrar en ella. / If the phone leaves this network, join it again.</small>");
         return httpd_resp_send_chunk(r, NULL, 0);
     }
@@ -143,7 +195,7 @@ static esp_err_t page(httpd_req_t *r) {
     if (esp_wifi_scan_start(NULL, true) != ESP_OK || esp_wifi_scan_get_ap_records(&n, found) != ESP_OK) n = 0;
     for (int i = 0; i < n; i++)
         if (found[i].ssid[0]) put(r, "<option value=\""), put_safe(r, (char *)found[i].ssid), put(r, "\">");
-    put(r, "</datalist><label>Contraseña / Password<input name=password type=password maxlength=63></label><input type=hidden name=t value=");
+    put(r, "</datalist><label>Contraseña / Password<input name=password type=password maxlength=63></label><label style='display:flex;gap:.6em;align-items:start'><input type=checkbox name=keep value=1 style='width:auto;margin:.3em 0'><small>Recordar esta red en la placa. Sin marcar, la olvida al emparejar o al desenchufarla. / Remember this network in the board. If not, it forgets it once paired or unplugged.</small></label><input type=hidden name=t value=");
     put(r, s_token);
     put(r, "><button>Guardar / Save</button></form>");
     return httpd_resp_send_chunk(r, NULL, 0);
@@ -178,12 +230,15 @@ static esp_err_t save(httpd_req_t *r) {
     }
     body[n] = 0;
     char name[33] = "", password[65] = "";
-    if (s_state == TRYING || !n || !field(body, "t", token, sizeof token) || strcmp(token, s_token) || !field(body, "wifi", name, sizeof name) || !name[0] ||
+    if (s_state == TRYING || s_state == TAKEN || s_state == DONE || !n || !field(body, "t", token, sizeof token) || strcmp(token, s_token) || !field(body, "wifi", name, sizeof name) || !name[0] ||
         !field(body, "password", password, sizeof password))
         return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "?");
+    char kept[4] = "";
+    s_try_keep = field(body, "keep", kept, sizeof kept) && kept[0] == '1';
     strcpy(s_try, name);
     strcpy(s_try_password, password);
-    memset(body, 0, sizeof body);
+    wipe(body, sizeof body);
+    wipe(password, sizeof password);
     wifi_config_t c = {0};
     memcpy(c.sta.ssid, s_try, strlen(s_try));
     memcpy(c.sta.password, s_try_password, strlen(s_try_password));
@@ -205,11 +260,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
         ESP_LOGW(TAG, "that network did not take us: reason %d", why);
     }
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP && s_state == TRYING) {
-        keep("wifi", s_try);
-        keep("password", s_try_password);
-        s_state = DONE;
-        ESP_LOGI(TAG, "the Wi-Fi works");
-        esp_timer_start_once(s_restart, 60 * 1000000LL);  // time to read the code
+        s_state = TAKEN;  // setup_page() keeps it: this task has little stack
     }
 }
 
@@ -238,7 +289,14 @@ void setup_page(void) {
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &post));
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &get));
     xTaskCreate(usb, "usb", 4096, NULL, 3, NULL);
-    vTaskDelay(portMAX_DELAY);
+    for (;; vTaskDelay(pdMS_TO_TICKS(100))) {
+        if (s_state != TAKEN) continue;
+        remember(s_try, s_try_password, s_try_keep);
+        wipe(s_try_password, sizeof s_try_password);
+        ESP_LOGI(TAG, "the Wi-Fi works%s", s_try_keep ? "" : ", and it is only in memory");
+        esp_timer_start_once(s_restart, 60 * 1000000LL);  // time to read the code
+        s_state = DONE;
+    }
 }
 
 // ---- Kept in the board ----
@@ -248,6 +306,7 @@ static void button(void *arg) {
         if (gpio_get_level(GPIO_NUM_0) == 0) {
             if (++held == 80) {
                 ESP_LOGW(TAG, "factory reset");
+                wipe(&s_brief, sizeof s_brief);
                 nvs_flash_erase();
                 esp_restart();
             }
@@ -279,6 +338,16 @@ void setup_load(void) {
     nvs_get_str(nvs, "wifi", g_wifi, &n);
     n = sizeof g_password;
     nvs_get_str(nvs, "password", g_password, &n);
+    char kept[4] = "";
+    n = sizeof kept;
+    s_kept = nvs_get_str(nvs, "kept", kept, &n) == ESP_OK;  // what 0.5.0 left has no such mark: it goes after pairing
+    if (s_brief.mark == MARK && s_brief.sum == brief_sum() && s_brief.wifi[0]) {
+        memcpy(g_wifi, s_brief.wifi, sizeof g_wifi);
+        memcpy(g_password, s_brief.password, sizeof g_password);
+        s_kept = false;
+    } else {
+        wipe(&s_brief, sizeof s_brief);
+    }
     n = sizeof g_code;
     if (nvs_get_str(nvs, "code", g_code, &n) != ESP_OK || strlen(g_code) != CODE) {
         letters(g_code, CODE);

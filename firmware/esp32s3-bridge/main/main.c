@@ -31,6 +31,7 @@
 #include "setup.h"
 
 #define FIND 39521
+#define BRIEF (30 * 60)  // seconds that a Wi-Fi that is not to be remembered may last
 #define MOST 1024
 static const char *TAG = "bridge";
 
@@ -50,6 +51,7 @@ static uint16_t s_tx;
 static uint8_t s_address;
 static char s_name[30];
 
+static volatile bool s_done;    // the console has said that it is paired
 static volatile bool s_proved;  // the console has shown that it has the code
 
 static void announce(void);
@@ -219,7 +221,7 @@ static void tell(void *arg) {
     char line[80];
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) signal = ap.rssi;
-    snprintf(line, sizeof line, "%s|%d|%lld|%lu", esp_app_get_description()->version, signal, esp_timer_get_time() / 1000000, (unsigned long)esp_get_free_heap_size());
+    snprintf(line, sizeof line, "%s|%d|%lld|%lu|%s", esp_app_get_description()->version, signal, esp_timer_get_time() / 1000000, (unsigned long)esp_get_free_heap_size(), setup_kept() ? "kept" : "brief");
     put('S', line, strlen(line));
 }
 
@@ -238,6 +240,9 @@ static void serve(void) {
             ESP_LOGI(TAG, "announcing %s: in the Muse app, Settings > Devices", s_name);
         } else if (head[0] == 'N') {
             notify(data, size);
+        } else if (head[0] == 'P') {  // paired: nobody needs this board now
+            s_done = true;
+            ESP_LOGI(TAG, "paired");
         } else if (head[0] == 'X' && s_phone != BLE_HS_CONN_HANDLE_NONE) {
             vTaskDelay(pdMS_TO_TICKS(300));  // what was sent gets there first
             ble_gap_terminate(s_phone, BLE_ERR_REM_USER_CONN_TERM);
@@ -258,8 +263,14 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
 }
 
 static void status(void *arg) {
-    for (;; vTaskDelay(pdMS_TO_TICKS(5000)))
-        if (s_proved) tell(NULL);
+    int after = 0;
+    for (;; vTaskDelay(pdMS_TO_TICKS(1000))) {
+        const int64_t on = esp_timer_get_time() / 1000000;
+        if (s_proved && on % 5 == 0) tell(NULL);
+        if (s_done) after++;
+        // Paired: the last words get to the phone first. Or half an hour with nobody: it was forgotten in the plug.
+        if (!setup_kept() && (after >= 8 || (on > BRIEF && !s_proved))) setup_forget();
+    }
 }
 
 void app_main(void) {
@@ -278,7 +289,8 @@ void app_main(void) {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
-    const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    init.nvs_enable = false;  // the driver writes nothing of its own in the flash
     ESP_ERROR_CHECK(esp_wifi_init(&init));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     if (setup_wanted()) setup_page();  // it does not come back
@@ -298,7 +310,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(ble_gatts_count_cfg(SERVICES));
     ESP_ERROR_CHECK(ble_gatts_add_svcs(SERVICES));
     nimble_port_freertos_init(host_task);
-    xTaskCreate(status, "status", 3072, NULL, 2, NULL);
+    xTaskCreate(status, "status", 4096, NULL, 2, NULL);
 
     for (;;) {
         struct sockaddr_in to;

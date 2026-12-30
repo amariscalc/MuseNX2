@@ -5,6 +5,7 @@
 #include "core/clock.h"
 #include "muse/api.h"
 #include "muse/link_setup.h"
+#include "muse/native_radio.h"
 #include "muse/setup_radio.h"
 
 namespace mnx::muse {
@@ -29,6 +30,12 @@ public:
     bool accept(uint32_t shownBeforePress);
     void reject();
     int port() const { return port_; }
+    // The console's own radio, which is experimental: native_radio.h. `wanted` counts from the next open().
+    void setNative(std::unique_ptr<GattPort> port, std::function<void(const std::string&)> mark = {});
+    void wantNative(bool wanted) { nativeWanted_ = wanted; }
+    bool canNative() const { return nativeRadio_ != nullptr; }
+    bool native() const { return nativeRadio_ && radio_ == nativeRadio_.get(); }
+    const std::string& nativeWhy() const { return nativeWhy_; }  // why it went to a bridge, "" if it did not
     const std::string& bridge() const { return bridge_; }  // what the bridge says of itself
     int refused() const { return refused_; }               // bridges without the right code, since it opened
     const char* radio() const { return radio_->name(); }
@@ -48,7 +55,10 @@ private:
     State state_ = State::Closed;
     std::string detail_, bridge_;
     int refused_ = 0;
-    std::unique_ptr<SetupRadio> radio_;
+    std::unique_ptr<SetupRadio> bridgeRadio_, nativeRadio_;
+    SetupRadio* radio_ = nullptr;  // the one in use
+    std::string nativeWhy_;
+    bool nativeWanted_ = false;
     int port_;
     bool open_ = false, phone_ = false;
     SDL_Thread* checker_ = nullptr;

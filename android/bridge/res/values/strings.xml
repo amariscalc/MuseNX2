@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MuseNX2 Bridge</string>
+    <string name="title">MuseNX2 Bridge</string>
+    <string name="what">It lends this phone\'s Bluetooth to the console, once, to pair it with Muse.</string>
+    <string name="code_title">BRIDGE CODE</string>
+    <string name="code_help">Type it in MuseNX2 (Muse &gt; Bridge code) and choose Pair. Both must be in the same Wi-Fi.</string>
+    <string name="other_phone">The Muse app has to be in ANOTHER phone or tablet: a phone\'s Bluetooth does not see itself.</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="new_code">Another code</string>
+    <string name="ready">Ready.</string>
+    <string name="stopped">Stopped.</string>
+    <string name="looking">Looking for the console…</string>
+    <string name="console_here">The console is here.</string>
+    <string name="announcing">In the Muse app of the other phone: Settings &gt; Devices, and choose %1$s</string>
+    <string name="phone_here">The other phone is connected. Accept on the console.</string>
+    <string name="phone_gone">The other phone has gone. It can try again.</string>
+    <string name="paired">Paired. The console does not need this app any more: you can remove it.</string>
+    <string name="lost">The console has closed the pairing.</string>
+    <string name="no_permission">Without the permission for nearby devices it cannot announce itself.</string>
+    <string name="no_peripheral">This phone cannot announce itself over Bluetooth LE.</string>
+    <string name="no_name">Android did not let the Bluetooth name be changed.</string>
+    <string name="no_server">Android did not open the Bluetooth service (%1$d).</string>
+    <string name="no_announce">Android did not announce it (error %1$d).</string>
+</resources>
