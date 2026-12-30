@@ -11,6 +11,7 @@
 | Files from the VM (`WifiTransport::fetch`) | `esp32/.../muse_apps_vm.c` | Adapted to C++ |
 | Muse's own look (`muse/avatar_sync`) | The Gadget API, as MuseRooms' `AvatarSync.kt` and the SDK's ESP32 firmware use it | MuseNX2's code. Nothing of Meta's comes with it |
 | Sending the personality to the chat (`WifiTransport::chat`) | `send_chat` in `linux/link_client.py` | Adapted to C++ |
+| Winter Lounge, Rainy Attic, Glasshouse, Candela in wool | This project, `tools/render`; rendered with [Blender](https://www.blender.org) 5.3 as a module, which is a tool and is not distributed | MuseNX2's |
 | Characters' engine, Candela, Lumi, Valley Study, ambient sounds | This project | MuseNX2's |
 | Scene commands and folders (`ui/app_scenes`, `rooms/room`) | MuseRooms, `RoomControls.kt` | Same names and limits, code of MuseNX2 |
 | `tools/ble_bridge.py` | `linux/ble_server.py` | Uses the SDK, which it downloads |

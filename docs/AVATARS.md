@@ -33,6 +33,8 @@ Limits: 40 animations, 2048 pixels of side, GIF up to 240 pictures and 1024x1024
 
 ## Layers with joints
 
+`candela-plush` is made with `tools/render/plush.py` (each part apart, in 3D) and `plush_pack.py`, which cuts them out and gives them the joints of `candela`.
+
 `layers` in place of `animations` makes a character that blinks, breathes and moves its mouth with the real sound, at the screen's own pace and with no decoder. `assets/avatars/candela` is one, and `tools/make_candela.py` draws it.
 
 Each layer has `name`, `image`, `parent` (it must come before), `x` and `y` (its joint in the canvas), `pivot_x` and `pivot_y` (the same point in the picture), `alpha`, and:

@@ -1,0 +1,1133 @@
+{
+ "format": 1,
+ "name": {
+  "es": "Candela de lana",
+  "en": "Woollen Candela"
+ },
+ "author": "@amariscalc",
+ "license": "MIT",
+ "accent": "#FFAA5C",
+ "text": {
+  "es": "Candela en lana y fieltro, hecha en 3D pieza a pieza",
+  "en": "Candela in wool and felt, made in 3D piece by piece"
+ },
+ "preview": "preview.png",
+ "scale": 1.12,
+ "head": 0.58,
+ "canvas": {
+  "width": 960.0,
+  "height": 1152.0
+ },
+ "shadow": {
+  "kind": "oval",
+  "wide": 0.3
+ },
+ "layers": [
+  {
+   "name": "hips",
+   "x": 480.0,
+   "y": 1120.0,
+   "motions": [
+    {
+     "what": "y",
+     "amount": -14.4,
+     "hz": 0.9,
+     "with": "energy",
+     "phase": 0
+    },
+    {
+     "what": "y",
+     "amount": -54.4,
+     "hz": 2.2,
+     "with": "happy",
+     "phase": 0
+    },
+    {
+     "what": "scale_y",
+     "amount": 0.013,
+     "hz": 0.33,
+     "with": "always",
+     "phase": 0
+    },
+    {
+     "what": "scale_x",
+     "amount": -0.008,
+     "hz": 0.33,
+     "with": "always",
+     "phase": 0
+    },
+    {
+     "what": "scale_y",
+     "amount": 0.035,
+     "hz": 0,
+     "with": "voice",
+     "phase": 0
+    },
+    {
+     "what": "scale_y",
+     "amount": -0.05,
+     "hz": 0,
+     "with": "sleeping",
+     "phase": 0
+    },
+    {
+     "what": "scale_y",
+     "amount": 0.07,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    },
+    {
+     "what": "scale_x",
+     "amount": -0.04,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    }
+   ]
+  },
+  {
+   "name": "foot-left",
+   "image": "foot-left.png",
+   "x": 400.0,
+   "y": 966.4,
+   "pivot_x": 77.0,
+   "pivot_y": 38.4,
+   "parent": "hips",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 9,
+     "hz": 1.1,
+     "with": "happy",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 0.5,
+     "with": "energy",
+     "phase": 0
+    }
+   ]
+  },
+  {
+   "name": "foot-right",
+   "image": "foot-right.png",
+   "x": 560.0,
+   "y": 966.4,
+   "pivot_x": 58.0,
+   "pivot_y": 35.4,
+   "parent": "hips",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 9,
+     "hz": 1.1,
+     "with": "happy",
+     "phase": 0.5
+    },
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 0.5,
+     "with": "energy",
+     "phase": 0.5
+    }
+   ]
+  },
+  {
+   "name": "sway",
+   "x": 480.0,
+   "y": 960.0,
+   "parent": "hips",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 1.6,
+     "hz": 0.21,
+     "with": "always",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 0,
+     "with": "listening",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 2.5,
+     "hz": 0.16,
+     "with": "thinking",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": -3,
+     "hz": 0,
+     "with": "sad",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 0.9,
+     "with": "wave",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 6,
+     "hz": 0,
+     "with": "sleeping",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 1.4,
+     "hz": 0.12,
+     "with": "sleeping",
+     "phase": 0
+    }
+   ]
+  },
+  {
+   "name": "arm-left",
+   "image": "arm-left.png",
+   "x": 227.2,
+   "y": 678.4,
+   "pivot_x": 157.2,
+   "pivot_y": 37.4,
+   "parent": "sway",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 4,
+     "hz": 0.31,
+     "with": "always",
+     "phase": -0.2
+    },
+    {
+     "what": "rotate",
+     "amount": 10,
+     "hz": 0,
+     "with": "voice",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 118,
+     "hz": 0,
+     "with": "happy",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 14,
+     "hz": 2.6,
+     "with": "happy",
+     "phase": -0.25
+    },
+    {
+     "what": "rotate",
+     "amount": 60,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": -10,
+     "hz": 0,
+     "with": "sad",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 9,
+     "hz": 0.8,
+     "with": "speaking",
+     "phase": -0.3
+    },
+    {
+     "what": "rotate",
+     "amount": 128,
+     "hz": 0,
+     "with": "thinking",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 4,
+     "hz": 0.5,
+     "with": "thinking",
+     "phase": 0
+    }
+   ],
+   "spring": {
+    "stiffness": 60,
+    "damping": 7,
+    "follow": 0.5,
+    "limit": 24
+   }
+  },
+  {
+   "name": "arm-right",
+   "image": "arm-right.png",
+   "x": 732.8,
+   "y": 678.4,
+   "pivot_x": 38.8,
+   "pivot_y": 40.4,
+   "parent": "sway",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 4,
+     "hz": 0.31,
+     "with": "always",
+     "phase": 0.2
+    },
+    {
+     "what": "rotate",
+     "amount": -10,
+     "hz": 0,
+     "with": "voice",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": -118,
+     "hz": 0,
+     "with": "happy",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 14,
+     "hz": 2.6,
+     "with": "happy",
+     "phase": 0.25
+    },
+    {
+     "what": "rotate",
+     "amount": -60,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 10,
+     "hz": 0,
+     "with": "sad",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 9,
+     "hz": 0.8,
+     "with": "speaking",
+     "phase": 0.3
+    },
+    {
+     "what": "rotate",
+     "amount": -138,
+     "hz": 0,
+     "with": "wave",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 22,
+     "hz": 2.1,
+     "with": "wave",
+     "phase": 0
+    }
+   ],
+   "spring": {
+    "stiffness": 60,
+    "damping": 7,
+    "follow": 0.5,
+    "limit": 24
+   }
+  },
+  {
+   "name": "body",
+   "image": "body.png",
+   "x": 480.0,
+   "y": 944.0,
+   "pivot_x": 282.0,
+   "pivot_y": 590.0,
+   "parent": "sway"
+  },
+  {
+   "name": "rope",
+   "image": "rope.png",
+   "x": 480.0,
+   "y": 323.2,
+   "pivot_x": 73.0,
+   "pivot_y": 62.2,
+   "parent": "sway",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 0.5,
+     "with": "always",
+     "phase": 0
+    }
+   ],
+   "spring": {
+    "stiffness": 140,
+    "damping": 6,
+    "follow": 1
+   }
+  },
+  {
+   "name": "leaf-left",
+   "image": "leaf-left.png",
+   "x": 425.6,
+   "y": 320.0,
+   "pivot_x": 186.6,
+   "pivot_y": 81.0,
+   "parent": "sway",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 4,
+     "hz": 0.37,
+     "with": "always",
+     "phase": -0.1
+    },
+    {
+     "what": "rotate",
+     "amount": 26,
+     "hz": 0,
+     "with": "listening",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 1.5,
+     "with": "listening",
+     "phase": -0.2
+    },
+    {
+     "what": "rotate",
+     "amount": -34,
+     "hz": 0,
+     "with": "sad",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": -26,
+     "hz": 0,
+     "with": "sleeping",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 30,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 14,
+     "hz": 2.3,
+     "with": "happy",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": -9,
+     "hz": 0,
+     "with": "voice",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 7,
+     "hz": 0.4,
+     "with": "thinking",
+     "phase": -0.25
+    }
+   ],
+   "spring": {
+    "stiffness": 95,
+    "damping": 5,
+    "follow": 1.2,
+    "limit": 38
+   },
+   "bend": {
+    "amount": 9,
+    "hz": 0.37
+   }
+  },
+  {
+   "name": "leaf-right",
+   "image": "leaf-right.png",
+   "x": 534.4,
+   "y": 320.0,
+   "pivot_x": 20.4,
+   "pivot_y": 79.0,
+   "parent": "sway",
+   "motions": [
+    {
+     "what": "rotate",
+     "amount": 4,
+     "hz": 0.37,
+     "with": "always",
+     "phase": 0.1
+    },
+    {
+     "what": "rotate",
+     "amount": -26,
+     "hz": 0,
+     "with": "listening",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 5,
+     "hz": 1.5,
+     "with": "listening",
+     "phase": 0.2
+    },
+    {
+     "what": "rotate",
+     "amount": 34,
+     "hz": 0,
+     "with": "sad",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 26,
+     "hz": 0,
+     "with": "sleeping",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": -30,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 14,
+     "hz": 2.3,
+     "with": "happy",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 9,
+     "hz": 0,
+     "with": "voice",
+     "phase": 0
+    },
+    {
+     "what": "rotate",
+     "amount": 7,
+     "hz": 0.4,
+     "with": "thinking",
+     "phase": 0.25
+    }
+   ],
+   "spring": {
+    "stiffness": 95,
+    "damping": 5,
+    "follow": 1.2,
+    "limit": 38
+   },
+   "bend": {
+    "amount": 9,
+    "hz": 0.37
+   }
+  },
+  {
+   "name": "face",
+   "x": 480.0,
+   "y": 656.0,
+   "parent": "sway",
+   "motions": [
+    {
+     "what": "x",
+     "amount": 11.2,
+     "hz": 0.11,
+     "with": "always",
+     "phase": 0
+    },
+    {
+     "what": "y",
+     "amount": 4.8,
+     "hz": 0.17,
+     "with": "always",
+     "phase": 0
+    },
+    {
+     "what": "y",
+     "amount": -22.4,
+     "hz": 0,
+     "with": "thinking",
+     "phase": 0
+    },
+    {
+     "what": "x",
+     "amount": 20.8,
+     "hz": 0.13,
+     "with": "thinking",
+     "phase": 0
+    },
+    {
+     "what": "y",
+     "amount": 16.0,
+     "hz": 0,
+     "with": "sad",
+     "phase": 0
+    },
+    {
+     "what": "y",
+     "amount": 19.2,
+     "hz": 0,
+     "with": "sleeping",
+     "phase": 0
+    },
+    {
+     "what": "y",
+     "amount": -9.6,
+     "hz": 0,
+     "with": "surprised",
+     "phase": 0
+    }
+   ],
+   "depth": 25.6
+  },
+  {
+   "name": "eyes-open",
+   "image": "eyes-open.png",
+   "x": 480.0,
+   "y": 643.2,
+   "pivot_x": 154.0,
+   "pivot_y": 46.2,
+   "parent": "face",
+   "eyes": [
+    "open"
+   ],
+   "depth": 8.0
+  },
+  {
+   "name": "eyes-wide",
+   "image": "eyes-wide.png",
+   "x": 480.0,
+   "y": 643.2,
+   "pivot_x": 160.0,
+   "pivot_y": 57.2,
+   "parent": "face",
+   "eyes": [
+    "wide"
+   ],
+   "depth": 8.0
+  },
+  {
+   "name": "eyes-up",
+   "image": "eyes-up.png",
+   "x": 480.0,
+   "y": 643.2,
+   "pivot_x": 154.0,
+   "pivot_y": 58.2,
+   "parent": "face",
+   "eyes": [
+    "up"
+   ],
+   "depth": 8.0
+  },
+  {
+   "name": "eyes-sad",
+   "image": "eyes-sad.png",
+   "x": 480.0,
+   "y": 643.2,
+   "pivot_x": 156.0,
+   "pivot_y": 72.2,
+   "parent": "face",
+   "eyes": [
+    "sad"
+   ],
+   "depth": 8.0
+  },
+  {
+   "name": "eyes-closed",
+   "image": "eyes-closed.png",
+   "x": 480.0,
+   "y": 643.2,
+   "pivot_x": 161.0,
+   "pivot_y": 9.2,
+   "parent": "face",
+   "eyes": [
+    "closed"
+   ],
+   "depth": 8.0
+  },
+  {
+   "name": "eyes-happy",
+   "image": "eyes-happy.png",
+   "x": 480.0,
+   "y": 643.2,
+   "pivot_x": 164.0,
+   "pivot_y": 28.2,
+   "parent": "face",
+   "eyes": [
+    "happy"
+   ],
+   "depth": 8.0
+  },
+  {
+   "name": "mouth-closed",
+   "image": "mouth-closed.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 45.0,
+   "pivot_y": 14.2,
+   "parent": "face",
+   "mouth": [
+    "closed"
+   ]
+  },
+  {
+   "name": "mouth-small",
+   "image": "mouth-small.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 35.0,
+   "pivot_y": 21.2,
+   "parent": "face",
+   "mouth": [
+    "small"
+   ]
+  },
+  {
+   "name": "mouth-open",
+   "image": "mouth-open.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 46.0,
+   "pivot_y": 21.2,
+   "parent": "face",
+   "mouth": [
+    "open"
+   ]
+  },
+  {
+   "name": "mouth-wide",
+   "image": "mouth-wide.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 57.0,
+   "pivot_y": 20.2,
+   "parent": "face",
+   "mouth": [
+    "wide"
+   ]
+  },
+  {
+   "name": "mouth-o",
+   "image": "mouth-o.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 32.0,
+   "pivot_y": 38.2,
+   "parent": "face",
+   "mouth": [
+    "o"
+   ]
+  },
+  {
+   "name": "mouth-aa",
+   "image": "mouth-aa.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 51.0,
+   "pivot_y": 26.2,
+   "parent": "face",
+   "mouth": [
+    "aa"
+   ]
+  },
+  {
+   "name": "mouth-ee",
+   "image": "mouth-ee.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 61.0,
+   "pivot_y": 20.2,
+   "parent": "face",
+   "mouth": [
+    "ee"
+   ]
+  },
+  {
+   "name": "mouth-oo",
+   "image": "mouth-oo.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 29.0,
+   "pivot_y": 30.2,
+   "parent": "face",
+   "mouth": [
+    "oo"
+   ]
+  },
+  {
+   "name": "mouth-ss",
+   "image": "mouth-ss.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 53.0,
+   "pivot_y": 19.2,
+   "parent": "face",
+   "mouth": [
+    "ss"
+   ]
+  },
+  {
+   "name": "mouth-happy",
+   "image": "mouth-happy.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 68.0,
+   "pivot_y": 24.2,
+   "parent": "face",
+   "mouth": [
+    "happy"
+   ]
+  },
+  {
+   "name": "mouth-sad",
+   "image": "mouth-sad.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 43.0,
+   "pivot_y": 10.2,
+   "parent": "face",
+   "mouth": [
+    "sad"
+   ]
+  },
+  {
+   "name": "mouth-sleep",
+   "image": "mouth-sleep.png",
+   "x": 480.0,
+   "y": 739.2,
+   "pivot_x": 24.0,
+   "pivot_y": 22.2,
+   "parent": "face",
+   "mouth": [
+    "sleep"
+   ]
+  }
+ ],
+ "clips": {
+  "hop": {
+   "with": "happy",
+   "seconds": 1.1,
+   "priority": 1,
+   "blend": 0.08,
+   "tracks": [
+    {
+     "layer": "hips",
+     "what": "scale_y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.12,
+       -0.12,
+       "out"
+      ],
+      [
+       0.3,
+       0.08,
+       "out"
+      ],
+      [
+       0.62,
+       -0.07,
+       "in"
+      ],
+      [
+       0.82,
+       0.02
+      ],
+      [
+       1.1,
+       0
+      ]
+     ]
+    },
+    {
+     "layer": "hips",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0.0
+      ],
+      [
+       0.12,
+       0.0
+      ],
+      [
+       0.36,
+       -92.8,
+       "out"
+      ],
+      [
+       0.62,
+       0.0,
+       "in"
+      ],
+      [
+       1.1,
+       0.0
+      ]
+     ]
+    }
+   ]
+  },
+  "hello": {
+   "with": "wave",
+   "seconds": 1.6,
+   "priority": 1,
+   "tracks": [
+    {
+     "layer": "sway",
+     "what": "rotate",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.3,
+       -7,
+       "back"
+      ],
+      [
+       1.2,
+       -5
+      ],
+      [
+       1.6,
+       0
+      ]
+     ]
+    },
+    {
+     "layer": "hips",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0.0
+      ],
+      [
+       0.25,
+       -25.6,
+       "out"
+      ],
+      [
+       0.5,
+       0.0,
+       "bounce"
+      ]
+     ]
+    }
+   ]
+  },
+  "startle": {
+   "with": "surprised",
+   "seconds": 0.9,
+   "priority": 2,
+   "blend": 0.04,
+   "tracks": [
+    {
+     "layer": "hips",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0.0
+      ],
+      [
+       0.14,
+       -70.4,
+       "out"
+      ],
+      [
+       0.42,
+       0.0,
+       "bounce"
+      ]
+     ]
+    },
+    {
+     "layer": "face",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0.0
+      ],
+      [
+       0.12,
+       -16.0,
+       "out"
+      ],
+      [
+       0.9,
+       0.0
+      ]
+     ]
+    }
+   ]
+  },
+  "sigh": {
+   "with": "sad",
+   "seconds": 1.6,
+   "hold": true,
+   "tracks": [
+    {
+     "layer": "hips",
+     "what": "scale_y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.5,
+       0.03,
+       "out"
+      ],
+      [
+       1.6,
+       -0.05
+      ]
+     ]
+    },
+    {
+     "layer": "face",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0.0
+      ],
+      [
+       1.4,
+       12.8
+      ]
+     ]
+    }
+   ]
+  },
+  "ponder": {
+   "with": "thinking",
+   "seconds": 4,
+   "loop": true,
+   "blend": 0.5,
+   "tracks": [
+    {
+     "layer": "sway",
+     "what": "rotate",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       4
+      ],
+      [
+       2,
+       3
+      ],
+      [
+       3,
+       -3
+      ],
+      [
+       4,
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ "particles": [
+  {
+   "with": "happy",
+   "layer": "sway",
+   "x": 0.0,
+   "y": -416.0,
+   "spread": 176.0,
+   "speed_y": -144.0,
+   "life": 1.3,
+   "shape": "spark",
+   "rate": 9,
+   "size": 41.6,
+   "color": "#FFD27A"
+  },
+  {
+   "with": "happy",
+   "layer": "sway",
+   "x": 0.0,
+   "y": -416.0,
+   "spread": 176.0,
+   "speed_y": -144.0,
+   "life": 1.3,
+   "shape": "heart",
+   "rate": 2.5,
+   "size": 48.0,
+   "color": "#FF8A7A"
+  },
+  {
+   "shape": "z",
+   "with": "sleeping",
+   "x": 672.0,
+   "y": 384.0,
+   "rate": 0.7,
+   "life": 2.6,
+   "size": 54.4,
+   "speed_x": 38.4,
+   "speed_y": -73.6,
+   "spread": 9.6,
+   "color": "#FFE2B2"
+  },
+  {
+   "shape": "note",
+   "with": "listening",
+   "x": 752.0,
+   "y": 480.0,
+   "rate": 0.8,
+   "life": 1.8,
+   "size": 41.6,
+   "speed_x": 32.0,
+   "speed_y": -80.0,
+   "spread": 32.0,
+   "color": "#9BE0C8"
+  }
+ ]
+}

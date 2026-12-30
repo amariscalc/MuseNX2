@@ -12,6 +12,8 @@ Library › X on a room. A room of MuseNX2's is not changed: a new one leans on 
 
 ## The files
 
+The rooms made in 3D come from `tools/render`: `kit.py` has the materials and the furniture, `winter.py`, `attic.py` and `garden.py` render what is inside with the window empty, and `room_film.py` puts the outside, what falls and the loop. With `pip install bpy` (Python 3.13), about four minutes a picture on two cores.
+
 `rooms/NAME/room.ini`, with `loop.mp4`, or `base = ID` (the videos or the scene of another room), or `scene = NAME`. The scenes: `study`, `hearth`, `skyline`, `moon-garden`, `far-orbit`, `rain-shelter`, `blank-hour`, `plain`.
 `ambience`: `garden`, `rain`, `night`, `fire`, `city`, `space` or `none`; all are made by the program.
 
