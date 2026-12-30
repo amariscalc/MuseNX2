@@ -7,6 +7,7 @@
 | SDK token, Muse's access and refresh tokens, this device's id | `vault.bin` | Encrypted, as below |
 | Settings, favourites, last room | `config.ini` | None: nothing in it is secret |
 | Log and reports | `musenx2.log`, `diagnostics.txt`, `diagnostics.json` | No tokens, no words, no sound. The local address and the device's id are hidden in the reports unless you say otherwise, each time, in Settings |
+| Your Muse's look | `avatars/muse/` | None: it is a picture and videos. It goes when you forget the pairing |
 | Rooms and scenes | `rooms/` | None |
 
 The sound of a conversation and Muse's captions are never written.

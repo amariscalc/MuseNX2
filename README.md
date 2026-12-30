@@ -2,7 +2,7 @@
 
 # MuseNX2
 
-**Animated Muse rooms, native on Nintendo Switch 2** · 0.3.0 Interactive Aurora · [@amariscalc](https://github.com/amariscalc)
+**Animated Muse rooms, native on Nintendo Switch 2** · 0.4.0 Native Rooms Experience · [@amariscalc](https://github.com/amariscalc)
 
 ## Project overview
 MuseNX2 brings the idea of [MuseRooms](https://github.com/muserooms/android), an avatar that lives in an animated room, to a native homebrew application built with libounce. It speaks the Wi-Fi protocol of Meta's [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk).
@@ -19,13 +19,29 @@ MuseNX2 brings the idea of [MuseRooms](https://github.com/muserooms/android), an
 - Looping H.264 rooms with sound. One grows to full screen, and slides to the next, without reopening its file.
 - **Talk to Muse** over any room: open conversation or push-to-talk, cutting in, captions, mute, and a call that comes back if the network drops. The avatar listens, thinks and speaks only when that really happens.
 - Optional talking over Muse, with echo cancellation (experimental). Otherwise the microphone rests while Muse sounds.
-- Four looks for Lumi, favourites and sound for each room, an immersive mode.
+- **Characters apart from rooms**: any of them in any room, changed without stopping a conversation. Your own Muse's look comes from your account when you pair; Candela and Lumi are MuseNX2's own; and you can [bring in yours](docs/AVATARS.md) as videos, sheets, GIF, PNG or layers with joints.
+- They blink, breathe, follow the voice, react to a finger on the head or the body, and sleep when nobody is there.
+- **Personality** apart from the look: four profiles, or your own text. Muse reads it in the device's guide, and in the chat if you send it.
+- **Library and editor**: all the rooms at a glance, new ones made out of what there is, ZIP in and out.
+- **Valley Study**, a room that is drawn and not played: it follows the real hour, and its lamp, chime, desk and round door answer a finger.
+- Favourites, sound, character, size and place for each room; an immersive mode.
 - Rooms' clips by state (`loop`, `connect`, `listen`, `think`, `speak`, `sleep`, each also `-night`), loaded ahead.
 - FFmpeg on the CPU, or the console's decoder (experimental), which goes back to FFmpeg at the same picture if it fails. Automatic uses it only after it has passed its test on your console.
 - A link to Muse: token refresh, VM choice and wake-up, TLS 1.2, WebSocket, Noise XX, `link.register`, commands and reconnection.
 - Commands that Muse can call: rooms, status, and scenes with MuseRooms' names (`display.set_scene`, `scene.add_action`, `scene.action`…), so that your Muse can make its own room.
 - Pairing with the Muse app through a [Bluetooth bridge](docs/BLUETOOTH.md).
 - First-run assistant, avatar and microphone signs, a one-press full test. Spanish and English.
+
+## Screens
+Real captures of the program on a computer. The conversation is with a mock server.
+
+| | |
+| --- | --- |
+| ![Avatars](docs/images/avatars.jpg) The characters | ![Library](docs/images/library.jpg) The library |
+| ![Editor](docs/images/editor.jpg) The room editor | ![Conversation](docs/images/talk.jpg) A conversation |
+| ![Night](docs/images/night.jpg) Immersive, at night, asleep | ![Personality](docs/images/personality.jpg) Personality |
+
+The original Muse is not shown: its look belongs to Meta, and it is only seen on its owner's console.
 
 ## Architecture
 | Folder | What it does |
@@ -35,6 +51,7 @@ MuseNX2 brings the idea of [MuseRooms](https://github.com/muserooms/android), an
 | `source/avatar`, `source/audio`, `source/rooms` | States; mixer, jitter buffer, echo, microphone; the rooms' folders |
 | `source/network` | TLS, HTTP, WebSocket, waits between tries |
 | `source/muse` | Noise, envelope, API, link, voice calls, commands, pairing, vault, over Meta's unchanged `mg_link_setup` |
+| `source/ui/avatar_view`, `source/avatar/pack` | Characters: a folder of data, whatever they are made of |
 | `source/platform` | Every call to the console; `host.cpp` is a computer |
 | `source/diagnostics` | The report and the full test |
 | `firmware/esp32s3-bridge` | The Bluetooth bridge for an ESP32-S3 |
@@ -51,7 +68,7 @@ bash switch2.sh
 
 `bash switch2.sh doctor` checks the machine without building, and `clean` starts again. Later builds only do what has changed.
 
-The first run also builds SDL2, a small LGPL FFmpeg and Mbed TLS from pinned, checked sources into `.deps/`. Out come `MuseNX2.nro` and `dist/MuseNX2-0.3.0-SD.zip`.
+The first run also builds SDL2, a small LGPL FFmpeg and Mbed TLS from pinned, checked sources into `.deps/`. Out come `MuseNX2.nro` and `dist/MuseNX2-0.4.0-SD.zip`.
 
 Tests on a computer (they need the SDL2 and FFmpeg development packages; `interop` also Python's websockets and cryptography):
 
@@ -73,7 +90,7 @@ Your own rooms go in `/switch/MuseNX2/rooms/NAME/loop.mp4`, with an optional `ro
 ## Controls
 Touch, or: Left/Right choose, A enter, **B back**, L/R sections, + exit. At full screen: Left/Right or a swipe for the next room, Y for the figures.
 
-**X talks to Muse**, and hangs up. In a conversation: A cuts in (or is held to speak, with push-to-talk), − closes the microphone, and B goes back without hanging up.
+**X talks to Muse**, and hangs up; so does a finger held on the character. In a conversation: A cuts in (or is held to speak, with push-to-talk), − closes the microphone, and B goes back without hanging up.
 
 ## Compatibility
 Nintendo Switch 2 with kaiHEN and hbmenu. Not yet tried on a console.
@@ -84,12 +101,14 @@ Nintendo Switch 2 with kaiHEN and hbmenu. Not yet tried on a console.
 ## Known limitations
 - Pairing needs another machine with Bluetooth, once.
 - The vault protects a lost card, not a console that others control: [how, and how to revoke](docs/SECURITY.md).
+- The Muse app's voice is the one that sounds: the SDK has no way to choose it from a device.
+- Characters are pictures and videos; there are no 3D models.
 - The echo canceller has only been tried with a made-up room.
 - Meta's protocol has no way to resume a cut call: MuseNX2 calls again in the same thread.
 - HTTP redirects are not followed, and only IPv4 is used.
 
 ## Roadmap
-0.4.0 Native Rooms Experience: library, importing, profiles, storage · 0.5.0 Aurora Experience
+0.5.0 Aurora Experience
 
 ## Credits
 Meta's Muse Gadget SDK, MuseRooms, NUPlay Aurora, ouncebrew, devkitPro, SDL, FFmpeg and Mbed TLS. Independent project, not a product of Meta or Nintendo.

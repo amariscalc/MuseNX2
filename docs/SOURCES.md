@@ -9,6 +9,9 @@
 | Voice call and reply gate (`muse/voice_protocol`) | `linux/voice_call.py`, `voice_gate.py` | Adapted to C++, compared event by event with Meta's |
 | Voice client: threads, recovery, microphone's gate (`muse/voice_client`) | The rules of `voice_call.py` | MuseNX2's |
 | Files from the VM (`WifiTransport::fetch`) | `esp32/.../muse_apps_vm.c` | Adapted to C++ |
+| Muse's own look (`muse/avatar_sync`) | The Gadget API, as MuseRooms' `AvatarSync.kt` and the SDK's ESP32 firmware use it | MuseNX2's code. Nothing of Meta's comes with it |
+| Sending the personality to the chat (`WifiTransport::chat`) | `send_chat` in `linux/link_client.py` | Adapted to C++ |
+| Characters' engine, Candela, Lumi, Valley Study, ambient sounds | This project | MuseNX2's |
 | Scene commands and folders (`ui/app_scenes`, `rooms/room`) | MuseRooms, `RoomControls.kt` | Same names and limits, code of MuseNX2 |
 | `tools/ble_bridge.py` | `linux/ble_server.py` | Uses the SDK, which it downloads |
 | `firmware/esp32s3-bridge` | The UUIDs of `ble_server.py` | MuseNX2's |
@@ -21,4 +24,5 @@
   or a mock on the same computer, and each test says which.
 - A cut call cannot be resumed: the protocol has no such thing. MuseNX2 calls again in the same `thread_id`.
 - If a call is lost with no network, its end cannot be told to Muse. Its server ends it by itself.
+- The SDK has no way to choose Muse's voice or its personality. The personality is a wish in the device's guide, and Muse decides.
 - Video calls, the wake word and chat by text are in Meta's Linux client and not here.

@@ -12,6 +12,7 @@
 #include "muse/voice_client.h"
 #include "muse/wifi_transport.h"
 #include "platform/platform.h"
+#include "core/zip.h"
 #include "ui/app.h"
 using namespace mnx;
 static void say(const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); }
@@ -57,6 +58,12 @@ int main(int argc, char** argv) {
     }
     for (const char* h : {"api.muse.ai", "hatch.metaaivm.com"}) trust.routes[h] = {"127.0.0.1", port};
     muse::Vault vault(platform::dataPath("probe-vault.bin"));
+    if (mode == "shots") {  // the pictures of the README: the program as it comes
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
+        { Config c; c.setupDone = true; c.intro = false; c.language = Language::English; c.avatar = "candela"; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };
+          using B = ui::Button; shot(2, "rooms.bmp"); press(B::R); shot(2, "library.bmp"); press(B::X); shot(1, "editor.bmp"); press(B::B); press(B::R); press(B::Right); press(B::A); shot(.9, "avatars.bmp"); press(B::Y); press(B::Y); for (int i = 0; i < 3; i++) press(B::Down); press(B::A); shot(4, "personality.bmp"); press(B::B); for (int i = 0; i < 3; i++) press(B::Right); a.setHour(22.5); a.setSleepAfter(2); shot(1, "x.bmp"); press(B::A); shot(6, "night.bmp"); }
+        SDL_Quit(); return 0;
+    }
     if (mode == "app") {  // the whole application against the mock, with a made-up microphone: a conversation and a scene
         struct Mic final : audio::CaptureDevice {
             const Clock& c; double from = -1, at = 0; bool loud = true; explicit Mic(const Clock& k) : c(k) {}
@@ -75,13 +82,17 @@ int main(int argc, char** argv) {
           say(std::string("open ") + (until(8, [&] { return a.session().state() == muse::SessionState::Open; }) ? "1" : "0"));
           say(std::string("scene ") + (until(10, [&] { return a.catalog().find("muse-scene") >= 0; }) ? "1" : "0"));
           until(2, [&] { return a.view(a.selected()) && a.view(a.selected())->visible() && false; });
-          say("chosen " + a.catalog().rooms[size_t(a.selected())].id);
+          say(std::string("muse ") + (until(75, [&] { return a.cast().find("muse") >= 0; }) ? "1" : "0")); a.commands().invoke("{\"id\":\"1\",\"command\":\"rooms.show\",\"params\":{\"room\":\"4-valley-study\"}}"); until(1.5, [] { return false; }); say("shows " + a.characterOf(a.selected())); shot("muse-look.bmp"); a.commands().invoke("{\"id\":\"1\",\"command\":\"rooms.home\"}"); until(.6, [] { return false; });
+          press(ui::Button::R); press(ui::Button::R); press(ui::Button::Y); press(ui::Button::Y); for (int i = 0; i < 3; i++) press(ui::Button::Down); press(ui::Button::A); press(ui::Button::X); until(1.5, [] { return false; }); press(ui::Button::Y); press(ui::Button::Y); press(ui::Button::B); until(.5, [] { return false; });
+          for (int i = 0; i < 9 && a.catalog().rooms[size_t(a.selected())].id != "muse-scene"; i++) press(ui::Button::Right);
+          until(1.5, [] { return false; }); say("chosen " + a.catalog().rooms[size_t(a.selected())].id);
           press(ui::Button::A); until(1, [&] { return a.fullAmount() >= 1; }); media::Player* room = a.view(a.selected())->player(); const double at = room->timeline(), t0 = clock.now();
           press(ui::Button::X); say(std::string("calling ") + (a.talking() ? "1" : "0")); shot("calling.bmp");
           for (S s : {S::Listening, S::Thinking, S::Speaking}) { say(std::string(avatar::Machine::name(s)) + (until(6, is(s)) ? " 1" : " 0")); until(.45, [] { return false; }); shot((std::string("talk-") + avatar::Machine::name(s) + ".bmp").c_str()); }
-          say("caption " + a.caption()); press(ui::Button::B); until(.5, [] { return false; }); say(std::string("still ") + (a.talking() && !a.fullScreen() ? "1" : "0")); press(ui::Button::A); until(.5, [] { return false; });
+          { const int calls = a.voice().info().calls; a.commands().invoke("{\"id\":\"1\",\"command\":\"avatar.choose\",\"params\":{\"avatar\":\"candela\"}}"); until(.3, [] { return false; }); say(std::string("swap ") + (a.talking() ? "1 " : "0 ") + (a.voice().info().calls == calls ? "1" : "0")); } say("caption " + a.caption()); press(ui::Button::B); until(.5, [] { return false; }); say(std::string("still ") + (a.talking() && !a.fullScreen() ? "1" : "0")); press(ui::Button::A); until(.5, [] { return false; });
           say(std::string("again ") + (until(6, is(S::Listening)) ? "1" : "0")); say(std::string("same ") + (a.view(a.selected())->player() == room && room->stats().opens == 1 && std::fabs((room->timeline() - at) - (clock.now() - t0)) < .5 ? "1" : "0"));
-          press(ui::Button::X); say(std::string("over ") + (until(7, [&] { return !a.talking(); }) ? "1" : "0")); say(std::string("end ") + muse::VoiceClient::endName(a.voice().info().end) + " " + std::to_string(a.voice().info().acknowledged)); say("bars " + a.report().find("voice")->detail); }
+          a.commands().invoke("{\"id\":\"1\",\"command\":\"rooms.show\",\"params\":{\"room\":\"4-valley-study\"}}"); until(5.2, [] { return false; }); shot("talk-study.bmp");
+          press(ui::Button::X); say(std::string("over ") + (until(7, [&] { return !a.talking(); }) ? "1" : "0")); say(std::string("end ") + muse::VoiceClient::endName(a.voice().info().end) + " " + std::to_string(a.voice().info().acknowledged)); say("bars " + a.report().find("voice")->detail); say("look " + std::to_string(fileSize(platform::dataPath("avatars/muse/idle.mp4"))) + " " + std::to_string(fileSize(platform::dataPath("avatars/muse/working.mp4")))); a.vault().erase(); until(.5, [] { return false; }); say(std::string("gone ") + (a.cast().find("muse") < 0 && !isFolder(platform::dataPath("avatars/muse")) ? "1" : "0")); }
         SDL_DestroyRenderer(r); SDL_FreeSurface(target); SDL_Quit(); return 0;
     }
     if (mode == "call") {  // argv[5]: what the user does. The microphone and the speaker are made up and go in real time
