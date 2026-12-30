@@ -61,6 +61,7 @@ void App::toggleTalk() {
     caption_.clear();
     captionAt_ = -10;
     vad_.reset();
+    gain_.reset();
     echo_.reset();
     before_.clear();
     moodAt_ = 0;
@@ -131,7 +132,9 @@ void App::updateTalk() {
                     if (AvatarView* v = castView(characterOf(full_ ? fullRoom_ : selected_))) v->react("surprised", .5);
                 }
             }
-            voice_.hear(treated ? clean_.data() : heard_.data(), treated ? clean_.size() : heard_.size());
+            std::vector<int16_t>& out = treated ? clean_ : heard_;
+            gain_.run(out, vad_.voice(), audio::Microphone::kRate);
+            voice_.hear(out.data(), out.size());
         }
     }
 

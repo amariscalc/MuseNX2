@@ -26,6 +26,7 @@ bool init() {
     return true;
 }
 void exit() {}
+std::string audioOutput() { return ""; }
 void abandon() { std::_Exit(70); }
 const char* name() { return "Computer (development)"; }
 std::string assetPath(const std::string& relative) { return variable("MUSENX2_ASSETS", "assets") + "/" + relative; }

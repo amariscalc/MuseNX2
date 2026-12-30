@@ -27,6 +27,7 @@
 #include "audio/babble.h"
 #include "avatar/pack.h"
 #include "core/zip.h"
+#include "audio/gain.h"
 #include "avatar/lips.h"
 #include "model/gltf.h"
 #include "media/picture.h"
@@ -214,6 +215,14 @@ static void models() {
     SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 320, 180, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* sr = SDL_CreateSoftwareRenderer(t); { SystemClock c; avatar::Pack k; CHECK(avatar::loadPack(platform::assetPath("avatars/candela-3d"), k, e) && !k.model.empty()); ui::AvatarView v(k, c, {}); avatar::Look look; look.voice = .8f, look.mid = .5f; ui::Canvas canvas(sr);
       auto go = [&](double s, avatar::State st) { for (const double end = c.now() + s; c.now() < end;) { v.setState(st, look, false); v.setPlaying(true); v.update(sr); canvas.begin(); v.draw(canvas, 640, 700, 600); canvas.end(); } }; go(1.5, avatar::State::Idle); CHECK(v.visible() && v.error().empty() && v.model() && std::string(v.model()->stage()) == "processor" && v.bounds().h > 300); go(.6, avatar::State::Speaking); CHECK(v.model()->playing() == "speaking"); v.react("wave", 1); go(.4, avatar::State::Idle); CHECK(v.model()->playing() == "wave"); CHECK(!v.speechless()); }
     SDL_DestroyRenderer(sr); SDL_FreeSurface(t);
+}
+static void gains() {
+    std::mt19937 r(3); auto rms = [](const std::vector<int16_t>& x) { double s = 0; for (int16_t v : x) s += double(v) * v; return std::sqrt(s / double(x.size())); }; int phase = 0;
+    auto voice = [&](int loud) { std::vector<int16_t> x(480); for (auto& v : x) v = int16_t(loud * std::sin(phase++ * .11)); return x; };
+    audio::Gain g; double out = 0; for (int i = 0; i < 400; i++) { auto x = voice(900); g.run(x, true, 24000); out = rms(x); } CHECK(out > 2200 && out < 3500 && g.now() <= audio::Gain::kMost);  // a low voice comes up
+    for (int i = 0; i < 400; i++) { auto x = voice(120); g.run(x, false, 24000); } const float kept = g.now(); CHECK(kept > 3);  // with nobody, it does not move
+    for (int i = 0; i < 40; i++) { auto x = voice(30000); g.run(x, true, 24000); int top = 0; for (int16_t v : x) top = std::max(top, std::abs(int(v))); CHECK(top <= 32767); out = rms(x); } CHECK(g.now() <= .51f);  // and a loud one comes down soon
+    g.setFixed(4); g.reset(); auto x = voice(20000); g.run(x, true, 24000); int same = 0; for (size_t i = 1; i < x.size(); i++) same += x[i] == x[i - 1] && std::abs(int(x[i])) > 32000; CHECK(same < 200 && g.now() == 4);
 }
 static void packs() {
     avatar::Cast cast; cast.scan(platform::assetPath("avatars"), false); CHECK(cast.problems.empty() && cast.find("candela") >= 0 && cast.find("lumi") >= 0); const avatar::Pack candela = cast.packs[size_t(cast.find("candela"))]; CHECK(candela.layers.size() > 20 && candela.nameEs == "Candela");
@@ -448,6 +457,6 @@ static void continuity() {
 }
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); models(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
+    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); gains(); models(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }

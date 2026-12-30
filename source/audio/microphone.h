@@ -19,6 +19,8 @@ public:
     virtual int rate() const = 0;
     virtual int channels() const = 0;
     virtual std::string name() const = 0;
+    virtual std::vector<std::string> names() { return {}; }  // the ones that there are, without opening any
+    virtual void choose(const std::string& name) { (void)name; }  // for the next open(); empty: whatever the console gives
     // Appends what has been recorded since the last call, without waiting. False when the device has failed.
     virtual bool read(std::vector<int16_t>& out) = 0;
 };
@@ -35,6 +37,8 @@ public:
     ~Microphone() { stop(); }
 
     State start();
+    std::vector<std::string> names() const { return device_ ? device_->names() : std::vector<std::string>(); }
+    void choose(const std::string& name) { if (device_) device_->choose(name); }
     void stop();
     void update();  // from the main loop
 

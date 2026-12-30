@@ -33,7 +33,7 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
 // The settings, by groups; the numbers are changeSetting()'s.
-const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 29, 25, 5, 26, 6, 15, 22, 21, 17, 18}, {27, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
+const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 26, 6, 15, 22, 21, 17, 18}, {27, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
 constexpr int kGroupCount = 4;
 
 int random100(int salt) {
@@ -99,6 +99,7 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     }
     output_.setVolume(config_.sound ? float(config_.volume) / 100 : 0);
     output_.setVoiceVolume(float(config_.voiceVolume) / 100);
+    useMicrophone();
     output_.voice().setTone(config_.voiceTone);
     intro_ = config_.intro;
     if (!intro_) introEndAt_ = 0;
@@ -293,6 +294,35 @@ void App::nextProfile(int step) {
     say(std::string(tr("Perfil: ", "Profile: ")) + (to.empty() ? tr("Principal", "Main") : to));
 }
 
+// The way that its owner wants the microphone. In the settings it opens for a few seconds, with its sign, to see its level.
+void App::useMicrophone() {
+    static const float times[] = {0, .5f, 1, 2, 4};
+    gain_.setFixed(times[size_t(config_.micGain)]);
+    gain_.reset();
+    microphone_.choose(config_.micName);
+    if (screen_ != Screen::Settings || talking_ || companion_) return;
+    microphone_.stop();
+    vad_.reset();
+    if (microphone_.start() == audio::Microphone::State::Recording) micTest_ = now_ + 8;
+    else say(tr("El micrófono no se abre", "The microphone does not open"));
+}
+
+void App::testMicrophone() {
+    if (micTest_ < 0) return;
+    if (now_ > micTest_ || screen_ != Screen::Settings || talking_ || suspended_ || microphone_.state() != audio::Microphone::State::Recording) {
+        if (!talking_) microphone_.stop();
+        micTest_ = -1;
+        return;
+    }
+    heard_.resize(microphone_.pcm().available());
+    heard_.resize(microphone_.pcm().read(heard_.data(), heard_.size()));
+    vad_.add(heard_.data(), heard_.size(), audio::Microphone::kRate);
+    gain_.run(heard_, vad_.voice(), audio::Microphone::kRate);
+    double sum = 0;
+    for (int16_t s : heard_) sum += double(s) * s;
+    if (!heard_.empty()) micLevel_ = std::max(float(std::sqrt(sum / double(heard_.size())) / 32768), micLevel_ * .82f);
+}
+
 void App::changeSetting(int row, int step) {
     auto turn = [](bool& b) { b = !b; };
     if (row != 13) shareAsked_ = false;
@@ -355,6 +385,19 @@ void App::changeSetting(int row, int step) {
             pace_.reset();
             atOnce_ = 3;
             break;
+        case 30:
+            config_.micGain = (config_.micGain + step + 5) % 5;
+            useMicrophone();
+            break;
+        case 31: {
+            micNames_ = microphone_.names();
+            micNames_.insert(micNames_.begin(), "");
+            if (micNames_.size() < 3) return say(tr("La consola solo ofrece un micrófono", "The console offers one microphone only"));
+            const size_t at = size_t(std::find(micNames_.begin(), micNames_.end(), config_.micName) - micNames_.begin()) % micNames_.size();
+            config_.micName = micNames_[(at + size_t(step + int(micNames_.size()))) % micNames_.size()];
+            useMicrophone();
+            break;
+        }
         case 29:
             config_.voiceTone = config_.voiceTone + step > 8 ? -6 : config_.voiceTone + step < -6 ? 8 : config_.voiceTone + step;
             output_.voice().setTone(config_.voiceTone);
@@ -923,6 +966,7 @@ void App::updateReport() {
         report_.set("decoder_hw", has ? Status::Pending : Status::Unsupported, has ? tr("Y lo prueba", "Y tries it") : "");
     }
     if (output_.isOpen())
+        if (const std::string where = platform::audioOutput(); !where.empty()) report_.set("audio_device", Status::Available, where);
         report_.set("audio_out", output_.callbacks() > 10 ? Status::Available : Status::Pending,
                     std::string(SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?") + format(", 48 kHz, %.0f ms", output_.latency() * 1000));
     switch (microphone_.state()) {
@@ -1026,6 +1070,7 @@ bool App::frame(const Input& input) {
     updateCheckup();
     microphone_.update();
     updateTalk();
+    testMicrophone();
     updateDemo();
     updateCompanion(dt);
     if (config_.companion && !companionDone_ && !intro_ && wizard_ < 0 && now_ - introEndAt_ > 1 && now_ > 2) companionDone_ = true, safe_ ? void() : setCompanion(true);
@@ -1419,7 +1464,7 @@ void App::drawDiagnostics(float a) {
         {"system", "Sistema", "System"}, {"mode", "Modo", "Mode"}, {"libraries", "Bibliotecas", "Libraries"},
         {"display", "Pantalla", "Display"}, {"avatar", "Personaje", "Character"}, {"avatar_muse", "Muse original (tu cuenta)", "Original Muse (your account)"}, {"room", "Habitación elegida", "Chosen room"},
         {"room_decoder", "Decodificador en uso", "Decoder in use"}, {"decoder_sw", "H.264 por software", "H.264 in software"},
-        {"decoder_hw", "H.264 por hardware", "H.264 in hardware"}, {"audio_out", "Salida de audio", "Audio output"},
+        {"decoder_hw", "H.264 por hardware", "H.264 in hardware"}, {"audio_out", "Salida de audio", "Audio output"}, {"audio_device", "Por dónde suena", "Where it sounds"},
         {"microphone", "Micrófono", "Microphone"}, {"network", "Red", "Network"}, {"sockets", "Sockets", "Sockets"}, {"clock", "Reloj", "Clock"}, {"roots", "Certificados raíz", "Root certificates"},
         {"dns_api", "DNS api.muse.ai", "DNS api.muse.ai"}, {"tls_api", "TLS api.muse.ai", "TLS api.muse.ai"},
         {"dns_link", "DNS hatch.metaaivm.com", "DNS hatch.metaaivm.com"}, {"tls_link", "TLS hatch.metaaivm.com", "TLS hatch.metaaivm.com"},
@@ -1529,6 +1574,8 @@ void App::drawSettings(float a) {
         {tr("Perfil de rendimiento", "Performance profile"), config_.pace == Config::Pace::Automatic ? tr("Automático (60 fps)", "Automatic (60 fps)") : config_.pace == Config::Pace::Quality ? tr("Calidad", "Quality") : tr("Ahorro (30 fps)", "Saving (30 fps)"), -1},
         {tr("El tiempo de tu ciudad", "Your town's weather"), config_.weather ? config_.place : weather_.busy() ? tr("Buscando…", "Looking…") : "No", -1},
         {tr("Tono de la voz de Muse", "Tone of Muse's voice"), config_.voiceTone ? format("%+.0f", double(config_.voiceTone)) + (config_.voiceTone > 0 ? tr(" más aguda", " higher") : tr(" más grave", " lower")) : tr("El suyo", "Its own"), -1},
+        {tr("Sensibilidad del micrófono", "Sensitivity of the microphone"), config_.micGain == 0 ? tr("Automática", "Automatic") : config_.micGain == 1 ? tr("Baja", "Low") : config_.micGain == 2 ? "Normal" : config_.micGain == 3 ? tr("Alta", "High") : tr("Muy alta", "Very high"), -1},
+        {tr("Qué micrófono", "Which microphone"), config_.micName.empty() ? tr("El de la consola", "The console's choice") : config_.micName, -1},
     };
     const int total = int(settingRows_.size()), at = int(std::find(settingRows_.begin(), settingRows_.end(), setting_) - settingRows_.begin());
     settingTop_ = std::clamp(settingTop_, std::max(0, at - kSettingRows + 1), std::min(at, std::max(0, total - kSettingRows)));
@@ -1544,6 +1591,15 @@ void App::drawSettings(float a) {
             const Rect bar{r.x + 330, r.cy() - 4, 240, 8};
             canvas_.round(bar, 4, Color{1, 1, 1, .14f * a}, Color{1, 1, 1, .14f * a});
             if (rows[i].bar) canvas_.round({bar.x, bar.y, bar.w * float(rows[i].bar) / 100, 8}, 4, accent_.alpha(a), accent_.alpha(a));
+        }
+        if ((i == 30 || i == 31) && on && micTest_ > now_) {  // what Muse would hear, now: it is not sent, nor kept
+            const Rect bar{r.x + 330, r.cy() - 5, 250, 10};
+            const float db = std::clamp((20 * std::log10(std::max(micLevel_, 1e-4f)) + 60) / 60, 0.f, 1.f);
+            const Color tone = vad_.clipping() ? Color{1, .47f, .50f, 1} : vad_.voice() ? kMint : kMuted;
+            canvas_.round(bar, 5, Color{1, 1, 1, .14f * a}, Color{1, 1, 1, .14f * a});
+            canvas_.round({bar.x, bar.y, std::max(10.f, bar.w * db), 10}, 5, tone.alpha(a), tone.alpha(a));
+            canvas_.round({bar.x + bar.w * .667f, bar.y - 4, 2, 18}, 1, kWhite.alpha(.5f * a), kWhite.alpha(.5f * a));  // where a good voice is
+            canvas_.ellipse(bar.x - 16, r.cy(), 5, 5, Color{1, .36f, .40f, a}, Color{1, .36f, .40f, a});
         }
         taps_.push_back({r, kRows + i});
     }

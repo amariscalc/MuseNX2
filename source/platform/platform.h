@@ -31,6 +31,7 @@ bool randomBytes(uint8_t* out, size_t size);  // from the system's secure source
 std::string deviceSecret();                   // what tells this console from another; never logged
 std::string localAddress();                   // in the local network, "" without one
 bool askText(const std::string& title, size_t most, std::string& out);  // the console's keyboard
+std::string audioOutput();  // where the sound goes now, as the system calls it; "" when it does not say
 bool memory(uint64_t& used, uint64_t& total);
 int64_t freeSpace();  // on the card, in bytes; -1: it does not say
 

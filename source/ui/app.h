@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/gain.h"
 #include "audio/lips.h"
 #include "audio/microphone.h"
 #include "audio/output.h"
@@ -237,6 +238,8 @@ private:
     void keepLips(const AvatarView& view);
     void refreshMuse();         // asks the account for its Muse's look now
     std::string standIn() const;  // who is there in the place of the original Muse, when it has been chosen and has not come
+    void useMicrophone();
+    void testMicrophone();
     void askPlace();
     void drawAreas(float alpha);
     void drawLiveThumb(int index, const Rect& r, float alpha);
@@ -368,6 +371,10 @@ private:
     // The characters, the library and the editor.
     Closing* closing_ = nullptr;
     bool placing_ = false, mouthSaid_ = false;  // its owner is putting the mouth of a character; it has been told of it
+    audio::Gain gain_;
+    float micLevel_ = 0;
+    double micTest_ = -1;       // until when the microphone is open to look at its level, in the settings
+    std::vector<std::string> micNames_;
     int castPage_ = 0, castAt_ = 0, personaAt_ = 0, placeRow_ = 0, pats_ = 0, shelf_ = 0, shelfAt_ = 0, editRow_ = 0, draftAt_ = 0;
     bool onlyHere_ = false, asleep_ = false, held_ = false, editing_ = false, eraseAsked_ = false, dragCast_ = false;
     double awakeAt_ = 0, patAt_ = -10, touchAt_ = 0, sleepAfter_ = 240;

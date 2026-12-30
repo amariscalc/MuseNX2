@@ -140,6 +140,14 @@ bool memory(uint64_t& used, uint64_t& total) {
     return true;
 }
 
+std::string audioOutput() {
+    AudioDeviceName name{};
+    if (R_FAILED(auddevInitialize())) return "";
+    const Result rc = auddevGetActiveAudioDeviceName(&name);
+    auddevExit();
+    return R_SUCCEEDED(rc) ? std::string(name.name, strnlen(name.name, sizeof name.name)) : "";
+}
+
 int64_t freeSpace() {
     s64 bytes = 0;
     FsFileSystem* card = fsdevGetDeviceFileSystem("sdmc");
@@ -292,6 +300,18 @@ public:
             return Open::NoDevice;
         }
         name_ = names[0];
+        if (!wanted_.empty() && wanted_ != name_)
+            for (u32 i = 1; i < count && i < 4; i++)
+                if (wanted_ == names[i]) {  // another one: the default that audinInitialize opened closes first
+                    char given[0x100] = {};
+                    u32 hz = 0, many = 0;
+                    PcmFormat format;
+                    AudioInState state;
+                    serviceClose(audinGetServiceSession_AudioIn());
+                    rc = audinOpenAudioIn(names[i], given, 48000, 2, &hz, &many, &format, &state);
+                    if (R_FAILED(rc)) return failed(error, "audinOpenAudioIn", rc);
+                    name_ = names[i];
+                }
         rc = audinStartAudioIn();
         if (R_FAILED(rc)) return failed(error, "audinStartAudioIn", rc);
         started_ = true;
@@ -310,6 +330,19 @@ public:
         }
         return Open::Ok;
     }
+
+    std::vector<std::string> names() override {
+        std::vector<std::string> all;
+        char names[4][0x100] = {};
+        u32 count = 0;
+        const bool open = service_;
+        if (!open && R_FAILED(audinInitialize())) return all;
+        if (R_SUCCEEDED(audinListAudioIns(&names[0][0], 4, &count)))
+            for (u32 i = 0; i < std::min<u32>(count, 4); i++) all.emplace_back(names[i], strnlen(names[i], 0x100));
+        if (!open) audinExit();
+        return all;
+    }
+    void choose(const std::string& name) override { wanted_ = name; }
 
     void close() override {
         if (started_) audinStopAudioIn();
@@ -348,6 +381,7 @@ private:
         return Open::Failed;
     }
     AudioInBuffer buffers_[kBuffers] = {};
+    std::string wanted_;
     std::string name_;
     bool service_ = false, started_ = false;
 };

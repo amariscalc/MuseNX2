@@ -25,6 +25,8 @@ Config Config::load(const std::string& path) {
     c.voiceVolume = ini.getInt("voice_volume", c.voiceVolume, 0, 100);
     c.voiceTone = ini.getInt("voice_tone", 0, -6, 8);
     c.talk = ini.get("talk") == "push" ? TalkMode::PushToTalk : TalkMode::Open;
+    c.micGain = ini.getInt("mic_gain", 0, 0, 4);
+    c.micName = ini.get("mic_name");
     c.talkOver = ini.getBool("talk_over", c.talkOver);
     c.captions = ini.getBool("captions", c.captions);
     c.immersive = ini.getBool("immersive", c.immersive);
@@ -105,6 +107,8 @@ bool Config::save(const std::string& path) const {
     ini.set("voice_volume", std::to_string(voiceVolume));
     ini.set("voice_tone", std::to_string(voiceTone));
     ini.set("talk", talk == TalkMode::PushToTalk ? "push" : "open");
+    ini.set("mic_gain", std::to_string(micGain));
+    ini.set("mic_name", micName);
     ini.set("talk_over", talkOver ? "1" : "0");
     ini.set("captions", captions ? "1" : "0");
     ini.set("immersive", immersive ? "1" : "0");
