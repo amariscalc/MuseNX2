@@ -19,6 +19,7 @@ struct Config {
     bool setupDone = false;  // the first-run assistant
     int volume = 80;         // 0 to 100
     int voiceVolume = 100;   // of Muse alone
+    int voiceTone = 0;       // semitones that its voice goes up or down here
     TalkMode talk = TalkMode::Open;
     bool talkOver = false;   // the microphone stays open while Muse speaks, with the echo taken out
     bool captions = true;    // what Muse says, on the screen and nowhere else
@@ -56,7 +57,8 @@ struct Config {
     struct Character {  // how its owner wants each one
         float bounce = 1;   // how much it moves
         std::string shadow; // empty: its own; shape, oval or none
-        bool usual() const { return bounce == 1 && shadow.empty(); }
+        std::string mouth;  // of one of one piece: avatar::Lips, as text
+        bool usual() const { return bounce == 1 && shadow.empty() && mouth.empty(); }
     };
     std::map<std::string, Character> characters;
     std::map<std::string, Room> rooms;  // by id; only those that are not as usual

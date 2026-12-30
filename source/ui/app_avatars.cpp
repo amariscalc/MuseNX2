@@ -78,9 +78,11 @@ AvatarView* App::castView(const std::string& id) {
     auto& v = castViews_[id];
     if (!v.view) {
         avatar::Pack pack = cast_.packs[size_t(i)];
+        avatar::Lips lips;
         if (auto own = config_.characters.find(id); own != config_.characters.end()) {
             pack.bounce *= own->second.bounce;
             const std::string& s = own->second.shadow;
+            lips = avatar::Lips::parse(own->second.mouth);
             if (!s.empty()) pack.shadow.kind = s == "none" ? avatar::Shadow::Kind::None : s == "oval" ? avatar::Shadow::Kind::Oval : avatar::Shadow::Kind::Shape;
         }
         if (id == "muse") {  // its pictures say nothing of how it moves: this is MuseNX2's part
@@ -98,6 +100,7 @@ AvatarView* App::castView(const std::string& id) {
             }
         }
         v.view = std::make_unique<AvatarView>(pack, clock_, hardware());
+        v.view->setLips(lips);
     }
     v.used = now_;
     return v.view.get();
@@ -352,15 +355,36 @@ void App::handleAvatars(Button b) {
             break;
         }
         default:
-            if (down) placeRow_ = (placeRow_ + down + 6) % 6;
+            if (placing_) {  // the mouth, by the buttons
+                AvatarView* v = castView(characterOf(selected_));
+                if (b == Button::A || b == Button::X) placing_ = false, saveConfig();
+                else if ((side || down) && v && v->moveLips(float(side) * .006f, float(down) * .006f, 0)) keepLips(*v);
+                break;
+            }
+            if (down) placeRow_ = (placeRow_ + down + 8) % 8;
             if (side) movePlace(placeRow_, float(side));
-            if (b == Button::A && placeRow_ == 3) movePlace(3, 1);
+            if (b == Button::A && (placeRow_ == 3 || placeRow_ == 6)) movePlace(placeRow_, 1);
             if (b == Button::X) act(kScope);
     }
 }
 
+// Its owner says where a character of one piece has its mouth. It is found again in each picture, and the voice opens it.
+void App::keepLips(const AvatarView& v) { config_.characters[v.pack().id].mouth = v.lips().text(); }
+
 void App::movePlace(int row, float step) {
     if (views_.empty()) return;
+    if (row > 5) {
+        AvatarView* v = castView(characterOf(selected_));
+        if (!v || !v->speechless()) return say(tr("Este personaje ya mueve su propia boca", "This character already moves its own mouth"));
+        if (row == 6) {
+            placing_ = !placing_;
+            if (!placing_) saveConfig();
+            return;
+        }
+        if (!v->moveLips(0, 0, step * .015f)) return say(tr("Primero, dile dónde está", "First, say where it is"));
+        keepLips(*v);
+        return saveConfig();
+    }
     Config::Room p = prefs(selected_);
     if (row == 0) p.size = std::clamp(p.size + step * .05f, .3f, 2.5f);
     if (row == 1) p.x = std::clamp(p.x + step * .02f, -.6f, .6f);
@@ -419,7 +443,13 @@ void App::drawAvatars(float a) {
     canvas_.glass(stage, 28, a);
     const std::string mine = characterOf(selected_), shown = mine.empty() && cast_.find(config_.avatar) >= 0 ? config_.avatar : mine;
     AvatarView* v = castView(shown);
-    if (castPage_ == 3 && !views_.empty()) {  // in its room, where it will be
+    if (castPage_ != 3 || !v || mine.empty()) placing_ = false;
+    if (v) v->placing(placing_);
+    if (placing_) {  // near, to put its mouth
+        v->draw(canvas_, stage.cx(), stage.y + 440, 390 / v->pack().scale, a);
+        canvas_.text(stage.cx(), stage.y + 474, v->lips().set() && !v->lipsFound() ? tr("Aquí no la encuentro: tócala otra vez", "It is not found here: touch it again") : tr("Toca donde tiene la boca", "Touch where its mouth is"), Font::Bold, 21, kWhite.alpha(a), Align::Center, 520);
+        canvas_.text(stage.cx(), stage.y + 506, tr("Con la cruceta la mueves poco a poco. A termina", "The D-pad moves it little by little. A ends"), Font::Regular, 16, kMuted.alpha(a), Align::Center, 520);
+    } else if (castPage_ == 3 && !views_.empty()) {  // in its room, where it will be
         const Rect r{stage.x + 20, stage.y + 40, 520, 292.5f};
         if (views_[size_t(selected_)]->visible()) views_[size_t(selected_)]->draw(canvas_, r, 0, 1, a), drawCharacter(selected_, r, 1, a);
         canvas_.outline(r, 4, 2, accent_.alpha(a));
@@ -497,9 +527,11 @@ void App::drawAvatars(float a) {
     const Config::Room p = prefs(selected_);
     Config::Character own;
     if (auto k = config_.characters.find(characterOf(selected_)); k != config_.characters.end()) own = k->second;
-    const struct { const char* name; std::string value; float at; } rows[] = {{tr("Tamaño", "Size"), format("%.0f %%", double(p.size) * 100), (p.size - .3f) / 2.2f}, {tr("Izquierda y derecha", "Left and right"), format("%+.0f", double(p.x) * 100), (p.x + .6f) / 1.2f}, {tr("Abajo y arriba", "Down and up"), format("%+.0f", double(-p.y) * 100), (.6f - p.y) / 1.2f}, {tr("Como al principio", "As it was"), "", -1}, {tr("Movimiento", "Movement"), format("%.0f %%", double(own.bounce) * 100), own.bounce / 2}, {tr("Sombra", "Shadow"), own.shadow.empty() ? tr("La suya", "Its own") : own.shadow == "shape" ? tr("Su silueta", "Its shape") : own.shadow == "oval" ? tr("Óvalo", "Oval") : tr("Ninguna", "None"), -2}};
-    for (int i = 0; i < 6; i++) {
-        const Rect r{panel.x + 18, panel.y + 66 + float(i) * 77, panel.w - 36, 69};
+    const struct { const char* name; std::string value; float at; } rows[] = {{tr("Tamaño", "Size"), format("%.0f %%", double(p.size) * 100), (p.size - .3f) / 2.2f}, {tr("Izquierda y derecha", "Left and right"), format("%+.0f", double(p.x) * 100), (p.x + .6f) / 1.2f}, {tr("Abajo y arriba", "Down and up"), format("%+.0f", double(-p.y) * 100), (.6f - p.y) / 1.2f}, {tr("Como al principio", "As it was"), "", -1}, {tr("Movimiento", "Movement"), format("%.0f %%", double(own.bounce) * 100), own.bounce / 2}, {tr("Sombra", "Shadow"), own.shadow.empty() ? tr("La suya", "Its own") : own.shadow == "shape" ? tr("Su silueta", "Its shape") : own.shadow == "oval" ? tr("Óvalo", "Oval") : tr("Ninguna", "None"), -2},
+        {tr("Boca al hablar", "Mouth when it speaks"), !v || !v->speechless() ? tr("La suya", "Its own") : placing_ ? tr("Terminar", "Done") : v->lips().set() ? tr("Puesta", "Set") : tr("Colocar", "Put it"), -2},
+        {tr("Ancho de la boca", "Width of the mouth"), v && v->lips().set() ? format("%.0f %%", double(v->lips().w) * 100) : "-", v && v->lips().set() ? v->lips().w / .7f : 0}};
+    for (int i = 0; i < 8; i++) {
+        const Rect r{panel.x + 18, panel.y + 62 + float(i) * 58, panel.w - 36, 53};
         canvas_.round(r, 20, Color{1, 1, 1, .06f * a}, Color{1, 1, 1, .05f * a});
         if (i == placeRow_) focus(r, 20, a);
         canvas_.text(r.x + 24, r.cy(), rows[i].name, Font::Bold, 19, kWhite.alpha(a));

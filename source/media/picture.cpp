@@ -62,7 +62,42 @@ bool Matte::parse(const std::string& s, Matte& out) {
     return true;
 }
 
-bool cutOut(const Matte& m, std::vector<uint8_t>& px, int& width, int height) {
+namespace {
+// A map of zeros and ones, whose ones reach `r` further, in a square; and one whose ones keep that far from the zeros.
+void grow(std::vector<uint8_t>& map, int w, int h, int r) {
+    if (r <= 0) return;
+    std::vector<uint8_t> middle(map.size());
+    for (int y = 0; y < h; y++) {
+        const uint8_t* from = &map[size_t(y * w)];
+        uint8_t* to = &middle[size_t(y * w)];
+        int until = -1;  // how far the last one that was seen reaches
+        for (int x = 0; x < std::min(r, w); x++)
+            if (from[x]) until = x + r;
+        for (int x = 0; x < w; x++) {
+            if (x + r < w && from[x + r]) until = x + 2 * r;
+            to[x] = x <= until;
+        }
+    }
+    std::vector<int> until(size_t(w), -1);
+    for (int y = 0; y < std::min(r, h); y++)
+        for (int x = 0; x < w; x++)
+            if (middle[size_t(y * w + x)]) until[size_t(x)] = y + r;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (y + r < h && middle[size_t((y + r) * w + x)]) until[size_t(x)] = y + 2 * r;
+            map[size_t(y * w + x)] = y <= until[size_t(x)];
+        }
+}
+void shrink(const std::vector<uint8_t>& map, std::vector<uint8_t>& out, int w, int h, int r) {
+    out = map;
+    if (r <= 0) return;
+    for (uint8_t& v : out) v ^= 1;
+    grow(out, w, h, r);
+    for (uint8_t& v : out) v ^= 1;
+}
+}  // namespace
+
+bool cutOut(const Matte& m, std::vector<uint8_t>& px, int& width, int height, Ground* before) {
     const int w = width, h = height;
     if (m.kind == Matte::Kind::None || w < 8 || h < 8) return true;
     if (m.kind == Matte::Kind::Beside) {
@@ -110,26 +145,27 @@ bool cutOut(const Matte& m, std::vector<uint8_t>& px, int& width, int height) {
     constexpr int kSame = 16, kSoft = 52;
     size_t same = 0, all = 0;
     edges([&](int x, int y) { all++, same += away(y * w + x) <= kSame; });
-    if (same * 10 < all * 6) return false;
-    // A character may touch the bottom, so the walk begins at each edge point that is background.
-    std::vector<uint8_t> seen(size_t(w) * size_t(h));
+    const size_t n = size_t(w) * size_t(h);
+    const bool known = before && before->width == w && before->is.size() == n;
+    if (same * 10 < all * 6) {
+        if (known)  // one picture whose edge is not plain, among others that are: the last background will do
+            for (size_t i = 0; i < n; i++)
+                if (before->is[i]) px[i * 4 + 3] = 0;
+        return known;
+    }
+    // The walk goes in from the top and the sides, and not from the bottom: a character that is cut there, such as a bust, may
+    // have its own white on that edge. And it goes by a wide path only, as an outline of a pixel may have a hole.
+    const int narrow = std::clamp(std::min(w, h) / 200, 0, 4);
+    std::vector<uint8_t> like(n), wide(n), ground(n);
+    for (size_t i = 0; i < n; i++) like[i] = away(int(i)) <= kSame;
+    shrink(like, wide, w, h, narrow);
     std::vector<int> stack;
     stack.reserve(size_t(w + h) * 4);
     auto reach = [&](int i) {
-        if (seen[size_t(i)]) return;
-        const int d = away(i);
-        if (d <= kSame) seen[size_t(i)] = 1, px[size_t(i) * 4 + 3] = 0, stack.push_back(i);
-        else if (d < kSoft) {  // the softened edge: part of the background's colour is taken out of it
-            seen[size_t(i)] = 2;
-            const int a = (d - kSame) * 255 / (kSoft - kSame);
-            for (int c = 0; c < 3; c++) {
-                uint8_t& v = px[size_t(i) * 4 + size_t(c)];
-                v = byte(key[c] + (int(v) - key[c]) * 255 / std::max(a, 48));
-            }
-            px[size_t(i) * 4 + 3] = uint8_t(a);
-        }
+        if (wide[size_t(i)] && !ground[size_t(i)]) ground[size_t(i)] = 1, stack.push_back(i);
     };
-    edges([&](int x, int y) { reach(y * w + x); });
+    for (int x = 0; x < w; x++) reach(x);
+    for (int y = 0; y < h; y++) reach(y * w), reach(y * w + w - 1);
     while (!stack.empty()) {
         const int i = stack.back(), x = i % w, y = i / w;
         stack.pop_back();
@@ -138,10 +174,50 @@ bool cutOut(const Matte& m, std::vector<uint8_t>& px, int& width, int height) {
         if (y) reach(i - w);
         if (y < h - 1) reach(i + w);
     }
+    // Back to the outline, which the wide path did not touch.
+    grow(ground, w, h, narrow + 1);
+    for (size_t i = 0; i < n; i++) ground[i] &= like[i];
+    if (known) {
+        std::vector<uint8_t> near = before->is;
+        grow(near, w, h, std::max(4, std::min(w, h) / 24));
+        for (size_t i = 0; i < n; i++) ground[i] &= near[i];
+    }
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const size_t i = size_t(y * w + x);
+            if (ground[i]) {
+                px[i * 4 + 3] = 0;
+                continue;
+            }
+            if (!((x && ground[i - 1]) || (x < w - 1 && ground[i + 1]) || (y && ground[i - size_t(w)]) || (y < h - 1 && ground[i + size_t(w)]))) continue;
+            const int d = away(int(i));
+            if (d >= kSoft) continue;
+            // The softened edge: part of the background's colour is taken out of it.
+            const int a = std::clamp((d - kSame) * 255 / (kSoft - kSame), 0, 255);
+            if (a)
+                for (size_t c = 0; c < 3; c++) px[i * 4 + c] = byte(key[c] + (int(px[i * 4 + c]) - key[c]) * 255 / std::max(a, 48));
+            px[i * 4 + 3] = uint8_t(a);
+        }
+    if (before) before->is = std::move(ground), before->width = w;
     return true;
 }
 
-VideoFrame cutOut(const Matte& m, const VideoFrame& f) {
+float alike(const Picture& p) {
+    Picture q = p;
+    if (q.width < 8 || q.height < 8 || q.rgba.size() < size_t(q.width) * size_t(q.height) * 4) return 1;
+    if (q.rgba[3] < 10) return 0;  // it has its own transparency
+    const uint8_t key[3] = {q.rgba[0], q.rgba[1], q.rgba[2]};
+    if (!cutOut({Matte::Kind::Border, 255, 255, 255}, q.rgba, q.width, q.height)) return 1;
+    size_t all = 0, same = 0;
+    for (size_t i = 0; i < q.rgba.size(); i += 4)
+        if (q.rgba[i + 3] > 250) {
+            all++;
+            same += std::max({std::abs(q.rgba[i] - key[0]), std::abs(q.rgba[i + 1] - key[1]), std::abs(q.rgba[i + 2] - key[2])}) < 40;
+        }
+    return all ? float(same) / float(all) : 1;
+}
+
+VideoFrame cutOut(const Matte& m, const VideoFrame& f, Ground* before) {
     auto px = std::make_shared<std::vector<uint8_t>>(size_t(f.width) * size_t(f.height) * 4);
     const bool nv = f.format == PixelFormat::Nv12;
     for (int y = 0; y < f.height; y++) {
@@ -153,7 +229,7 @@ VideoFrame cutOut(const Matte& m, const VideoFrame& f) {
         }
     }
     VideoFrame out = f;
-    cutOut(m, *px, out.width, f.height);
+    cutOut(m, *px, out.width, f.height, before);
     out.format = PixelFormat::Rgba;
     out.plane[0] = px->data(), out.plane[1] = out.plane[2] = nullptr;
     out.stride[0] = out.width * 4, out.stride[1] = out.stride[2] = 0;

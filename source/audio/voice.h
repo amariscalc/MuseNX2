@@ -19,6 +19,7 @@ public:
     static bool take(PcmRing& microphone, std::vector<int16_t>& block);
     // From any thread. False when it has more than it can keep.
     bool push(const int16_t* samples, size_t frames);
+    void setTone(int semitones);  // higher or lower, at the same pace; 0: as it comes
     void finish();  // no more is coming: what is left sounds even if it is less than the wait
     void clear();
     // Adds 48 kHz stereo to `out`; from the audio thread. Returns the frames that had voice.
@@ -42,6 +43,9 @@ private:
     int64_t position_ = 0, heard_ = 0, loudUntil_ = 0;  // in samples of 48 kHz since clear(): written, sounded, last loud one
     double wait_ = kWait, smooth_ = 0, idle_ = 0;
     float level_ = 0;
+    std::vector<float> past_;  // the last ones, to change the tone
+    size_t pastAt_ = 0;
+    float ratio_ = 1, turn_ = 0;
     MouthReader reader_;
     Mouth mouth_;
     struct Said {

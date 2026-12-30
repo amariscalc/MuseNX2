@@ -28,12 +28,14 @@ public:
 
     struct Piece {
         std::string kind, path;
+        std::string dark;  // the same on black, when it offers it
     };
     // What the identity offers. False when it is not right. `revision` tells one look from another.
     static bool parse(const std::string& json, std::string& revision, std::vector<Piece>& pieces);
 
 private:
     bool commit();
+    void choose();  // on white or on black: where the character is told better from what is behind it
     std::string saved() const;
     const std::string folder_;
     const Clock& clock_;

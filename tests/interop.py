@@ -73,7 +73,7 @@ class Muse:
                     part = whole_file[a:b + 1]; await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(206, headers=[env.Header("Content-Range", f"bytes {a}-{a + len(part) - 1}/{len(whole_file)}")])))
                     await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(part, end_body=True)))
                 elif f.value.path == "/api/gadget/identity" and self.look:
-                    await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"updated_ms": 7, "avatar": {"image": {"light": LOOK + "still"}, "video_variants": {k: {"light": LOOK + k, "dark": LOOK + "dark"} for k in ("idle", "working")}}}}).encode(), end_body=True)))
+                    await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"updated_ms": 7, "avatar": {"image": {"light": LOOK + "still", "dark": LOOK + "darkstill"}, "video_variants": {k: {"light": LOOK + k, "dark": LOOK + "dark" + k} for k in ("idle", "working")}}}}).encode(), end_body=True)))
                 elif f.value.path.startswith(LOOK):
                     a, b = (int(x) for x in next(h.value for h in f.value.headers if h.key.lower() == "range")[6:].split("-")); data = self.look[f.value.path[len(LOOK):]]; part = data[a:b + 1]; self.asked.append(f.value.path)
                     if self.asked.count(f.value.path) == 1 and f.value.path.endswith("working"): await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(202, headers=[env.Header("Retry-After", "1")], end_body=True))); continue
@@ -170,7 +170,9 @@ class Whole(Caller):
     async def ws(self, ws): await (Caller.ws if "app_id" in ws.request.path else Muse.ws)(self, ws)
 async def application():
     m = Whole(); m.asked, m.chats = [], []; white = lambda f: subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:320x320:r=24:d=1", "-i", str(ROOT / "assets/avatars/candela/preview.png"), "-filter_complex", f"overlay=14:'0+6*sin(6.28*t*{f})'", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(TMP / f"w{f}.mp4")], check=True) and (TMP / f"w{f}.mp4").read_bytes()
-    m.look = {"still": (ROOT / "assets/avatars/candela/preview.png").read_bytes(), "idle": white(1), "working": white(3)}  # made here: nothing of Meta's is in the tests
+    def bust(ground):  # one that is all white, invented here: on white it is lost, so the one on black has to be chosen
+        import io; from PIL import Image, ImageDraw; i = Image.new("RGB", (320, 320), ground); d = ImageDraw.Draw(i); d.ellipse((60, 60, 260, 400), fill="white", outline=(30, 30, 60), width=3); d.ellipse((130, 140, 145, 160), fill=(200, 40, 40)); b = io.BytesIO(); i.save(b, "PNG"); return b.getvalue()
+    m.look = {"still": bust("white"), "darkstill": bust("black"), "idle": white(1), "working": white(3), "darkidle": white(2), "darkworking": white(4)}  # made here: nothing of Meta's is in the tests
     video = (ROOT / "assets/rooms/2-tide-room/loop.mp4").read_bytes(); m.files_ = {"workspace/my%20room.mp4": video, "workspace/bad.mp4": b"not a video" * 9000}; m.pause = .8
     m.more = [("display.set_scene", {"path": "/workspace/bad.mp4"}), ("display.set_scene", {"path": "workspace/none.mp4"}), ("display.set_scene", {"path": "../etc/x.mp4"}), ("display.set_scene", {"path": "workspace/my room.mp4"})]
     async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s: out, err = await probe("app", TMP / "ca.pem", s.sockets[0].getsockname()[1])
@@ -179,7 +181,7 @@ async def application():
     check("app: a bad file, a missing one and a path that climbs are refused", all(r.get(k, {}).get("ok") is False for k in ("m0", "m1", "m2")) and not (TMP / "data/rooms/muse-scene/coming.part").exists())
     check("app: the avatar listens, thinks and speaks as the call does", all(value(out, k) == "1" for k in ("open", "calling", "listening", "thinking", "speaking", "again")))
     check("app: the conversation goes on out of the full screen, and the room does not start again", value(out, "still") == "1" and value(out, "same") == "1")
-    check("app: the owner's Muse gives its look, and it is the character", value(out, "muse") == "1" and value(out, "shows") == "muse" and value(out, "look") == "%d %d" % (len(m.look["idle"]), len(m.look["working"])))
+    check("app: the owner's Muse gives its look, and it is the character", value(out, "muse") == "1" and value(out, "shows") == "muse" and value(out, "look") == "%d %d" % (len(m.look["darkidle"]), len(m.look["darkworking"])) and not any(p.endswith("=idle") for p in m.asked))
     check("app: changing the character does not touch the conversation", value(out, "swap") == "1 1"); check("app: the personality goes to the chat when it is asked, and to the guide", len(m.chats) == 1 and "curious friend" in m.chats[0]["message"] and m.chats[0]["output_modality"] == "text")
     check("app: the look goes with the pairing", value(out, "gone") == "1")
     check("app: it hangs up, and Muse acknowledges it", value(out, "over") == "1" and value(out, "end") == "user 1"); check("app: nothing said nor secret in the log", not any(t in err for t in ("PALABRA", "ACCESS-1", "VMTOKEN")))

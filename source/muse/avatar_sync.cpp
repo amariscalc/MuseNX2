@@ -11,6 +11,7 @@
 #include "core/json.h"
 #include "core/log.h"
 #include "core/zip.h"
+#include "media/picture.h"
 #include "muse/wifi_transport.h"
 
 namespace mnx::muse {
@@ -35,23 +36,28 @@ bool AvatarSync::parse(const std::string& json, std::string& revision, std::vect
     pieces.clear();
     char text[32];
     std::snprintf(text, sizeof text, "%.0f", std::max(0., num(result, "updated_ms")));
-    revision = text;
+    revision = std::string("2:") + text;  // the 2: what 0.7.1 does with it; what was kept before is asked for again
     const cJSON* avatar = cJSON_GetObjectItemCaseSensitive(result, "avatar");
+    std::string dark;
     auto url = [&](const cJSON* variants, std::string& out) {
         // The light one: its plain, white background is the one that comes out well.
-        for (const char* key : {"light", "dark"}) {
-            out = str(variants, key);
-            const bool plain = std::all_of(out.begin(), out.end(), [](char c) { return c >= '!' && c <= '~' && c != '#' && c != '\\'; });
-            if (out.rfind(kPrefix, 0) == 0 && out.size() < 1024 && plain) return true;
+        // choose() may prefer the dark one.
+        std::string both[2];
+        for (int i = 0; i < 2; i++) {
+            const std::string one = str(variants, i ? "dark" : "light");
+            const bool plain = std::all_of(one.begin(), one.end(), [](char c) { return c >= '!' && c <= '~' && c != '#' && c != '\\'; });
+            if (one.rfind(kPrefix, 0) == 0 && one.size() < 1024 && plain) both[i] = one;
         }
-        return false;
+        out = both[0].empty() ? both[1] : both[0];
+        dark = both[0].empty() ? "" : both[1];
+        return !out.empty();
     };
     std::string path;
-    if (url(cJSON_GetObjectItemCaseSensitive(avatar, "image"), path)) pieces.push_back({"still", path});
+    if (url(cJSON_GetObjectItemCaseSensitive(avatar, "image"), path)) pieces.push_back({"still", path, dark});
     const cJSON* videos = cJSON_GetObjectItemCaseSensitive(avatar, "video_variants");
     // The six that the SDK's own client knows (esp32/main/avatar_clip_refs.c); a Muse lists the ones that it has.
     for (const char* kind : {"idle", "waking", "working", "making_something", "waiting_for_subagents", "milestone_level_up"})
-        if (url(cJSON_GetObjectItemCaseSensitive(videos, kind), path)) pieces.push_back({kind, path});
+        if (url(cJSON_GetObjectItemCaseSensitive(videos, kind), path)) pieces.push_back({kind, path, dark});
     for (const Piece& p : pieces) revision += "|" + p.path;
     return true;
 }
@@ -82,7 +88,7 @@ bool AvatarSync::update(WifiTransport* link, bool open, bool paired) {
     const std::string to = folder_ + "-new";
     if (!left_.empty()) {
         const Piece& p = left_.front();
-        busy_ = link->fetchGadget("avatar:" + p.kind, p.path, to + "/" + p.kind + ".part", p.kind == "still" ? kMostStill : kMostClip, false);
+        busy_ = link->fetchGadget("avatar:" + p.kind, p.path, to + "/" + p.kind + ".part", p.kind.rfind("still", 0) == 0 ? kMostStill : kMostClip, false);
     } else {
         ::mkdir(to.c_str(), 0777);
         busy_ = reading_ = link->fetchGadget("avatar:identity", kIdentity, to + "/identity.part", 256 * 1024, true);
@@ -100,7 +106,12 @@ bool AvatarSync::done(const std::string&, const std::string& to, const std::stri
         std::remove(to.c_str());
         state_ = error == "pending" ? "Muse is making it" : error;
         // A clip that is missing is left out; the rest may still be a character.
-        if (!identity && error != "pending" && tries_ >= 2 && !left_.empty()) return tries_ = 0, left_.erase(left_.begin()), left_.empty() && commit();
+        if (!identity && error != "pending" && tries_ >= 2 && !left_.empty()) {
+            const bool still = left_.front().kind == "still-dark";
+            tries_ = 0, left_.erase(left_.begin());
+            if (still) choose();
+            return left_.empty() && commit();
+        }
         tries_++;
         if (tries_ > 12) tries_ = 0, left_.clear();
         next_ = clock_.now() + (error == "pending" ? kPending : identity ? kFailed : 3);
@@ -108,7 +119,9 @@ bool AvatarSync::done(const std::string&, const std::string& to, const std::stri
     }
     tries_ = 0;
     if (!identity) {
+        const bool still = left_.front().kind == "still-dark";
         left_.erase(left_.begin());
+        if (still) choose();
         return left_.empty() && commit();
     }
     std::vector<uint8_t> d;
@@ -118,9 +131,26 @@ bool AvatarSync::done(const std::string&, const std::string& to, const std::stri
     if (!parse(std::string(d.begin(), d.end()), revision_, all_) || all_.empty()) return state_ = "this Muse gives no avatar", false;
     if (revision_ == saved() && isFolder(folder_)) return state_ = "up to date", false;
     left_ = all_;
+    if (all_[0].kind == "still" && !all_[0].dark.empty()) left_.insert(left_.begin() + 1, {"still-dark", all_[0].dark, ""});
     next_ = 0;
     state_ = "downloading";
     return false;
+}
+
+void AvatarSync::choose() {
+    const std::string light = folder_ + "-new/still.part", dark = folder_ + "-new/still-dark.part";
+    media::Picture a, b;
+    std::string e;
+    const bool one = media::loadPicture(light, a, e), other = media::loadPicture(dark, b, e);
+    const float white = one ? media::alike(a) : 1, black = other ? media::alike(b) : 1;
+    // On white it has its whole outline, so a little of white in it is not enough to change.
+    const bool change = other && white > .06f && black < white * .6f;
+    logf("avatar: %.0f %% of it is like the white behind it, %.0f %% like the black: %s", double(white) * 100, double(black) * 100, change ? "black" : "white");
+    if (!change) return void(std::remove(dark.c_str()));
+    std::remove(light.c_str());
+    std::rename(dark.c_str(), light.c_str());
+    for (Piece& p : left_)
+        if (!p.dark.empty()) p.path = p.dark;
 }
 
 bool AvatarSync::commit() {

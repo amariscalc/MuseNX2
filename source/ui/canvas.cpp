@@ -462,6 +462,39 @@ const Canvas::Glyph* Canvas::glyph(Font font, int pixels, uint32_t code) {
     return &(face.glyphs[key] = g);
 }
 
+void Canvas::mouth(const Affine& m, float x, float y, float w, float open, float wide, Color tint) {
+    if (open < .03f || tint.a <= 0) return;
+    constexpr int kParts = 24;
+    const float half = w / 2 * wide, tall = w * (.07f + .43f * open), a = tint.a * clamp01(open * 9);
+    auto at = [&](float px, float py) { return SDL_FPoint{m.a * px + m.c * py + m.e, m.b * px + m.d * py + m.f}; };
+    auto lit = [&](float r, float g, float b, float k) { return pack({clamp01(r * tint.r), clamp01(g * tint.g), clamp01(b * tint.b), k}); };
+    std::vector<SDL_FPoint> edge;
+    std::vector<SDL_Vertex> v;
+    std::vector<int> i;
+    auto between = [&](const std::vector<SDL_FPoint>& up, const std::vector<SDL_FPoint>& low, SDL_Color c, SDL_Color d) {
+        v.clear(), i.clear();
+        for (size_t k = 0; k < up.size(); k++) {
+            v.push_back({{up[k].x * scale_, up[k].y * scale_}, c, {0, 0}}), v.push_back({{low[k].x * scale_, low[k].y * scale_}, d, {0, 0}});
+            if (const int n = int(v.size()); n > 2) i.insert(i.end(), {n - 4, n - 3, n - 1, n - 4, n - 1, n - 2});
+        }
+        draw(nullptr, v, i, SDL_BLENDMODE_BLEND);
+    };
+    auto top = [&](float t) { return y - w * .10f * t * t; };                                          // its corners are a little higher
+    auto low = [&](float t) { return top(t) + tall * std::pow(std::max(0.f, 1 - t * t), .55f); };
+    std::vector<SDL_FPoint> up, down, tongue, under;
+    for (int k = 0; k <= kParts; k++) {
+        const float t = 2.f * float(k) / kParts - 1, u = t * .66f;
+        up.push_back(at(x + half * t, top(t))), down.push_back(at(x + half * t, low(t)));
+        under.push_back(at(x + half * u, low(u) - tall * .02f)), tongue.push_back(at(x + half * u, std::max(top(u), low(u) - tall * .42f * std::pow(std::max(0.f, 1 - t * t), .5f))));
+    }
+    between(up, down, lit(.20f, .04f, .07f, a), lit(.42f, .09f, .13f, a));
+    if (open > .15f) between(tongue, under, lit(.88f, .42f, .42f, a), lit(.74f, .28f, .31f, a));
+    edge = up;
+    edge.insert(edge.end(), down.rbegin(), down.rend());
+    const Color rim{.13f * tint.r, .05f * tint.g, .06f * tint.b, a * .9f};
+    stroke(edge, std::max(1.2f, w * .035f * std::sqrt(std::fabs(m.a * m.d - m.b * m.c))), rim, rim);
+}
+
 void Canvas::hills(const std::vector<SDL_FPoint>& tops, float low, Color top, Color bottom) {
     std::vector<SDL_Vertex> v;
     std::vector<int> i;

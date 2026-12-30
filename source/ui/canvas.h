@@ -82,6 +82,8 @@ public:
 
     float textWidth(const std::string& text, Font font, float size);
     // Cuts with an ellipsis at `width` (0: no limit). y is the middle of the letters.
+    // An open mouth over a picture: (x, y) is the middle of its line, in the picture; `open` and `wide` are what the voice does.
+    void mouth(const Affine& m, float x, float y, float w, float open, float wide, Color tint);
     void text(float x, float y, const std::string& text, Font font, float size, Color color, Align align = Align::Left,
               float width = 0);
 

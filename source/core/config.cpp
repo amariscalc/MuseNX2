@@ -23,6 +23,7 @@ Config Config::load(const std::string& path) {
     c.setupDone = ini.getBool("setup_done", c.setupDone);
     c.volume = ini.getInt("volume", c.volume, 0, 100);
     c.voiceVolume = ini.getInt("voice_volume", c.voiceVolume, 0, 100);
+    c.voiceTone = ini.getInt("voice_tone", 0, -6, 8);
     c.talk = ini.get("talk") == "push" ? TalkMode::PushToTalk : TalkMode::Open;
     c.talkOver = ini.getBool("talk_over", c.talkOver);
     c.captions = ini.getBool("captions", c.captions);
@@ -61,6 +62,8 @@ Config Config::load(const std::string& path) {
             if (comma != std::string::npos) k.shadow = value.substr(comma + 1);
             if (!k.usual()) c.characters[key.substr(10)] = k;
         }
+    for (const auto& [key, value] : ini.all())
+        if (key.rfind("mouth.", 0) == 0 && !value.empty() && value.size() < 1024) c.characters[key.substr(6)].mouth = value;
     c.touchTalk = ini.getBool("touch_talk", c.touchTalk);
     // room.ID = avatar,sound,favourite,size,x,y. Until 0.3.0 it was only the first three, with a number for Lumi's look.
     static const char* const looks[] = {"", "lumi-sol", "lumi-nube", "lumi-gota"};
@@ -100,6 +103,7 @@ bool Config::save(const std::string& path) const {
     ini.set("setup_done", setupDone ? "1" : "0");
     ini.set("volume", std::to_string(volume));
     ini.set("voice_volume", std::to_string(voiceVolume));
+    ini.set("voice_tone", std::to_string(voiceTone));
     ini.set("talk", talk == TalkMode::PushToTalk ? "push" : "open");
     ini.set("talk_over", talkOver ? "1" : "0");
     ini.set("captions", captions ? "1" : "0");
@@ -132,7 +136,8 @@ bool Config::save(const std::string& path) const {
     for (const auto& [id, k] : characters) {
         char v[32];
         std::snprintf(v, sizeof v, "%.2f,", double(k.bounce));
-        if (!k.usual()) ini.set("character." + id, v + k.shadow);
+        if (k.bounce != 1 || !k.shadow.empty()) ini.set("character." + id, v + k.shadow);
+        if (!k.mouth.empty()) ini.set("mouth." + id, k.mouth);
     }
     ini.set("touch_talk", touchTalk ? "1" : "0");
     for (const auto& [id, r] : rooms)

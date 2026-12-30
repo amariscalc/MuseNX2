@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "avatar/lips.h"
 #include "avatar/avatar.h"
 #include "avatar/pack.h"
 #include "avatar/rig.h"
@@ -36,6 +37,15 @@ public:
     // Its feet are at (x, y). `height` is what the room gives it.
     void draw(Canvas& canvas, float x, float y, float height, float alpha = 1, float light = 1);
 
+    // The mouth of a character of one piece: where it is, and how it is put there. While it is being put, it opens and closes.
+    bool speechless() const { return pack_.builtin < 0 && pack_.layers.empty() && !pack_.animations.count("speaking"); }
+    void setLips(const avatar::Lips& lips) { lips_ = lips; }
+    const avatar::Lips& lips() const { return lips_; }
+    void placing(bool on) { placing_ = on; }
+    bool placeLips(float px, float py);              // a point of the screen, over it
+    bool moveLips(float x, float y, float wider);    // from where they are, in parts of its picture
+    bool lipsFound() const;
+
     enum class Part { None, Head, Body };
     Part hit(float px, float py) const;  // where it was drawn the last time
     Rect bounds() const { return bounds_; }
@@ -62,7 +72,11 @@ private:
         Rect box{0, 0, 1, 1};                // what is not empty, 0 to 1
         size_t bytes = 0;
         std::vector<media::PictureLoader::Ticket> coming;
+        avatar::Greys greys;
+        float mouthX = -1, mouthY = -1;      // where its mouth is now; negative: not found
+        int lost = 0;
     };
+    void drawLips(Canvas& canvas, const Clip& c, const Canvas::Affine& m, const SDL_Rect& from, float alpha, float light);
     Clip* clip(const std::string& name, SDL_Renderer* renderer);
     bool drawClip(Canvas& canvas, const std::string& name, float x, float y, float height, float alpha, float light);
     void drawLayers(Canvas& canvas, float x, float y, float height, float alpha, float light);
@@ -106,6 +120,11 @@ private:
     unsigned blinks_ = 0;
     std::string shape_ = "closed";  // the mouth that shows, and since when
     double thinksSince_ = 0, shapeAt_ = -1, beatAt_ = -1;
+    avatar::Lips lips_;
+    bool placing_ = false;
+    float wide_ = 1;                // how wide the mouth is with this sound
+    Canvas::Affine drawn_{};        // from the picture to the screen, the last time
+    SDL_Point drawnSize_{0, 0};
     float slow_ = 0;                // the voice's usual height, to know its stresses
     size_t bytes_ = 0;
     Rect bounds_;

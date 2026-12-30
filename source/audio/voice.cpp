@@ -41,6 +41,13 @@ bool Voice::push(const int16_t* samples, size_t frames) {
     return true;
 }
 
+void Voice::setTone(int semitones) {
+    Lock lock(mutex_);
+    ratio_ = std::pow(2.f, float(std::clamp(semitones, -12, 12)) / 12);
+    past_.assign(ratio_ == 1 ? 0 : 4096, 0.f);
+    pastAt_ = 0, turn_ = 0;
+}
+
 void Voice::finish() {
     Lock lock(mutex_);
     ended_ = true;
@@ -87,6 +94,25 @@ size_t Voice::mix(int16_t* out, size_t frames) {
     } else if ((smooth_ += double(n) / kOut) > kCalm) {
         smooth_ = 0;
         wait_ = std::max(kLeast, wait_ - .01);
+    }
+    // Another tone: two heads read what has just passed, faster or slower than it came, and each one jumps back to the
+    // beginning while only the other is heard.
+    if (!past_.empty() && n) {
+        constexpr float kSpan = 1680;  // 35 ms
+        const size_t mask = past_.size() - 1;
+        for (size_t i = 0; i < n; i++) {
+            past_[pastAt_ & mask] = float(block_[i]);
+            float all = 0;
+            for (int k = 0; k < 2; k++) {
+                const float p = turn_ + float(k) * .5f, part = p - std::floor(p), back = part * kSpan + 1, f = back - std::floor(back), s = std::sin(part * 3.14159265f);
+                const size_t b = pastAt_ - size_t(back);
+                all += (past_[b & mask] * (1 - f) + past_[(b - 1) & mask] * f) * s * s;
+            }
+            block_[i] = int16_t(std::clamp(all, -32768.f, 32767.f));
+            turn_ += (1 - ratio_) / kSpan;
+            turn_ -= std::floor(turn_);
+            pastAt_++;
+        }
     }
     double sum = 0;
     for (size_t i = 0; i < n; i++) {

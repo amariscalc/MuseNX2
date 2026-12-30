@@ -10,6 +10,8 @@ A folder with `idle.mp4`, and if you have them `listening`, `thinking`, `speakin
 
 `tools/make_avatar.py` makes the ZIP on a computer out of what you have, and keeps the transparency of PNG, GIF, WebP, ProRes or VP9.
 
+A video with nothing to say has no mouth that moves. *Avatars › Size and place › Mouth when it speaks* puts one: touch the place, or move it with the D-pad. MuseNX2 keeps what the picture has there, looks for it in every picture of the video, and draws an open mouth over it with the shape and the loudness of the voice. A character with `speaking`, or with layers, keeps its own.
+
 ## `avatar.json`
 
 ```json

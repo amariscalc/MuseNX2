@@ -97,7 +97,7 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
     std::string error;
     if (an.kind == avatar::Animation::Kind::Video) {
         media::Player::Filter filter;
-        if (an.matte.kind != media::Matte::Kind::None) filter = [m = an.matte](const media::VideoFrame& f) { return media::cutOut(m, f); };
+        if (an.matte.kind != media::Matte::Kind::None) filter = [m = an.matte, ground = std::make_shared<media::Ground>()](const media::VideoFrame& f) { return media::cutOut(m, f, ground.get()); };
         c.player = std::make_unique<media::Player>(pack_.path + "/" + an.files[0], clock_, hardware_, 4, filter);
         return &c;
     }
@@ -212,6 +212,7 @@ void AvatarView::update(SDL_Renderer* renderer) {
         leanSpeed_ += dt * speaks * (2.6f * std::sin(t * 2.3f) * voice_ + 1.8f * (look_.mid - look_.low) * std::sin(t * 5.1f));
         rise_ += (listens * .012f + speaks * .018f * std::fabs(std::sin(t * 3.4f)) * voice_ - rise_) * (1 - std::exp(-dt * 10));
     }
+    wide_ += (std::clamp(1 + .5f * (look_.mid + look_.high * .6f - look_.low), .72f, 1.14f) - wide_) * (1 - std::exp(-dt * 20));
     updateBits(dt);
     if (now - born_ > blinkAt_) {  // now and then, and sometimes twice
         blinks_ = blinks_ * 1103515245u + 12345u + uint32_t(now * 1000);
@@ -262,6 +263,15 @@ void AvatarView::update(SDL_Renderer* renderer) {
             const media::VideoFrame& f = *c->player->current();
             const bool first = !c->video.get();
             if (c->video.upload(renderer, f) && first && f.format == media::PixelFormat::Rgba) c->box = filled(f.plane[0], f.width, f.height, f.stride[0]), c->sharp = !whole(c->box);
+            if (lips_.set() || placing_) {
+                c->greys.take(f);
+                float x = c->mouthX, y = c->mouthY;
+                if (!lips_.set() || (x < 0 && c->lost++ % 15)) {  // to look everywhere is not for every picture
+                } else if (c->greys.find(lips_, x, y)) {
+                    const bool was = c->mouthX >= 0;
+                    c->mouthX = was ? c->mouthX + (x - c->mouthX) * .7f : x, c->mouthY = was ? c->mouthY + (y - c->mouthY) * .7f : y, c->lost = 0;
+                } else if (c->mouthX >= 0 && ++c->lost > 6) c->mouthX = -1, c->lost = 0;
+            }
             c->player->uploaded();
         }
         if (c->player->state() == media::Player::State::Failed && !c->failed) c->failed = true, error_ = name + ": " + c->player->error();
@@ -355,10 +365,55 @@ bool AvatarView::drawClip(Canvas& canvas, const std::string& name, float x, floa
         canvas.ellipse(x, ground, height * box.w / box.h * float(from.w) / float(from.h) * .30f, height * .022f, Color{0, 0, 0, dark}, Color{0, 0, 0, 0});
     } else drawShadow(canvas, x, ground, height, alpha * light);
     canvas.sprite(t, m, from, Color{tint_.r * light, tint_.g * light, tint_.b * light, alpha});
+    if (name == showing_) drawn_ = m, drawnSize_ = {from.w, from.h};
+    drawLips(canvas, c, m, from, alpha, light);
     const float w = float(from.w) * box.w * sx, h = float(from.h) * box.h * sy;
     bounds_ = {x - w / 2, y - h, w, h};
     canvas_ = {height / pack_.height, 0, 0, height / pack_.height, x - pack_.width * height / pack_.height / 2, y - height};
     return true;
+}
+
+void AvatarView::drawLips(Canvas& canvas, const Clip& c, const Canvas::Affine& m, const SDL_Rect& from, float alpha, float light) {
+    if (!lips_.set() || !speechless()) return;
+    const bool video = c.player != nullptr;
+    if (video && c.mouthX < 0) return;
+    const float t = float(std::fmod(clock_.now(), 3600.));
+    const float open = placing_ ? .5f + .5f * std::sin(t * 7) : state_ == avatar::State::Speaking || voice_ > .08f ? clamp01((voice_ - .05f) / .60f) : 0;
+    canvas.mouth(m, float(from.w) * (video ? c.mouthX : lips_.x), float(from.h) * (video ? c.mouthY : lips_.y), float(from.w) * lips_.w, open, placing_ ? 1 : wide_, Color{tint_.r * light, tint_.g * light, tint_.b * light, alpha});
+}
+
+bool AvatarView::placeLips(float px, float py) {
+    const Canvas::Affine& m = drawn_;
+    const float det = m.a * m.d - m.b * m.c;
+    const auto i = clips_.find(showing_);
+    if (!speechless() || i == clips_.end() || !drawnSize_.x || std::fabs(det) < 1e-6f) return false;
+    const float dx = px - m.e, dy = py - m.f, x = (m.d * dx - m.c * dy) / det / float(drawnSize_.x), y = (m.a * dy - m.b * dx) / det / float(drawnSize_.y);
+    if (!(x > .02f && x < .98f && y > .02f && y < .98f)) return false;
+    Clip& c = i->second;
+    lips_.x = x, lips_.y = y;
+    if (!lips_.set()) lips_.w = .22f * (c.box.w > 0 ? c.box.w : 1);
+    if (c.player) {
+        if (c.greys.is.empty()) return lips_ = {}, false;
+        c.greys.look(lips_);
+    }
+    for (auto& [name, k] : clips_) k.mouthX = -1, k.lost = 0;
+    c.mouthX = x, c.mouthY = y;
+    return true;
+}
+
+bool AvatarView::moveLips(float x, float y, float wider) {
+    const auto i = clips_.find(showing_);
+    if (!lips_.set() || i == clips_.end()) return false;
+    Clip& c = i->second;
+    if (c.player && (c.mouthX < 0 || c.greys.is.empty())) return false;
+    lips_.x = std::clamp((c.player ? c.mouthX : lips_.x) + x, .02f, .98f), lips_.y = std::clamp((c.player ? c.mouthY : lips_.y) + y, .02f, .98f), lips_.w = std::clamp(lips_.w + wider, .04f, .7f);
+    if (c.player) c.greys.look(lips_), c.mouthX = lips_.x, c.mouthY = lips_.y;
+    return true;
+}
+
+bool AvatarView::lipsFound() const {
+    const auto i = clips_.find(showing_);
+    return lips_.set() && i != clips_.end() && (!i->second.player || i->second.mouthX >= 0);
 }
 
 void AvatarView::drawShadow(Canvas& canvas, float x, float y, float height, float alpha) {

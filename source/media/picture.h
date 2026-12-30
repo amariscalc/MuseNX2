@@ -26,7 +26,16 @@ struct Matte {
 // Border: from the edges inwards, whatever has the colour of the edges goes; the same colour inside the character stays.
 // Colour: that colour goes everywhere (a green screen). Beside: the right half is the transparency of the left one.
 // False when the background is not plain: the picture is left as it was.
-bool cutOut(const Matte& matte, std::vector<uint8_t>& rgba, int& width, int height);
+// With `before`, a picture of a video: what was the character a moment ago cannot turn into background far from its edge, so
+// that nothing opens and closes inside it. It has the background of the last one, and takes that of this one.
+struct Ground {
+    std::vector<uint8_t> is;  // 1 where there is background
+    int width = 0;
+};
+bool cutOut(const Matte& matte, std::vector<uint8_t>& rgba, int& width, int height, Ground* before = nullptr);
+// How much of the character has nearly the colour of its background, 0 to 1: the more, the worse it comes out. 1 when the
+// background is not plain.
+float alike(const Picture& picture);
 // The same for a picture of a video, which comes out as RGBA. For the decoder's thread.
-VideoFrame cutOut(const Matte& matte, const VideoFrame& frame);
+VideoFrame cutOut(const Matte& matte, const VideoFrame& frame, Ground* before = nullptr);
 }  // namespace mnx::media

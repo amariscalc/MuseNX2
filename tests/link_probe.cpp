@@ -97,6 +97,12 @@ int main(int argc, char** argv) {
     }
     for (const char* h : {"api.muse.ai", "hatch.metaaivm.com"}) trust.routes[h] = {"127.0.0.1", port};
     muse::Vault vault(platform::dataPath("probe-vault.bin"));
+    if (mode == "bust") {  // the character of the folder in argv 4, while it speaks: MUSENX2_DATA has it in avatars/snowy
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
+        { Config c; c.setupDone = true; c.intro = false; c.avatar = "snowy"; c.lastRoom = "0b-glasshouse"; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };
+          using B = ui::Button; shot(2.5, "bust-home.bmp"); press(B::R); press(B::R); for (int i = 0; i < 3; i++) press(B::Y); for (int i = 0; i < 6; i++) press(B::Down); press(B::A); shot(1, "bust-put.bmp"); ui::Input d; const float x = float(std::atof(argv[4])), y = float(std::atof(argv[5])); d.touches = {{ui::Touch::Kind::Down, x, y}, {ui::Touch::Kind::Up, x, y}}; a.frame(d); shot(.35, "bust-one.bmp"); shot(.9, "bust-two.bmp"); shot(1.1, "bust-three.bmp"); press(B::A); shot(.3, "bust-end.bmp"); }
+        SDL_Quit(); return 0;
+    }
     if (mode == "shots") {  // the pictures of the README: the program as it comes
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
         { Config c; c.setupDone = true; c.intro = false; c.language = Language::English; c.avatar = "candela-plush"; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };

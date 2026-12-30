@@ -27,6 +27,8 @@
 #include "audio/babble.h"
 #include "avatar/pack.h"
 #include "core/zip.h"
+#include "avatar/lips.h"
+#include "media/picture.h"
 #include "media/picture.h"
 #include "muse/avatar_sync.h"
 #include "ui/avatar_view.h"
@@ -181,6 +183,23 @@ static void mattes() {
     auto alpha = [&](int x, int y) { return int(px[size_t(y * w + x) * 4 + 3]); }; const auto plain = px; CHECK(media::cutOut(m, px, w, 64) && alpha(1, 1) == 0 && alpha(32, 32) == 255 && alpha(32, 16) == 255);
     px = plain; std::mt19937 r(1); for (auto& v : px) v = uint8_t(r()); const auto noise = px; CHECK(!media::cutOut(m, px, w, 64) && px == noise);  // no plain background: untouched
     px.assign(64 * 64 * 4, 255); for (int y = 0; y < 64; y++) for (int x = 32; x < 64; x++) for (int c = 0; c < 3; c++) px[size_t(y * 64 + x) * 4 + size_t(c)] = y < 32 ? 0 : 255; media::Matte::parse("beside", m); media::cutOut(m, px, w, 64); CHECK(w == 32 && alpha(5, 5) == 0 && alpha(5, 50) == 255);
+}
+// A white bust with a thin outline that has a hole, cut by the bottom of the picture: what 0.7.0 emptied.
+static void bust() {
+    const int W = 400, H = 400; media::Matte m; media::Matte::parse("border", m); media::Ground ground; int emptied = 0, left = 0;
+    auto draw = [&](int dx, bool hole) { std::vector<uint8_t> px(size_t(W * H) * 4, 255); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const double d = std::hypot(x - 200 - dx, (y - 400) / 1.5); uint8_t* p = &px[size_t(y * W + x) * 4]; if (d < 120 && d > 115 && !(hole && y > 250 && y < 253)) p[0] = p[1] = p[2] = 20; if (std::hypot(x - 170 - dx, y - 290) < 12) p[0] = 200, p[1] = p[2] = 30; } return px; };
+    for (int k = 0; k < 40; k++) { auto px = draw(int(12 * std::sin(k * .4)), k % 3 == 0); int w = W; CHECK(media::cutOut(m, px, w, H, &ground)); const int dx = int(12 * std::sin(k * .4)); emptied += px[size_t(360 * W + 200 + dx) * 4 + 3] != 255 || px[size_t(399 * W + 200 + dx) * 4 + 3] != 255 || px[size_t(255 * W + 200 + dx) * 4 + 3] != 255; left += px[size_t(100 * W + 20) * 4 + 3] != 0 || px[size_t(395 * W + 10) * 4 + 3] != 0; }
+    CHECK(emptied == 0 && left == 0);
+    media::Picture white; white.width = W, white.height = H, white.rgba = draw(0, false); media::Picture black = white; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (std::hypot(x - 200, (y - 400) / 1.5) >= 120) for (int c = 0; c < 3; c++) black.rgba[size_t(y * W + x) * 4 + size_t(c)] = 0;
+    CHECK(media::alike(white) > .8f && media::alike(black) < .1f);
+    // Its mouth is found where the picture goes, and is not found in another picture.
+    auto frame = [&](std::vector<uint8_t>& px) { media::VideoFrame f; f.width = W, f.height = H, f.format = media::PixelFormat::Rgba, f.plane[0] = px.data(), f.stride[0] = W * 4; return f; };
+    auto px = draw(0, false); avatar::Greys g; g.take(frame(px)); avatar::Lips l; l.x = 170 / 400.f, l.y = 290 / 400.f, l.w = .12f; g.look(l); const avatar::Lips again = avatar::Lips::parse(l.text()); CHECK(again.set() && again.look == l.look && std::fabs(again.x - l.x) < .001f && !avatar::Lips::parse("1,2").set() && !avatar::Lips::parse(".5,.5,.2,zz").set());
+    px = draw(10, false); g.take(frame(px)); float x = l.x, y = l.y; CHECK(g.find(l, x, y) && std::fabs(x * 400 - 180) < 2 && std::fabs(y * 400 - 290) < 2); x = -1; CHECK(g.find(l, x, y) && std::fabs(x * 400 - 180) < 2); std::fill(px.begin(), px.end(), uint8_t(255)); g.take(frame(px)); x = l.x, y = l.y; CHECK(!g.find(l, x, y));
+}
+// Another tone: a note goes up by an octave, and lasts the same.
+static void tones() {
+    for (int t : {0, 12, -12}) { audio::Voice v; v.setTone(t); std::vector<int16_t> in(24000); for (size_t i = 0; i < in.size(); i++) in[i] = int16_t(9000 * std::sin(6.2831853 * 300 * double(i) / 24000)); CHECK(v.push(in.data(), in.size())); v.finish(); std::vector<int16_t> out(48000 * 2); size_t n = 0; for (size_t k = 0; k < 100; k++) n += v.mix(&out[k * 960], 480); CHECK(n > 47000); int turns = 0; for (size_t i = 4800; i < 43200; i++) turns += out[i * 2] < 0 && out[i * 2 + 2] >= 0; const double hz = turns / .8, want = 300 * std::pow(2, t / 12.); CHECK(std::fabs(hz - want) < want * .06); }
 }
 static void packs() {
     avatar::Cast cast; cast.scan(platform::assetPath("avatars"), false); CHECK(cast.problems.empty() && cast.find("candela") >= 0 && cast.find("lumi") >= 0); const avatar::Pack candela = cast.packs[size_t(cast.find("candela"))]; CHECK(candela.layers.size() > 20 && candela.nameEs == "Candela");
@@ -415,6 +434,6 @@ static void continuity() {
 }
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
+    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }

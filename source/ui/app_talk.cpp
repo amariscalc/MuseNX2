@@ -51,6 +51,10 @@ void App::toggleTalk() {
     if (now_ - lastTalkAt_ < kSameTalk) o.thread = lastThread_;
     if (!voice_.start(o)) return say(tr("No se ha podido empezar", "It could not start"));
     talking_ = true;
+    if (AvatarView* v = castView(characterOf(selected_)); v && v->speechless() && !v->lips().set() && !mouthSaid_) {
+        mouthSaid_ = true;
+        say(tr("Para que mueva la boca: Avatars › Tamaño y sitio › Boca", "To make its mouth move: Avatars › Size and place › Mouth"));
+    }
     muted_ = micFailed_ = replying_ = holdButton_ = holdTouch_ = false;
     caption_.clear();
     captionAt_ = -10;

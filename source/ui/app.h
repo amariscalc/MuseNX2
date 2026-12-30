@@ -228,6 +228,7 @@ private:
     float effects() const;
     rooms::Sky outside() const;
     void updateWeather();
+    void keepLips(const AvatarView& view);
     void askPlace();
     void drawAreas(float alpha);
     void drawLiveThumb(int index, const Rect& r, float alpha);
@@ -357,6 +358,7 @@ private:
     std::atomic<bool> announced_{false};
     diag::Report announceReport_;
     // The characters, the library and the editor.
+    bool placing_ = false, mouthSaid_ = false;  // its owner is putting the mouth of a character; it has been told of it
     int castPage_ = 0, castAt_ = 0, personaAt_ = 0, placeRow_ = 0, pats_ = 0, shelf_ = 0, shelfAt_ = 0, editRow_ = 0, draftAt_ = 0;
     bool onlyHere_ = false, asleep_ = false, held_ = false, editing_ = false, eraseAsked_ = false, dragCast_ = false;
     double awakeAt_ = 0, patAt_ = -10, touchAt_ = 0, sleepAfter_ = 240;

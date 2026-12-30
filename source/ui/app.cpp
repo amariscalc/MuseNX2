@@ -33,7 +33,7 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
 // The settings, by groups; the numbers are changeSetting()'s.
-const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 25, 5, 26, 6, 15, 22, 21, 17, 18}, {27, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
+const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 29, 25, 5, 26, 6, 15, 22, 21, 17, 18}, {27, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
 constexpr int kGroupCount = 4;
 
 int random100(int salt) {
@@ -98,6 +98,7 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     }
     output_.setVolume(config_.sound ? float(config_.volume) / 100 : 0);
     output_.setVoiceVolume(float(config_.voiceVolume) / 100);
+    output_.voice().setTone(config_.voiceTone);
     intro_ = config_.intro;
     if (!intro_) introEndAt_ = 0;
     if (!config_.setupDone) wizard_ = 0;
@@ -272,6 +273,7 @@ void App::nextProfile(int step) {
     config_.profile = to;
     output_.setVolume(config_.sound ? float(config_.volume) / 100 : 0);
     output_.setVoiceVolume(float(config_.voiceVolume) / 100);
+    output_.voice().setTone(config_.voiceTone);
     usePersonality();
     if (const int i = catalog_.find(config_.lastRoom); i >= 0) choose(i);
     saveConfig();
@@ -340,6 +342,10 @@ void App::changeSetting(int row, int step) {
             pace_.reset();
             atOnce_ = 3;
             break;
+        case 29:
+            config_.voiceTone = config_.voiceTone + step > 8 ? -6 : config_.voiceTone + step < -6 ? 8 : config_.voiceTone + step;
+            output_.voice().setTone(config_.voiceTone);
+            break;
         case 28:
             if (!config_.weather) return askPlace();
             config_.weather = false, config_.place.clear(), config_.latitude = config_.longitude = 0;
@@ -364,6 +370,7 @@ void App::changeSetting(int row, int step) {
     }
     output_.setVolume(config_.sound ? float(config_.volume) / 100 : 0);
     output_.setVoiceVolume(float(config_.voiceVolume) / 100);
+    output_.voice().setTone(config_.voiceTone);
     saveConfig();
 }
 
@@ -729,6 +736,10 @@ void App::handleTouch(const Touch& t) {
             }
         }
         if (out) chipAt_ = -10;  // and touching nothing takes it away
+    } else if (screen_ == Screen::Avatar && placing_) {
+        AvatarView* v = castView(characterOf(selected_));
+        if (v && t.x < 610 && v->placeLips(t.x, t.y)) keepLips(*v), saveConfig();
+        return;
     } else if (screen_ == Screen::Avatar && castPage_ != 3) {
         const std::string mine = characterOf(selected_);
         if (touchCharacter(castView(mine.empty() ? config_.avatar : mine), t.x, t.y)) return;
@@ -1491,6 +1502,7 @@ void App::drawSettings(float a) {
         {tr("Reducción de ruido", "Noise reduction"), config_.quiet == Config::Quiet::Automatic ? echo_.quiet() ? tr("Automática (actuando)", "Automatic (at work)") : tr("Automática", "Automatic") : yes(config_.quiet == Config::Quiet::On), -1},
         {tr("Perfil de rendimiento", "Performance profile"), config_.pace == Config::Pace::Automatic ? tr("Automático (60 fps)", "Automatic (60 fps)") : config_.pace == Config::Pace::Quality ? tr("Calidad", "Quality") : tr("Ahorro (30 fps)", "Saving (30 fps)"), -1},
         {tr("El tiempo de tu ciudad", "Your town's weather"), config_.weather ? config_.place : weather_.busy() ? tr("Buscando…", "Looking…") : "No", -1},
+        {tr("Tono de la voz de Muse", "Tone of Muse's voice"), config_.voiceTone ? format("%+.0f", double(config_.voiceTone)) + (config_.voiceTone > 0 ? tr(" más aguda", " higher") : tr(" más grave", " lower")) : tr("El suyo", "Its own"), -1},
     };
     const int total = int(settingRows_.size()), at = int(std::find(settingRows_.begin(), settingRows_.end(), setting_) - settingRows_.begin());
     settingTop_ = std::clamp(settingTop_, std::max(0, at - kSettingRows + 1), std::min(at, std::max(0, total - kSettingRows)));

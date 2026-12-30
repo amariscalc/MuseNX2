@@ -2,6 +2,15 @@
 
 None of these versions has been run on a Nintendo Switch 2 yet: all are previews. What was tried, and how, is in each release's `test-results.txt`.
 
+## 0.7.1 (preview)
+
+After seeing 0.7.0 on a Switch 2, where videos, the original Muse, the frosted glass and the weather work.
+
+- **Characters with white on them come out whole.** Muse's own look comes on a plain white background, and a white belly that touches the edge of the picture was taken for it. The background is now walked from the top and the sides, by wide paths only, and each picture remembers the last one, so that nothing opens and closes inside the character.
+- When much of the character is nearly white, its version on black, which the account offers too, is asked for.
+- **A mouth for characters of one piece.** Muse's clips have none that speaks. In *Avatars › Size and place › Mouth when it speaks*, touch where it is: it is found again in each picture, moves with the head and opens with the sound of the voice.
+- *Settings › Conversation › Tone of Muse's voice*: from -6 to +8 semitones. It is a change of tone made in the console, and imitates nobody; which voice it is, is still chosen in the Muse app.
+
 ## 0.7.0 — Aurora Companion
 
 ### Conversation
