@@ -120,7 +120,7 @@ void ModelView::update(float dt, const Now& n) {
 
 bool ModelView::draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, float height, float alpha, float light, Rect& bounds) {
     if (!ready()) return false;
-    if (!stage_) stage_ = model::Stage::make(renderer);
+    if (!stage_) stage_ = model::Stage::make(renderer, gpu_);
     const float tall = model_.high.y - model_.low.y, wide = std::max(model_.high.x - model_.low.x, tall * .5f);
     // Room over its head and at its sides, for whoever jumps or opens the arms.
     const float up = 1.34f, across = std::max(1.f, wide / tall) * 1.30f;
@@ -131,6 +131,11 @@ bool ModelView::draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, f
     const float pixels = height * up * canvas.scale();
     const int h = std::clamp(int(std::ceil(pixels * 1.5f / 64)) * 64, 256, 1280), w = std::clamp(int(float(h) * across / up / 32) * 32, 128, 1536);
     SDL_Texture* t = stage_->draw(renderer, model_, *pose_, light_, eye, w, h);
+    if (!t && gpu_) {  // it opened, and then it could not: the processor takes it from here
+        logf("3D: %s could not draw it: the processor does", stage_->name());
+        gpu_ = false, stage_ = model::Stage::make(renderer, false);
+        t = stage_->draw(renderer, model_, *pose_, light_, eye, w, h);
+    }
     if (!t) return error_ = "it cannot be drawn", false;
     const float high = height * up, broad = high * float(w) / float(h), top = y - high * (1 - .06f / up);
     int tw = 1, th = 1;

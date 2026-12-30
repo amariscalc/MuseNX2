@@ -55,7 +55,7 @@ private:
     std::unique_ptr<model::Stage> stage_;
     SDL_Thread* thread_ = nullptr;
     std::atomic<bool> loaded_{false};
-    bool settled_ = false;
+    bool settled_ = false, gpu_ = true;
     std::vector<Track> tracks_;
     std::vector<Swing> swings_;
     model::Light light_;

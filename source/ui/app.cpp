@@ -988,10 +988,11 @@ void App::updateReport() {
         const bool has = media::makeHardwareDecoder() != nullptr;
         report_.set("decoder_hw", has ? Status::Pending : Status::Unsupported, has ? tr("Y lo prueba", "Y tries it") : "");
     }
-    if (output_.isOpen())
+    if (output_.isOpen()) {
         if (const std::string where = platform::audioOutput(); !where.empty()) report_.set("audio_device", Status::Available, where);
         report_.set("audio_out", output_.callbacks() > 10 ? Status::Available : Status::Pending,
                     std::string(SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?") + format(", 48 kHz, %.0f ms", output_.latency() * 1000));
+    }
     switch (microphone_.state()) {
         case audio::Microphone::State::Recording:
             report_.set("microphone", microphone_.frames() ? Status::Available : Status::Pending,
