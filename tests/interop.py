@@ -168,6 +168,62 @@ class Whole(Caller):
         if req.path == "/v1/noise?vm_id=vm%201": self.paths.append(req.path); return None
         return await super().http(conn, req)
     async def ws(self, ws): await (Caller.ws if "app_id" in ws.request.path else Muse.ws)(self, ws)
+class Sleeper:
+    """The mock of the edge and the API before a VM that is suspended: 502 until somebody asks for it with POST /vm/wake, and
+    then for as long as it takes to resume. `answer` is what /vm/wake says; the pipe goes to the usual mock."""
+    def __init__(self, m, takes=2., answer=200, slow=0., headers=""): self.m, self.takes, self.answer, self.slow, self.headers, self.asked, self.up, self.knocks, self.cut = m, takes, answer, slow, headers, [], None, 0, 0
+    async def __aenter__(self):
+        self.back = serve(self.m.ws, "127.0.0.1", 0, process_request=self.m.http, compression=None); s = await self.back.__aenter__(); self.port = s.sockets[0].getsockname()[1]
+        self.front = await asyncio.start_server(self.one, "127.0.0.1", 0, ssl=GOOD); return self.front.sockets[0].getsockname()[1]
+    async def __aexit__(self, *_): self.front.close(); await self.back.__aexit__(None, None, None)
+    async def one(self, r, w):
+        now = asyncio.get_running_loop().time
+        try:
+            head = await r.readuntil(b"\r\n\r\n"); first = head.split(b"\r\n")[0].decode()
+            if first.startswith("POST /vm/wake"):
+                n = int(next(l.split(b":")[1] for l in head.split(b"\r\n") if l.lower().startswith(b"content-length"))); body = json.loads(await r.readexactly(n)); await asyncio.sleep(self.slow)
+                if r.at_eof(): self.cut += 1; w.close(); return   # whoever asked has gone before the answer
+                self.asked.append((now(), body, b"Bearer ACCESS-1" in head)); code = self.answer.pop(0) if isinstance(self.answer, list) else self.answer
+                if code == 200 and not self.up: self.up = now() + self.takes
+                w.write(f"HTTP/1.1 {code} x\r\nContent-Length: 2\r\n{self.headers}Connection: close\r\n\r\n{{}}".encode()); await w.drain(); w.close(); return
+            if "/v1/noise" in first and not (self.up and now() > self.up): self.knocks += 1; w.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); await w.drain(); w.close(); return
+            br, bw = await asyncio.open_connection("127.0.0.1", self.port); bw.write(head)
+            async def pipe(a, b):
+                try:
+                    while d := await a.read(65536): b.write(d); await b.drain()
+                except Exception: pass
+                b.close()
+            await asyncio.gather(pipe(r, bw), pipe(br, w))
+        except Exception: w.close()
+async def sleepers():
+    m = Muse(); s = Sleeper(m, takes=2, slow=.4)
+    async with s as port: out, err = await probe("link", TMP / "ca.pem", port, 12)
+    check("asleep: a VM that is suspended is woken, and the session opens with nobody touching a phone", s.cut == 0 and len(s.asked) == 1 and s.asked[0][1] == {"vm_id": "vm 1"} and s.asked[0][2] and "session open" in out)
+    m = Whole(); m.asked, m.chats = [], []; s = Sleeper(m, takes=5)
+    async with s as port: out, err = await probe("asleep", TMP / "ca.pem", port, 9)
+    check("asleep: the application says so, and then it is there", "session open" in out)
+    if os.environ.get("SHOTS"): [shutil.copy(f, os.environ["SHOTS"]) for f in (TMP / "data").glob("link-*.bmp")]
+    m = Muse(); s = Sleeper(m, answer=404)
+    async with s as port: out, err = await probe("link", TMP / "ca.pem", port, 9)
+    check("asleep: with no wake for it, it is asked once and not again and again", len(s.asked) == 1 and s.knocks >= 2 and "session open" not in out)
+    m = Muse(); s = Sleeper(m, answer=429, headers="Retry-After: 600\r\n")
+    async with s as port: out, err = await probe("link", TMP / "ca.pem", port, 6)
+    check("asleep: a limit is respected", len(s.asked) == 1)
+    m = Caller(""); s = Sleeper(m, takes=14)
+    async with s as port: out, err = await probe("call", TMP / "ca.pem", port, 24)
+    check("asleep: a conversation waits for a VM that takes 14 s to resume", len(s.asked) == 1 and len(m.calls) == 1 and value(out, "end") != "unreachable")
+async def leaving():
+    """The application ends in the middle of something. None of its threads stays, and it does not take long."""
+    async def leave(what, s, seconds, name, was):
+        async with s as port: out, err = await probe("leave", TMP / "ca.pem", port, seconds, what)
+        ms = int(value(out, "left") or 99999); check(f"leaving {name}: {ms} ms, and nothing stays", ms < 2500 and was in value(out, "was") and int(value(out, "threads") or 99) <= 2)
+        if ms >= 2500 or was not in value(out, "was") or int(value(out, "threads") or 99) > 2: print(out, err[-900:])
+    def whole(plan=""): m = Whole(plan); m.asked, m.chats = [], []; return m
+    await leave("call", Sleeper(whole(), takes=-1), 1.5, "in a conversation", "open talking")
+    s = Sleeper(whole(), takes=60, slow=8); await leave("link", s, .8, "while the link asks to wake its Muse", "connecting")
+    await leave("call", Sleeper(whole(), takes=60), 1.5, "while a call waits for a Muse that sleeps", "waking")
+    m = whole(); s = Sleeper(m); s.up = 0; await leave("video", s, .4, "with a video, just connected", "")
+    m = whole("quiet"); s = Sleeper(m); s.up = 0; await leave("call", s, 0, "in the first instant of a call", "talking")
 async def way_out():
     data = TMP / "stuck"; data.mkdir(exist_ok=True); e = dict(os.environ, MUSENX2_DATA=str(data)); t = asyncio.get_event_loop().time()
     p = await asyncio.create_subprocess_exec(PROBE, "stuck", str(ROOT / "assets/certs/ca.pem"), "0", "0", env=e, stderr=subprocess.DEVNULL); code = await asyncio.wait_for(p.wait(), 10)
@@ -289,6 +345,8 @@ def pair_phone(port, tokens, result, code=None, pipe=None):
         for _ in range(12): b.pump()
     except Exception as e: result["error"] = repr(e)
 async def main():
+    if os.environ.get("ONLY"):  # one group, while something is being made
+        await globals()[os.environ["ONLY"]](); print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)
     check("TLS: a good certificate is taken", (await tls(GOOD)).startswith("ok TLSv1.2"))
     check("TLS: another name is refused", "refused certificate" in await tls(files("n.pem", cert(["evil.example"], CA))))
     check("TLS: an expired certificate is refused", "refused certificate" in await tls(files("e.pem", cert(HOSTS, CA, (-30, -1)))))
@@ -406,6 +464,8 @@ async def main():
     check("weather: a town is found, and its sky comes", value(out, "place") == "1 Madrid, ES" and value(out, "sky") == "snow real 8.5" and value(out, "none") == "0"); asked = [p for p in m.seen if isinstance(p, str) and "forecast" in p]
     check("weather: what goes out is a position to ten kilometres and nothing else", asked == ["/v1/forecast?latitude=40.4&longitude=-3.7&current=temperature_2m,weather_code"] and "Madrid" not in err)
     await way_out()
+    await sleepers()
+    await leaving()
     await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)
 def ph_has(ph): return False

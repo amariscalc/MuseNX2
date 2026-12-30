@@ -19,6 +19,12 @@ double Backoff::afterSession(double seconds) {
     return grown(kHealthyWait);
 }
 
+double Backoff::whileAsleep() {
+    // 3, 3, 4, 5... up to 10 s in the first three minutes. After them it is a failure as any other.
+    if (asleep_ >= 24) return afterFailure();
+    return grown(std::min(10., 3. + .5 * std::max(0, asleep_++ - 1)));
+}
+
 double Backoff::afterLimit(double retryAfter) {
     step();
     return grown(std::clamp(retryAfter, 30., 3600.));

@@ -8,9 +8,15 @@
 #include "muse/api.h"
 #include "muse/noise_link.h"
 #include "muse/transport.h"
+#include "muse/waker.h"
 
 namespace mnx::muse {
+// How far a connection has come. What fails, fails in the phase where it was.
+enum class LinkPhase { Rest, Token, Account, Edge, Secure, Register, Open };
 struct LinkInfo {
+    LinkPhase phase = LinkPhase::Rest;
+    std::deque<std::pair<double, std::string>> journal;  // the last steps, and when (monotonic()), to look into what failed
+    int links = 0;                                       // the times that it has been registered
     std::string step;      // what it is doing or did last, for the diagnostics
     std::string museName;  // once registered
     int lastHttp = 0;
@@ -36,6 +42,8 @@ public:
     bool send(const std::vector<uint8_t>& message) override;
     bool receive(std::vector<uint8_t>& message) override;
     LinkInfo info() const;
+    static const char* phaseName(LinkPhase p);
+    void setWaker(Waker* waker) { waker_ = waker ? waker : &own_; }  // before it starts
 
     // Copies a file that Muse has in its VM (GET /fs/raw/ in parts, as the SDK's muse_apps_vm.c) to `to`. One at a time:
     // false when there is another, or no link. fetched() gives its end, with an error unless it is whole.
@@ -53,10 +61,17 @@ public:
     static bool cleanPath(const std::string& path, std::string& out);  // no "..", percent-encoded
 
 private:
+    Waker own_;
+    Waker* waker_ = &own_;
+    void phase(LinkPhase p);
     void run();
     void step(const std::string& what);
     void finish(LinkError why, double retry = 0);
-    bool talk(const Vm& vm, const Secrets& secrets);
+    struct Unreached {
+        int status = 0;  // what the edge said: 502, 503 or 504
+        double retryAfter = -1;
+    };
+    bool talk(const Vm& vm, Unreached& far);
     enum class Heard { Go, Removed, Refused };
     Heard hear(const std::string& json);
 
@@ -68,7 +83,7 @@ private:
     mutable Mutex mutex_;
     Status status_ = Status::Down;       // under mutex_, to `out_`
     LinkError why_ = LinkError::None;
-    double retry_ = 0, wokeAt_ = -100;
+    double retry_ = 0;
     LinkInfo info_;
     std::deque<Bytes> in_, out_;
 

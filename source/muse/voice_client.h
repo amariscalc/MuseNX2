@@ -12,6 +12,7 @@
 #include "muse/noise_link.h"
 #include "muse/vault.h"
 #include "muse/voice_protocol.h"
+#include "muse/waker.h"
 
 namespace mnx::muse {
 // A conversation with Muse by voice: its own connection to the VM (as Meta's client does it, apart from the control
@@ -20,7 +21,7 @@ namespace mnx::muse {
 class VoiceClient {
 public:
     enum class State { Off, Connecting, Live, Ending };
-    enum class End { None, User, Muse, Idle, Limit, Unpaired, Refused, Unreachable, Lost };
+    enum class End { None, User, Muse, Idle, Limit, Unpaired, Refused, Unreachable, Lost, Asleep };
     struct Options {
         bool halfDuplex = true;                         // the microphone rests while Muse sounds, or it would hear itself
         double idle = 45, longest = 900;                // seconds with nothing said, and in all
@@ -29,6 +30,7 @@ public:
         double offline = 60;                            // seconds that it waits for a network that went away
         std::string thread;                             // goes on with this conversation, if Muse still has it
         double steady = 20;                             // a call that lasted this long was a good one: its tries begin again
+        double asleep = 100;                            // seconds that it waits for a Muse that is being woken
         int tries = 3;                                  // calls again, one after another, before it gives up
     };
     struct Info {
@@ -36,6 +38,7 @@ public:
         End end = End::None;
         std::string step;             // for the screen and the log; never a secret, nor what is said
         bool gated = false, held = false, working = false;
+        bool waking = false;          // its Muse was suspended, and it is being waited for
         int calls = 0, again = 0, advisories = 0;
         uint64_t sent = 0, quiet = 0, dropped = 0, received = 0;  // blocks of 40 ms up (quiet: of silence); samples down
         double readySeconds = 0;      // from the start to a call that is admitted
@@ -47,6 +50,7 @@ public:
 
     VoiceClient(Vault& vault, const net::Trust& trust, audio::Voice& voice);
     ~VoiceClient();
+    void setWaker(Waker* waker) { waker_ = waker ? waker : &own_; }  // before it starts
 
     bool start(const Options& options);  // false while there is another
     void hangUp();                       // says goodbye to Muse in the background; State::Off tells when it is done
@@ -62,7 +66,10 @@ public:
     static const char* endName(End end);
 
 private:
-    enum class Outcome { Over, Again };
+    Waker own_;
+    Waker* waker_ = &own_;
+    Waker::Answer woke_ = Waker::Answer::Asked;
+    enum class Outcome { Over, Again, Asleep };
     void run();
     Outcome call(const std::string& thread, std::string& next);
     bool admit(Vm& vm, Outcome& outcome);

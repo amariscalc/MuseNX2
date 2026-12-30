@@ -28,6 +28,7 @@ const char kGuide[] =
 std::unique_ptr<muse::Transport> App::connectWith(std::unique_ptr<muse::Transport> given, bool live) {
     if (given || !live) return given;
     auto real = std::make_unique<muse::WifiTransport>(vault_, trust_, [this] { return commands_.describe("MuseNX2", MUSENX2_VERSION); });
+    real->setWaker(&waker_);
     link_ = real.get();
     return real;
 }
@@ -111,6 +112,7 @@ void App::updateMuse() {
     if (refused != config_.radioRefused) config_.radioRefused = refused, saveConfig();
     promptBefore_ = pairing_.promptShown();
     if (!touching_) promptPress_ = promptBefore_;
+    if (session_.state() == muse::SessionState::Unpaired) waker_.forget();
     session_.setPaired(vault_.has());
     // Nothing waits for a network that is not there, and a pairing in progress has the credentials half changed.
     if (muse::Transport* t = session_.transport()) {
@@ -300,6 +302,8 @@ std::string App::reportText(bool json) {
         out += "room " + v->room().id + line + (p->fallbackReason().empty() ? "" : ", fallback: " + p->fallbackReason()) + "\n";
     }
     for (const std::string& p : catalog_.problems) out += "room not loaded: " + p + "\n";
+    if (link_)
+        for (const auto& [when, what] : link_->info().journal) out += format("link, %.0f s ago: ", net::monotonic() - when) + what + "\n";
     std::snprintf(line, sizeof line, "events dropped %u, hardware decoder failures %d\n", unsigned(bus_.dropped()), media::hardwareFailures());
     return hideNetwork(out + line);
 }
@@ -347,7 +351,7 @@ void App::drawMuse(float a) {
                                  token ? tr("Cambiar SDK token", "Change SDK token") : tr("Poner SDK token", "Set SDK token"), code ? tr("Cambiar código del puente", "Change bridge code") : tr("Código del puente", "Bridge code"), tr("Reintentar conexión", "Try to connect again"),
                                  forgetAsked_ ? tr("¿Seguro? Pulsa otra vez", "Sure? Press again") : tr("Olvidar emparejamiento", "Forget pairing")};
     for (int i = 0; i < 5; i++)
-        button({left.x + 40, left.y + 302 + float(i) * 49, left.w - 80, 42}, names[i], kPair + i, i == (!token ? 1 : !code && !paired ? 2 : 0), i == 4 && !paired ? a * .45f : a, museRow_ == i);
+        button({left.x + 40, left.y + 302 + float(i) * 49, left.w - 80, 42}, names[i], kPair + i, i == (paired ? 3 : !token ? 1 : !code ? 2 : 0), i == 4 && !paired ? a * .45f : a, museRow_ == i);
 
     if (state == Pair::Prompt) {
         const float beat = .5f + .5f * float(std::sin(now_ * 4));
@@ -373,6 +377,7 @@ void App::drawMuse(float a) {
         bridgeLine = tr("Conectado", "Connected");
         if (said.size() >= 4) bridgeLine += "  ·  v" + said[0] + "  ·  " + said[1] + " dBm  ·  " + format("%.0f KB", std::atof(said[3].c_str()) / 1024) + (said.size() > 4 && said[4] == "brief" ? tr("  ·  olvidará el Wi-Fi", "  ·  it will forget the Wi-Fi") : "");
     }
+    if (paired && !busy && state != Pair::Failed) return drawLink(right, link, a);
     struct Step {
         bool done, now;
         std::string title, text, more;
@@ -411,6 +416,44 @@ void App::drawMuse(float a) {
     if (!pairing_.detail().empty() && pairing_.detail() != "code") line += "  (" + pairing_.detail() + ")";
     canvas_.text(right.x + 30, right.y + 500, line, Font::Bold, 18, (busy ? accent_ : kMuted).alpha(a), Align::Left, right.w - 60);
     if (!link.step.empty()) canvas_.text(right.x + 30, right.y + 527, link.step, Font::Regular, 15, kMuted.alpha(a), Align::Left, right.w - 60);
+    drawHints({{"A", tr("Elegir", "Choose")}, {"B", tr("Habitaciones", "Rooms")}, {"L R", tr("Secciones", "Sections")}}, a);
+}
+
+// Paired, what matters is how far the link comes: each phase, the one where it is, and what was said there.
+void App::drawLink(const Rect& right, const muse::LinkInfo& link, float a) {
+    using P = muse::LinkPhase;
+    const muse::Waker::View wake = waker_.view();
+    const bool open = session_.state() == muse::SessionState::Open;
+    const int at = !network_.up ? 0 : open ? 6 : link.phase == P::Rest ? 1 : link.phase <= P::Account ? 1 : link.phase == P::Edge ? 2 : link.phase == P::Secure ? 3 : 4;
+    const muse::VoiceClient::Info v = voice_.info();
+    const struct { const char* title; std::string text; } rows[] = {
+        {tr("Red de la consola", "The console's network"), network_.up ? network_.wifi ? format("Wi-Fi %.0f/3", double(network_.bars)) : "LAN" : tr("Sin conexión", "Offline")},
+        {tr("Tu cuenta", "Your account"), link.pairAgain ? tr("Muse no acepta las credenciales: empareja otra vez", "Muse does not take the credentials: pair again") : at > 1 ? tr("Credenciales aceptadas", "Credentials taken") : link.lastHttp ? "HTTP " + std::to_string(link.lastHttp) : tr("Comprobando…", "Checking…")},
+        {tr("Tu Muse", "Your Muse"), at > 2 ? wake.woken ? format(tr("Despierto. Tardó %.0f s", "Awake. It took %.0f s"), wake.took) : tr("Despierto", "Awake")
+                                     : wake.asleep ? wake.canWake ? format(tr("Dormido: se le está despertando, %.0f s", "Asleep: it is being woken, %.0f s"), wake.since) : tr("Dormido. Ábrelo en la app Muse", "Asleep. Open it in the Muse app") : ""},
+        {tr("Enlace cifrado", "Encrypted link"), at > 3 ? link.tls.version + ", Noise XX" : ""},
+        {tr("Registro en Muse", "Registered with Muse"), open ? link.museName.empty() ? tr("Hecho", "Done") : link.museName : ""},
+        {tr("Conversación", "Conversation"), v.calls ? format(tr("Respuesta en %.0f ms", "Answer in %.0f ms"), std::max(0., v.replyMs)) + ", " + std::to_string(v.calls) + (v.calls == 1 ? tr(" llamada", " call") : tr(" llamadas", " calls")) : v.end != muse::VoiceClient::End::None ? talkEnd(v.end) : open ? tr("Lista. X en una habitación", "Ready. X in a room") : ""},
+    };
+    canvas_.text(right.x + 30, right.y + 40, tr("Conexión con Muse", "Link to Muse"), Font::Bold, 23, kWhite.alpha(a));
+    for (int i = 0; i < 6; i++) {
+        const bool done = i < at && !(i == 1 && link.pairAgain), now = i == at && !open;
+        const float y = right.y + 88 + float(i) * 58;
+        const Color tone = done ? kMint : now ? link.pairAgain || (wake.asleep && !wake.canWake) ? Color{1, .47f, .50f, 1} : accent_ : Color{.40f, .46f, .56f, 1};
+        if (i < 5) canvas_.round({right.x + 47, y + 16, 2, 28}, 1, tone.alpha(.5f * a), tone.alpha(.5f * a));
+        if (now) canvas_.glow(right.x + 48, y, 30, 30, tone.alpha((.25f + .25f * float(std::sin(now_ * 4))) * a));
+        canvas_.ellipse(right.x + 48, y, 12, 12, tone.alpha(a), tone.alpha(a));
+        if (done) canvas_.stroke({{right.x + 42, y}, {right.x + 46.5f, y + 4.5f}, {right.x + 54, y - 4}}, 2.4f, Color{.03f, .07f, .12f, a}, Color{.03f, .07f, .12f, a});
+        canvas_.text(right.x + 78, y, rows[i].title, Font::Bold, 18, (i <= at ? kWhite : kMuted).alpha(a));
+        canvas_.text(right.x + right.w - 30, y, rows[i].text, Font::Regular, 16, kMuted.alpha(a), Align::Right, 380);
+    }
+    canvas_.text(right.x + 30, right.y + 444, tr("Últimos pasos", "Last steps"), Font::Bold, 15, kMuted.alpha(a));
+    const double now = net::monotonic();
+    for (size_t k = 0; k < std::min<size_t>(3, link.journal.size()); k++) {
+        const auto& [when, what] = link.journal[link.journal.size() - 1 - k];
+        canvas_.text(right.x + 30, right.y + 470 + float(k) * 24, format(tr("hace %.0f s", "%.0f s ago"), now - when), Font::Regular, 14, kMuted.alpha(a * .8f));
+        canvas_.text(right.x + 130, right.y + 470 + float(k) * 24, hideNetwork(what), Font::Regular, 14, kMuted.alpha(a), Align::Left, right.w - 160);
+    }
     drawHints({{"A", tr("Elegir", "Choose")}, {"B", tr("Habitaciones", "Rooms")}, {"L R", tr("Secciones", "Sections")}}, a);
 }
 

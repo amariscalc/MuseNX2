@@ -27,6 +27,7 @@ std::string App::talkEnd(Client::End end) const {
         case E::Unpaired: return tr("Primero hay que emparejar, en Muse", "Pair first, in Muse");
         case E::Refused: return tr("Muse no ha aceptado la llamada", "Muse did not take the call");
         case E::Unreachable: return tr("No se llega a Muse", "Muse cannot be reached");
+        case E::Asleep: return waker_.view().canWake ? tr("Tu Muse sigue dormido. Prueba en un minuto", "Your Muse is still asleep. Try in a minute") : tr("Tu Muse duerme y no se deja despertar desde aquí: abre la app Muse", "Your Muse is asleep and cannot be woken from here: open the Muse app");
         case E::Lost: return tr("Se ha perdido la conversación", "The conversation was lost");
         default: return "";
     }
@@ -50,6 +51,7 @@ void App::toggleTalk() {
     o.idle = config_.hush, o.longest = config_.longest * 60;
     if (now_ - lastTalkAt_ < kSameTalk) o.thread = lastThread_;
     if (!voice_.start(o)) return say(tr("No se ha podido empezar", "It could not start"));
+    session_.retryNow();  // whoever wants to talk does not wait for the next try of the link
     talking_ = true;
     if (AvatarView* v = castView(characterOf(selected_)); v && v->speechless() && !v->lips().set() && !mouthSaid_) {
         mouthSaid_ = true;
@@ -81,7 +83,7 @@ void App::stopTalking() {
          (unsigned long long)i.sent, (unsigned long long)i.quiet, (unsigned long long)i.dropped, (unsigned long long)output_.voice().gaps(), i.replyMs);
     const std::string why = talkEnd(i.end);
     if (!why.empty()) say(why);
-    if (i.end == Client::End::Lost || i.end == Client::End::Unreachable || i.end == Client::End::Refused) avatar_.apply(avatar::Trigger::Failed);
+    if (i.end == Client::End::Lost || i.end == Client::End::Unreachable || i.end == Client::End::Refused || i.end == Client::End::Asleep) avatar_.apply(avatar::Trigger::Failed);
     else if (!network_.up) avatar_.apply(avatar::Trigger::LinkLost);
     updateReport();
 }
@@ -303,6 +305,7 @@ void App::drawTalk(float hud) {
     drawVoiceBars(640, base - 10, 330, 46, live ? a : a * .35f);
     std::string line;
     if (i.state == Client::State::Ending) line = tr("Terminando…", "Ending…");
+    else if (i.waking) line = format(tr("Despertando a tu Muse…  %.0f s", "Waking your Muse…  %.0f s"), waker_.view().since);
     else if (!live) line = i.calls || i.again ? tr("Recuperando la conversación…", "Bringing the conversation back…") : tr("Llamando a Muse…", "Calling Muse…");
     else if (output_.voice().speaking()) line = push ? tr("Mantén A para interrumpir y hablar", "Hold A to cut in and speak") : tr("A interrumpe", "A cuts in");
     else if (muted_ || micFailed_) line = tr("Micrófono cerrado", "Microphone closed");

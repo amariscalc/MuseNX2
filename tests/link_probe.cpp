@@ -100,6 +100,25 @@ int main(int argc, char** argv) {
     if (mode == "stuck") {  // a way out that does not end: the program has to end all the same, and say where
         Guard g; g.begin(platform::dataPath(""), platform::dataPath("musenx2.log"), "t"); logOpen(platform::dataPath("musenx2.log").c_str()); g.steady(); Closing c(g, 1); c.begin(); c.step("a thing that never ends"); for (;;) SDL_Delay(100);
     }
+    if (mode == "leave") {  // the way out in the middle of something: leave CA PORT SECONDS call|link|video. How long it takes, and that nothing stays
+        struct Mic final : audio::CaptureDevice { Open open(std::string&) override { return Open::Ok; } void close() override { closed++; } int rate() const override { return 48000; } int channels() const override { return 1; } std::string name() const override { return "mock"; } bool read(std::vector<int16_t>& o) override { o.assign(480, 40); return true; } int closed = 0; };
+        const std::string what = argv[5]; SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t); double began = 0;
+        { muse::Vault v(platform::dataPath("vault.bin")); muse::Secrets q; q.access = "ACCESS-1", q.refresh = "REFRESH-1", q.savedAt = double(time(nullptr)); v.erase(); v.put(q); Config c; c.setupDone = true; c.intro = false; c.save(platform::dataPath("config.ini")); }
+        { ui::App a(r, clock, nullptr, std::make_unique<Mic>(), true); net::Trust::load(ca, a.trust()); a.trust().routes = trust.routes; auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto run = [&](double s) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); };
+          run(1); press(ui::Button::A); run(.6); if (what == "call") press(ui::Button::X); run(seconds); say("was " + std::string(muse::Session::name(a.session().state())) + (a.talking() ? " talking" : "") + (a.voice().info().waking ? " waking" : "")); began = clock.now(); }
+        say("left " + std::to_string(int((clock.now() - began) * 1000))); int threads = 0;
+#ifdef __linux__
+        if (FILE* f = std::fopen("/proc/self/status", "r")) { char l[200]; while (std::fgets(l, sizeof l, f)) std::sscanf(l, "Threads: %d", &threads); std::fclose(f); }
+#endif
+        SDL_Quit(); say("threads " + std::to_string(threads)); return 0;
+    }
+    if (mode == "asleep") {  // the application with a Muse that is suspended: what its owner sees. asleep CA PORT SECONDS
+        muse::Vault vault(platform::dataPath("vault.bin")); muse::Secrets q; q.access = "ACCESS-1", q.refresh = "REFRESH-1", q.savedAt = double(time(nullptr)); vault.put(q);
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
+        { Config c; c.setupDone = true; c.intro = false; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr, true); net::Trust::load(ca, a.trust()); a.trust().routes = trust.routes; auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };
+          using B = ui::Button; for (int i = 0; i < 3; i++) press(B::R); shot(3.5, "link-asleep.bmp"); shot(seconds, "link-awake.bmp"); say(std::string("session ") + muse::Session::name(a.session().state())); }
+        SDL_Quit(); return 0;
+    }
     if (mode == "bust") {  // the character of the folder in argv 4, while it speaks: MUSENX2_DATA has it in avatars/snowy
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
         { Config c; c.setupDone = true; c.intro = false; c.avatar = "snowy"; c.lastRoom = "0b-glasshouse"; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };

@@ -53,6 +53,8 @@ const std::vector<Plan>& plans() {
          {{"dns_api", S::Error, "No se encuentra api.muse.ai: revisa la red o el DNS.", "api.muse.ai is not found: check the network or the DNS."},
           {"dns_link", S::Error, "No se encuentra el servidor del enlace de Muse: revisa el DNS o los bloqueadores.", "The server of Muse's link is not found: check the DNS or the blockers."},
           {"tls_link", S::Error, "El servidor del enlace de Muse no responde ahora. Prueba más tarde.", "The server of Muse's link does not answer now. Try later."},
+          {"muse_wake", S::Error, "Tu Muse está suspendido y el servicio no deja despertarlo desde la consola. Abre la app Muse en el teléfono.", "Your Muse is suspended, and the service does not let the console wake it. Open the Muse app on the phone."},
+          {"link_phase", S::Error, "Muse ya no acepta estas credenciales: empareja otra vez.", "Muse no longer takes these credentials: pair again."},
           {"sdk_token", S::Pending, "Muse está al alcance. Falta el SDK token, en la sección Muse.", "Muse can be reached. The SDK token is missing, in the Muse section."},
           {"pairing", S::Pending, "Muse está al alcance. Falta emparejar, en la sección Muse.", "Muse can be reached. Pairing is left, in the Muse section."}},
          {"tls_api", "tls_link"}},

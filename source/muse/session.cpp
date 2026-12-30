@@ -92,6 +92,7 @@ void Session::update() {
         case Transport::Status::Open:
             if (state_ == SessionState::Connecting) {
                 openedAt_ = clock_.now();
+                backoff_.woke();
                 enter(SessionState::Open);
             }
             return;
@@ -105,6 +106,8 @@ void Session::update() {
         wait(backoff_.afterRefusal());
     else if (why == LinkError::Limited)
         wait(backoff_.afterLimit(transport_->retryAfter()));
+    else if (why == LinkError::Asleep)
+        wait(backoff_.whileAsleep());
     else if (wasOpen)
         wait(backoff_.afterSession(clock_.now() - openedAt_));
     else

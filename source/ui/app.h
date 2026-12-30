@@ -120,7 +120,9 @@ private:
     void updateRooms();
     void updateMuse();
     void addCommands();
+    muse::Waker waker_{[] { return double(SDL_GetPerformanceCounter() % 1000) / 1000; }};  // before the session and the voice
     std::unique_ptr<muse::Transport> connectWith(std::unique_ptr<muse::Transport> given, bool live);
+    void drawLink(const Rect& right, const muse::LinkInfo& link, float a);
     void nextRoom(int side);
     void wizardNext(int step);
     void startCheckup();

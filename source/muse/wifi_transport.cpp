@@ -12,7 +12,7 @@
 
 namespace mnx::muse {
 namespace {
-constexpr double kTokenAge = 3 * 3600, kHandshake = 20, kWakeEvery = 30, kCopySilence = 30;
+constexpr double kTokenAge = 3 * 3600, kHandshake = 20, kCopySilence = 30;
 constexpr size_t kCopyPart = 64 * 1024;
 constexpr size_t kMostRegister = 256 * 1024, kMostWaiting = 64;
 
@@ -88,6 +88,17 @@ void WifiTransport::step(const std::string& what) {
     logf("muse: %s", what.c_str());
     Lock lock(mutex_);
     info_.step = what;
+    info_.journal.emplace_back(net::monotonic(), what);
+    if (info_.journal.size() > 40) info_.journal.pop_front();
+}
+void WifiTransport::phase(LinkPhase p) {
+    Lock lock(mutex_);
+    info_.phase = p;
+    if (p == LinkPhase::Open) info_.links++;
+}
+const char* WifiTransport::phaseName(LinkPhase p) {
+    static const char* const names[] = {"at rest", "the token", "the account", "the way to Muse", "the secure link", "registering", "open"};
+    return names[size_t(p)];
 }
 
 void WifiTransport::finish(LinkError why, double retry) {
@@ -237,11 +248,13 @@ void WifiTransport::run() {
         Lock lock(mutex_);
         info_.pairAgain = true;
     };
+    phase(LinkPhase::Token);
     if (double(std::time(nullptr)) - vault_.get().savedAt > kTokenAge) {
         step("refreshing the token");
         if (api.refresh(vault_, node) == Api::Refresh::Refused) return refused(), finish(LinkError::Refused);
     }
     std::vector<Vm> vms;
+    phase(LinkPhase::Account);
     step("asking for the VM");
     int status = api.fetchVms(apiRoot(vault_.get().apiUrl), vault_.get().access, vms);
     if (status == 401 && !stop_) {
@@ -254,27 +267,23 @@ void WifiTransport::run() {
         info_.lastHttp = status;
         info_.pairAgain = false;
     }
-    if (status == 401 || status == 403) return finish(LinkError::Refused);
+    if (status == 401 || status == 403) return step("the account refused the token, HTTP " + std::to_string(status)), finish(LinkError::Refused);
     const Secrets secrets = vault_.get();
     const Vm* vm = chooseVm(vms, secrets.vmId);
     if (!vm || vm->session().empty()) {
         step(status ? "the account has no VM to connect to" : "the Muse API does not answer");
         return finish(LinkError::Unreachable);
     }
-    if (!talk(*vm, secrets)) {
-        // A 502, 503 or 504 is a VM that sleeps: ask for it once every 30 s at most.
-        int http;
-        {
-            Lock lock(mutex_);
-            http = info_.lastHttp;
-        }
-        if (http >= 502 && http <= 504 && net::monotonic() - wokeAt_ > kWakeEvery && !stop_) {
-            wokeAt_ = net::monotonic();
-            step("waking the VM");
-            double after;
-            const int woke = api.wake(apiRoot(secrets.apiUrl), secrets.access, vm->session(), after);
-            if (woke == 429 || (woke == 503 && after >= 0)) return finish(LinkError::Limited, std::max(after, 30.));
-        }
+    phase(LinkPhase::Edge);
+    Unreached far;
+    if (!talk(*vm, far) && far.status) {
+        // The edge does not reach it: it is suspended. It is asked for here, with the link still "connecting": whoever sees
+        // it down stops this thread, and the request with it. Until 0.8.0 that is what happened, and only the phone woke it.
+        step("your Muse is asleep (HTTP " + std::to_string(far.status) + "): asking to wake it");
+        const Waker::Answer said = waker_->unreachable(trust_, vault_, *vm, &stop_);
+        step(std::string("to wake it: ") + Waker::name(said));
+        if (far.retryAfter >= 0) finish(LinkError::Limited, far.retryAfter);
+        else finish(said == Waker::Answer::Asked || said == Waker::Answer::Held ? LinkError::Asleep : LinkError::Unreachable);
     }
     link_.close();
     copyEnd("the link closed");
@@ -290,6 +299,7 @@ WifiTransport::Heard WifiTransport::hear(const std::string& json) {
         const cJSON* error = cJSON_GetObjectItemCaseSensitive(j.get(), "error");
         if ((error && !cJSON_IsNull(error)) || cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j.get(), "ok"))) return Heard::Refused;
         step("registered with Muse");
+        phase(LinkPhase::Open);
         {
             Lock lock(mutex_);
             status_ = Status::Open;
@@ -307,23 +317,29 @@ WifiTransport::Heard WifiTransport::hear(const std::string& json) {
     return Heard::Go;
 }
 
-bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
+bool WifiTransport::talk(const Vm& vm, Unreached& far) {
+    const Secrets secrets = vault_.get();
     net::Response answer;
     std::string error;
-    if (!link_.open(trust_, noiseHost(secrets.noiseHost), vm, "", &stop_, [this](const std::string& s) { step(s); }, answer, error)) {
+    if (!link_.open(trust_, noiseHost(secrets.noiseHost), vm, "", &stop_, [this](const std::string& s) {
+            if (s.rfind("Noise", 0) == 0) phase(LinkPhase::Secure);
+            step(s);
+        }, answer, error)) {
         step("the VM's link did not open: " + error);
         {
             Lock lock(mutex_);
             info_.lastHttp = answer.status;
         }
         if (answer.status == 401 || answer.status == 403) finish(LinkError::Refused);
-        else if (answer.status == 429 || (answer.status == 503 && answer.retryAfter() >= 0)) finish(LinkError::Limited, answer.retryAfter());
+        else if (answer.status >= 502 && answer.status <= 504) far.status = answer.status, far.retryAfter = answer.retryAfter();
+        else if (answer.status == 429) finish(LinkError::Limited, answer.retryAfter());
         else finish(answer.status == 101 ? LinkError::Closed : LinkError::Unreachable);
         return false;
     }
     {
         Lock lock(mutex_);
         info_.lastHttp = 101;
+        info_.phase = LinkPhase::Register;
         info_.tls = link_.tls();
         info_.museName.clear();
     }
@@ -332,6 +348,7 @@ bool WifiTransport::talk(const Vm& vm, const Secrets& secrets) {
         finish(kind);
         return false;
     };
+    waker_->reached();
     const double end = net::monotonic() + kHandshake;
     me_ = 0;
     registerId_ = uuid();

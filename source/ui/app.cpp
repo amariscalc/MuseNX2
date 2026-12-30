@@ -51,6 +51,7 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
       vault_(platform::dataPath("vault.bin")),
       session_(connectWith(std::move(transport), live), clock, bus_, [] { return random100(1) / 100.0; }),
       pairing_(vault_, trust_, clock), avatarSync_(platform::dataPath("avatars/muse"), clock), microphone_(std::move(microphone), clock), voice_(vault_, trust_, output_.voice()), decoderTest_(clock), checkup_(clock, trust_), weather_(trust_), start_(clock.now()), accent_(kMint) {
+    voice_.setWaker(&waker_);
     logf("%s %s (%s) by %s on %s, firmware %s", MUSENX2_NAME, MUSENX2_VERSION, MUSENX2_RELEASE, MUSENX2_AUTHOR,
          platform::name(), platform::firmware().c_str());
     media::PictureLoader::shared = &loader_;
@@ -939,6 +940,16 @@ void App::updateReport() {
     const bool none = session_.state() == muse::SessionState::Unavailable;
     report_.set("muse", none ? Status::Unsupported : session_.state() == muse::SessionState::Open ? Status::Available : Status::Pending,
                 none ? tr("sin transporte", "no transport") : std::string(muse::Session::name(session_.state())) + (link_ && !link_->info().step.empty() ? ": " + link_->info().step : ""));
+    if (link_) {
+        const muse::LinkInfo l = link_->info();
+        const muse::Waker::View w = waker_.view();
+        const bool on = session_.state() == muse::SessionState::Open;
+        report_.set("link_phase", on ? Status::Available : l.pairAgain ? Status::Error : Status::Pending,
+                    std::string(muse::WifiTransport::phaseName(l.phase)) + ", HTTP " + std::to_string(l.lastHttp) + ", " + std::to_string(l.links) + " links, " + std::to_string(session_.tries()) + " tries");
+        report_.set("muse_wake", w.asleep && !w.canWake ? Status::Error : w.asleep || !w.http ? Status::Pending : Status::Available,
+                    !w.asks && !w.woken ? tr("no ha hecho falta despertarlo", "it did not need to be woken") : w.asleep ? format("asleep for %.0f s, asked %.0f times", w.since, double(w.asks)) + ", HTTP " + std::to_string(w.http) + format(", again in %.0f s", w.next)
+                                      : std::to_string(w.woken) + format(" times woken, the last in %.0f s", w.took));
+    }
     {
         const muse::VoiceClient::Info v = voice_.info();
         const std::string end = v.end == muse::VoiceClient::End::None ? "" : std::string(", ") + muse::VoiceClient::endName(v.end);
@@ -1102,9 +1113,9 @@ std::string App::sessionText() const {
         case muse::SessionState::Unavailable: return tr("Muse: aún no disponible", "Muse: not available yet");
         case muse::SessionState::Unpaired: return tr("Muse: sin emparejar", "Muse: not paired");
         case muse::SessionState::Offline: return tr("Muse: sin red", "Muse: offline");
-        case muse::SessionState::Connecting: return tr("Muse: conectando", "Muse: connecting");
+        case muse::SessionState::Connecting: return waker_.view().asleep ? tr("Muse: despertando", "Muse: waking") : tr("Muse: conectando", "Muse: connecting");
         case muse::SessionState::Open: return tr("Muse: conectado", "Muse: connected");
-        case muse::SessionState::Waiting: return tr("Muse: reintentando", "Muse: retrying");
+        case muse::SessionState::Waiting: return waker_.view().asleep ? waker_.view().canWake ? tr("Muse: despertando", "Muse: waking") : tr("Muse: dormido, abre la app Muse", "Muse: asleep, open the Muse app") : tr("Muse: reintentando", "Muse: retrying");
     }
     return "";
 }
@@ -1414,7 +1425,7 @@ void App::drawDiagnostics(float a) {
         {"ble_server", "Bluetooth LE: servidor propio", "Bluetooth LE: own server"}, {"card_speed", "Velocidad de la tarjeta", "The card's speed"}, {"audio_loop", "El micrófono oye el altavoz", "The microphone hears the speaker"}, {"startup", "Arranque", "Start"}, {"weather", "Meteorología", "Weather"},
         {"voice", "Conversación por voz", "Voice conversation"}, {"echo", "Cancelación de eco", "Echo cancellation"}, {"controllers", "Mandos", "Controllers"}, {"touch", "Pantalla táctil", "Touch screen"},
         {"gpu", "Dibujo (GPU)", "Drawing (GPU)"}, {"cpu", "CPU: decodificación", "CPU: decoding"}, {"stability", "Estabilidad", "Stability"},
-        {"link_setup", "Emparejamiento (núcleo del SDK)", "Pairing (the SDK's core)"}, {"muse", "Conexión con Muse", "Link to Muse"},
+        {"link_setup", "Emparejamiento (núcleo del SDK)", "Pairing (the SDK's core)"}, {"link_phase", "Fase de la conexión", "Phase of the link"}, {"muse_wake", "Despertar a tu Muse", "Waking your Muse"}, {"muse", "Conexión con Muse", "Link to Muse"},
         {"sdk_token", "SDK token", "SDK token"}, {"pairing", "Emparejamiento", "Pairing"}, {"vault", "Almacén cifrado", "Encrypted store"},
         {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"secure_keys", "Claves del chip", "Keys of the chip"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"last_run", "Cómo terminó la última vez", "How it ended the last time"}, {"safe_mode", "Modo seguro", "Safe mode"}, {"memory", "Memoria", "Memory"}, {"render", "Tiempo por imagen", "Time for each picture"}, {"budget", "Memoria de imágenes", "Pictures in memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
     const char* const tags[] = {tr("Disponible", "Available"), tr("No soportado", "Not supported"), tr("Por verificar", "To be verified"), "Error"};

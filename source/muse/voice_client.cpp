@@ -32,7 +32,7 @@ VoiceClient::~VoiceClient() {
 }
 
 const char* VoiceClient::endName(End e) {
-    static const char* const names[] = {"none", "user", "muse", "idle", "limit", "unpaired", "refused", "unreachable", "lost"};
+    static const char* const names[] = {"none", "user", "muse", "idle", "limit", "unpaired", "refused", "unreachable", "lost", "asleep"};
     return names[size_t(e)];
 }
 
@@ -118,6 +118,8 @@ bool VoiceClient::wait(double seconds) {
 void VoiceClient::run() {
     began_ = net::monotonic();
     std::string thread = options_.thread, next;
+    double sleptAt = -1;
+    woke_ = Waker::Answer::Asked;
     for (int failed = 0;;) {
         if (failed && !info().calls) thread.clear();  // Muse may not have that conversation any more: a new one
         const double at = net::monotonic();
@@ -146,6 +148,20 @@ void VoiceClient::run() {
             over(End::User, "hung up");
             break;
         }
+        if (o == Outcome::Asleep) {  // it is not a failure: a VM takes a while to resume
+            if (sleptAt < 0) sleptAt = net::monotonic();
+            const bool hopeless = woke_ == Waker::Answer::Refused || woke_ == Waker::Answer::Missing;
+            if (net::monotonic() - sleptAt > (hopeless ? options_.asleep / 4 : options_.asleep)) {
+                over(End::Asleep, "it did not wake");
+                break;
+            }
+            if (!wait(3)) {
+                over(End::User, "hung up");
+                break;
+            }
+            continue;
+        }
+        sleptAt = -1;
         failed = net::monotonic() - at > options_.steady && info().state == State::Live ? 1 : failed + 1;
         if (failed > options_.tries) {
             over(info().calls ? End::Lost : End::Unreachable, "it could not be recovered");
@@ -234,16 +250,19 @@ VoiceClient::Outcome VoiceClient::call(const std::string& thread, std::string& n
         if (answer.status == 401 || answer.status == 403) return over(End::Refused, "the VM refused the call");
         if (answer.status == 429) return over(End::Refused, "too many calls: wait a while");
         if (answer.status >= 502 && answer.status <= 504) {
-            step("waking the VM");
-            double after;
-            Api(trust_, &hang_).wake(apiRoot(secrets.apiUrl), secrets.access, vm.session(), after);
-            if (after > 0) wait(std::min(after, 30.));
-        } else {
-            step("the VM's link did not open: " + error);
+            note([](Info& x) { x.waking = true; });
+            step("your Muse is asleep (HTTP " + std::to_string(answer.status) + "): asking to wake it");
+            const Waker::Answer said = waker_->unreachable(trust_, vault_, vm, &hang_);
+            if (said != Waker::Answer::Held) woke_ = said;
+            step(std::string("to wake it: ") + Waker::name(said));
+            return Outcome::Asleep;
         }
+        step("the VM's link did not open: " + error);
         return Outcome::Again;
     }
 
+    waker_->reached();
+    note([](Info& x) { x.waking = false; });
     VoiceProtocol protocol(uuid(), vault_.nodeId(), thread);
     const double started = unixTime();
     step("calling");

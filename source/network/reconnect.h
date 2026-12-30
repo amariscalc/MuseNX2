@@ -17,13 +17,15 @@ public:
     double afterRefusal();                       // 401 or 403: never faster than the floor
     double afterSession(double secondsItLasted);  // a session that opened and then ended
     double afterLimit(double retryAfterSeconds);  // 429, or 503 with Retry-After
-    void reset() { failures_ = 0; }
+    double whileAsleep();                        // it was asked to wake: soon at first, as it takes some seconds
+    void reset() { failures_ = 0, asleep_ = 0; }
+    void woke() { asleep_ = 0; }
     int failures() const { return failures_; }
 
 private:
     double step();
     double grown(double wait) { return wait + wait / 4 * random_(); }
     std::function<double()> random_;
-    int failures_ = 0;
+    int failures_ = 0, asleep_ = 0;
 };
 }  // namespace mnx::net

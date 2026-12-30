@@ -5,7 +5,7 @@
 #include <vector>
 
 namespace mnx::muse {
-enum class LinkError { None, Unreachable, Refused, Limited, Closed };
+enum class LinkError { None, Unreachable, Refused, Limited, Closed, Asleep };  // Asleep: it was asked to wake, and takes a while
 
 // The control link to Muse, as a session sees it: whole messages, already encrypted below. The Wi-Fi transport of the
 // SDK's Linux client (WebSocket, TLS and Noise XX) is 0.2.0's work; until then the application has none and says so.
