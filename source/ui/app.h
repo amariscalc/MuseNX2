@@ -12,6 +12,7 @@
 #include "avatar/pack.h"
 #include "core/config.h"
 #include "core/events.h"
+#include "core/guard.h"
 #include "diagnostics/checkup.h"
 #include "diagnostics/report.h"
 #include "muse/avatar_sync.h"
@@ -36,7 +37,7 @@ class App {
 public:
     // With `live`, and no transport given, it makes the real one, which connects once the console is paired.
     App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Transport> transport,
-        std::unique_ptr<audio::CaptureDevice> microphone, bool live = false);
+        std::unique_ptr<audio::CaptureDevice> microphone, bool live = false, Guard* guard = nullptr);
     ~App();
     App(const App&) = delete;
     App& operator=(const App&) = delete;
@@ -64,6 +65,10 @@ public:
     const muse::Commands& commands() const { return commands_; }
     bool talking() const { return talking_; }
     bool demo() const { return demo_; }
+    bool companion() const { return companion_; }
+    bool companionListening() const { return listening_; }
+    void setCompanion(bool on);
+    bool safe() const { return safe_; }
     // How long the main loop may rest after a picture: nobody is there, and nothing moves fast.
     double rest() const { return config_.sleepFps && !touching_ && !talking_ && !demo_ && (suspended_ || asleep_) ? 1. / config_.sleepFps : 0; }
     muse::VoiceClient& voice() { return voice_; }
@@ -123,6 +128,11 @@ private:
     void drawTalk(float hud);
     void drawVoiceBars(float x, float y, float w, float h, float alpha);
     float talkLevel() const;
+    void updateCompanion(float dt);
+    void drawCompanion();
+    Rect cameraRect() const;
+    void mark(const std::string& what);
+    void learnFromLastStart();
     void toggleDemo();
     void updateDemo();
     void drawDemo(float a);
@@ -213,6 +223,8 @@ private:
 
     SDL_Renderer* renderer_;
     const Clock& clock_;
+    Guard* guard_;
+    bool safe_;
     Canvas canvas_;
     Sky sky_;
     Config config_;
@@ -252,6 +264,10 @@ private:
     Screen screen_ = Screen::Rooms;
     bool intro_ = true, full_ = false, running_ = true, suspended_ = false;
     double start_, now_ = 0, last_ = 0, screenAt_ = 0, introEndAt_ = -10, skyTime_ = 5.6, hudAt_ = -10;
+    bool companion_ = false, listening_ = false, listenFailed_ = false;
+    bool companionDone_ = false, steadySaid_ = false;
+    float near_ = 0;  // how near the camera is, 0 to 1
+    double companionAt_ = 0, chipAt_ = -10, saidAt_ = -1, heardAt_ = -1, calledAt_ = 0, mindAt_ = 0;
     bool demo_ = false;
     int demoLine_ = 0, demoStep_ = 0;
     double demoAt_ = 0, demoLong_ = 0, captionShown_ = 0;

@@ -155,6 +155,8 @@ void App::startCheckup() {
     if (talking_ || voice_.active()) return say(tr("Termina antes la conversación", "End the conversation first"));
     if (pairing_.state() != Pair::Closed) return say(tr("Cierra antes el emparejamiento", "Close the pairing first"));
     runChecks();
+    checkup_.mark = [this](const std::string& what) { mark(what); };
+    checkup_.partial = platform::dataPath("diagnostics.partial.txt");
     if (!checkup_.start(views_.empty() ? "" : views_[size_t(selected_)]->room().clip("loop", false))) return;
     checking_ = true;
     // The microphone opens for two seconds and is measured: only then, and the header shows it.
@@ -357,14 +359,16 @@ void App::drawMuse(float a) {
     }
     const bool busy = state != Pair::Closed && state != Pair::Failed && state != Pair::Paired;
     const bool bridge = busy && state != Pair::WaitingBridge;
-    std::string bridgeLine = !code ? tr("Elige «Código del puente»", "Choose “Bridge code”") : !busy ? tr("Código guardado. Elige «Emparejar»", "Code saved. Choose “Pair”") :
+    std::string bridgeLine = !code && !(busy && pairing_.native()) ? tr("Elige «Código del puente»", "Choose “Bridge code”") : !busy ? tr("Código guardado. Elige «Emparejar»", "Code saved. Choose “Pair”") :
                              pairing_.refused() && !bridge ? tr("Un puente tiene otro código: revisa el que has escrito", "A bridge has another code: check the one you typed") :
                              now_ - pairSince_ > 25 && !bridge ? tr("No aparece. ¿Está encendido y en esta misma red Wi-Fi?", "Not there. Is it on, and in this same Wi-Fi?") : tr("Buscando…", "Looking for it…");
-    if (bridge) {
+    if (busy && pairing_.native()) bridgeLine = tr("Con el Bluetooth de la consola (experimental)", "With the console's own Bluetooth (experimental)");
+    else if (busy && !pairing_.nativeWhy().empty() && !bridge) bridgeLine = tr("El de la consola no ha podido. Buscando un puente…", "The console's own could not. Looking for a bridge…");
+    else if (bridge) {
         std::vector<std::string> said(1);
         for (char c : pairing_.bridge()) c == '|' ? said.push_back("") : said.back().push_back(c);
         bridgeLine = tr("Conectado", "Connected");
-        if (said.size() == 4) bridgeLine += "  ·  v" + said[0] + "  ·  " + said[1] + " dBm  ·  " + format("%.0f KB", std::atof(said[3].c_str()) / 1024);
+        if (said.size() >= 4) bridgeLine += "  ·  v" + said[0] + "  ·  " + said[1] + " dBm  ·  " + format("%.0f KB", std::atof(said[3].c_str()) / 1024) + (said.size() > 4 && said[4] == "brief" ? tr("  ·  olvidará el Wi-Fi", "  ·  it will forget the Wi-Fi") : "");
     }
     struct Step {
         bool done, now;
@@ -375,7 +379,7 @@ void App::drawMuse(float a) {
          tr("O deja sdk_token.txt en /switch/MuseNX2/: se guarda cifrado y se borra.", "Or leave sdk_token.txt in /switch/MuseNX2/: it is kept encrypted and deleted.")},
         {bridge || paired, token && !paired && !bridge, tr("Puente Bluetooth", "Bluetooth bridge"),
          code ? tr("Enciéndelo en la misma red: se encuentran solos. Solo para emparejar.", "Turn it on in the same network: they find each other. It is only for pairing.") :
-                tr("Una placa ESP32-S3 o un Linux. Escribe una vez el código que muestra.", "An ESP32-S3 board or a Linux. Type once the code that it shows."),
+                tr("Otro móvil Android con la app puente, un Mac, un Linux o una placa ESP32-S3.", "Another Android phone with the bridge app, a Mac, a Linux or an ESP32-S3 board."),
          bridgeLine},
         {paired, bridge, tr("App Muse del teléfono", "The phone's Muse app"),
          tr("Settings › Devices, con «Allow community devices» activado.", "Settings › Devices, with “Allow community devices” on."),

@@ -1,7 +1,9 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include <SDL2/SDL.h>
 
+#include "core/guard.h"
 #include "core/log.h"
+#include "core/version.h"
 #include "platform/platform.h"
 #include "ui/app.h"
 
@@ -19,7 +21,10 @@ int fail(const char* what) {
 int main(int, char**) {
     using namespace mnx;
     const bool assets = platform::init();
+    Guard guard;
+    guard.begin(platform::dataPath(""), platform::dataPath("musenx2.log"), MUSENX2_VERSION);  // before the log begins again
     logOpen(platform::dataPath("musenx2.log").c_str());
+    guard.step("graphics");
     if (!assets) logf("the application's files do not open");
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
@@ -32,7 +37,7 @@ int main(int, char**) {
     {
         SystemClock clock;
         ui::InputReader reader;
-        ui::App app(renderer, clock, nullptr, audio::makeCaptureDevice(), true);
+        ui::App app(renderer, clock, nullptr, guard.safe() ? nullptr : audio::makeCaptureDevice(), true, &guard);
         for (int n = 0;; n++) {
             const double began = clock.now();
             if (!app.frame(reader.read(1920, 1080))) break;
@@ -42,6 +47,7 @@ int main(int, char**) {
             if (left > .002) SDL_Delay(Uint32(left * 1000));
         }
     }
+    guard.end();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     logf("closed");

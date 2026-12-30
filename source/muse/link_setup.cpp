@@ -15,7 +15,7 @@ struct LinkSetup::Impl {
     CredentialStore& store;
     mgls_config_t config{};
     mgls_t core{};
-    alignas(mgls_workspace_t) uint8_t workspace[sizeof(mgls_workspace_t)];
+    alignas(mgls_workspace_t) uint8_t workspace[sizeof(mgls_workspace_t)] = {};
     bool lent = false;
     int status = MGLS_E_CONFIG;
     uint32_t join = 0;

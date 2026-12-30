@@ -7,6 +7,7 @@
 #include <cstring>
 #include <random>
 #include <sys/stat.h>
+#include "core/guard.h"
 #include "core/ini.h"
 #include "ui/app.h"
 #include "muse/link_setup.h"
@@ -276,8 +277,32 @@ static void editor() {
     { audio::Vad v; std::vector<int16_t> quiet(480, 20), knock(480, 9000); for (int i = 0; i < 20; i++) v.add(quiet.data(), 480, 24000); v.add(knock.data(), 480, 24000); CHECK(!v.voice()); v.add(quiet.data(), 480, 24000); CHECK(!v.voice()); for (int i = 0; i < 3; i++) v.add(knock.data(), 480, 24000); CHECK(v.voice()); const auto s = audio::babble("Hola, a ti."); CHECK(s.size() > 12000 && *std::max_element(s.begin(), s.end()) > 3000); }
     removeFolder(platform::dataPath("rooms/my-room-1")); removeFolder(platform::dataPath("props")); SDL_DestroyRenderer(r); SDL_FreeSurface(target);
 }
+// 0.6.0: how a start remembers the last one, and Companion.
+static void guard() {
+    const std::string f = platform::dataPath("guard/"), log = f + "log.txt"; ::mkdir(f.c_str(), 0755); std::remove((f + "start.txt").c_str()); writeText(log, "the old log");
+    { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && !g.crashed()); g.step("decoder: hardware test"); }  // it stops here
+    { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && g.crashed() && g.lastStep() == "decoder: hardware test" && g.badStarts() == 1 && isFile(log + ".previous")); g.step("audio"); }
+    { Guard g; g.begin(f, log, "1"); CHECK(g.safe() && g.lastStep() == "audio" && g.badStarts() == 2); g.steady(); }  // twice in a row: safe. And closed from outside once it worked
+    { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && !g.crashed()); g.steady(); g.step("radio: rx"); }
+    { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && g.crashed() && g.lastStep() == "radio: rx" && g.badStarts() == 0); g.end(); }
+    { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && !g.crashed()); g.nextSafe(); g.end(); }
+    { Guard g; g.begin(f, log, "1"); CHECK(g.safe() && !g.crashed()); g.end(); }
+    { Guard g; g.begin(f, log, "1"); CHECK(!g.safe()); g.step("x"); } { Guard g; g.begin(f, log, "1"); g.step("x"); } { Guard g; g.begin(f, log, "2"); CHECK(!g.safe()); }  // another version has its own chances
+    writeText(f + "start.txt", "\xff\xfe junk \n\n\n\n\n\n-7"); { Guard g; g.begin(f, log, "1"); CHECK(!g.safe()); g.end(); } writeText(f + "start.txt", ""); { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && !g.crashed()); g.end(); } removeFolder(platform::dataPath("guard"));
+}
+static void companion() {
+    SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(target); using B = ui::Button; { Config c = Config::load(platform::dataPath("config.ini")); c.intro = false; c.setupDone = true; c.avatar = "candela"; c.demo = false; c.save(platform::dataPath("config.ini")); }
+    { SystemClock c; ui::App a(r, c, nullptr, nullptr); auto run = [&](double s) { for (double e = c.now() + s; c.now() < e;) a.frame({}); }; auto press = [&](B b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto tap = [&](float x, float y) { ui::Input i; i.touches = {{ui::Touch::Kind::Down, x, y}, {ui::Touch::Kind::Up, x, y}}; a.frame(i); };
+      run(.4); for (int i = 0; i < 40 && a.catalog().rooms[size_t(a.selected())].id != "5-hearth-room"; i++) press(B::Right); run(.5); press(B::A); run(.8); const float before = a.castView("candela")->bounds().h; press(B::Plus); CHECK(a.companion() && a.fullScreen()); run(3.4); const ui::Rect body = a.castView("candela")->bounds(); CHECK(body.h > before * 1.2f && body.x > 0 && body.x + body.w < 1280 && body.y > 0 && body.y + body.h < 720);  // near, and whole
+      CHECK(!a.talking() && a.microphone().state() == audio::Microphone::State::Closed); shot(r, "companion.bmp"); a.changeSetting(22, 1); run(.6); CHECK(!a.companionListening()); a.changeSetting(22, 1);  // with nobody to call, the microphone stays closed
+      tap(640, 60); run(.2); tap(100, 48); CHECK(!a.companion() && a.fullScreen()); run(3); CHECK(std::fabs(a.castView("candela")->bounds().h - before) < before * .06f); press(B::Plus); press(B::B); CHECK(!a.companion() && a.fullScreen()); press(B::B); CHECK(!a.fullScreen()); }
+    { const std::string f = platform::dataPath(""); std::remove((f + "start.txt").c_str()); { Guard g; g.begin(f, f + "x.log", "1"); g.step("radio: tx"); } Config k = Config::load(f + "config.ini"); k.consoleRadio = true; k.save(f + "config.ini"); SystemClock c; Guard g; g.begin(f, f + "x.log", "1");
+      { ui::App a(r, c, nullptr, nullptr, false, &g); CHECK(!a.config().consoleRadio && !a.safe()); const diag::Item* i = a.report().find("last_run"); CHECK(i && i->status == diag::Status::Error && i->detail.find("radio: tx") != std::string::npos); }  // what stopped it is off
+      Guard h; h.begin(f, f + "x.log", "1"); CHECK(h.safe()); { ::mkdir(platform::dataPath("rooms").c_str(), 0755); ui::App a(r, c, nullptr, nullptr, false, &h); CHECK(a.safe()); for (const rooms::Room& m : a.catalog().rooms) CHECK(!m.fromUser); for (int i = 0; i < 30; i++) a.frame({}); ui::Input p; p.pressed.push_back(B::A); a.frame(p); CHECK(a.fullScreen()); } h.end(); std::remove((f + "start.txt").c_str()); }
+    SDL_DestroyRenderer(r); SDL_FreeSurface(target);
+}
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); SDL_Quit();
+    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); companion(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }

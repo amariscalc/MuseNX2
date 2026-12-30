@@ -97,6 +97,7 @@ bool loadPack(const std::string& folder, Pack& out, std::string& error) {
     out.author = str(j, "author");
     out.license = str(j, "license");
     out.trim = cJSON_IsTrue(get(j, "trim"));
+    out.presence = cJSON_IsTrue(get(j, "presence"));
     out.bounce = real(j, "bounce", 1, 0, 2);
     if (const cJSON* s = get(j, "shadow"); s) {
         const std::string kind = cJSON_IsString(s) ? s->valuestring : str(s, "kind");

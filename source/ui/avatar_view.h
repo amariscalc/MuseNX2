@@ -30,6 +30,7 @@ public:
     // The light of the room where it stands: what it does to its colours, and from which side it comes (-1 to 1).
     void setLight(Color tint, float side) { tint_ = tint, side_ = side; }
     // Where it looks, -1 to 1. On its own it looks around now and then.
+    void nod();  // it has heard
     void lookAt(float x, float y, double seconds = 2.5);
     // Its feet are at (x, y). `height` is what the room gives it.
     void draw(Canvas& canvas, float x, float y, float height, float alpha = 1, float light = 1);
@@ -87,6 +88,7 @@ private:
     std::vector<SDL_Point> bitSizes_;
     Color tint_{1, 1, 1, 1};
     float side_ = 0, gazeX_ = 0, gazeY_ = 0, squash_ = 0, squashSpeed_ = 0, lean_ = 0, leanSpeed_ = 0;
+    float aura_ = 0, rise_ = 0;
     double gazeUntil_ = -1, glanceAt_ = 3;
     unsigned seed_ = 7;
     std::vector<Canvas::Affine> joints_;

@@ -33,6 +33,9 @@ Config Config::load(const std::string& path) {
     c.personality = ini.get("personality");
     c.ambience = ini.getBool("ambience", c.ambience);
     c.museSeen = ini.getBool("muse_seen", false);
+    c.companion = ini.getBool("companion", false);
+    c.companionListens = ini.getBool("companion_listens", false);
+    c.consoleRadio = ini.getBool("console_radio", false);
     c.demo = ini.getBool("demo", false);
     c.hush = ini.getInt("hush", c.hush, 20, 600);
     c.longest = ini.getInt("longest", c.longest, 5, 60);
@@ -96,6 +99,9 @@ bool Config::save(const std::string& path) const {
     ini.set("personality", personality);
     ini.set("ambience", ambience ? "1" : "0");
     ini.set("muse_seen", museSeen ? "1" : "0");
+    ini.set("companion", companion ? "1" : "0");
+    ini.set("companion_listens", companionListens ? "1" : "0");
+    ini.set("console_radio", consoleRadio ? "1" : "0");
     ini.set("demo", demo ? "1" : "0");
     ini.set("hush", std::to_string(hush));
     ini.set("longest", std::to_string(longest));

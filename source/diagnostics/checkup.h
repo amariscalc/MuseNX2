@@ -1,6 +1,7 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
 #include <atomic>
+#include <functional>
 #include <string>
 
 #include "core/clock.h"
@@ -16,6 +17,9 @@ public:
     Checkup(const Clock& clock, const net::Trust& trust) : clock_(clock), trust_(trust), decoder_(clock) {}
     ~Checkup() { stop(); }
     bool start(const std::string& video);
+    // Before each delicate step, with its name, and "" when it is over. From the thread.
+    std::function<void(const std::string&)> mark;
+    std::string partial;  // a file where each result goes as soon as it is known: it is there if the console stops
     void stop();
     bool running() const { return running_; }
     float progress() const { return float(done_) / kSteps; }

@@ -1,0 +1,166 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+// Companion: the character fills the screen, near and alive, with nothing over it, and the conversation goes by itself.
+// The console stands on the table and one talks to it.
+#include <algorithm>
+#include <cmath>
+
+#include "core/log.h"
+#include "ui/app.h"
+#include "ui/app_ids.h"
+#include "ui/figures.h"
+
+namespace mnx::ui {
+namespace {
+constexpr double kNear = 1.6;        // seconds that the camera takes
+constexpr double kAgain = 1.2;       // between one conversation and what may open the next
+constexpr double kSaid = .28;        // seconds of voice that call, when the voice may call
+constexpr double kChip = 3;          // that the way out is seen after a touch
+}  // namespace
+
+void App::setCompanion(bool on) {
+    if (on == companion_) return;
+    if (on && views_.empty()) return;
+    companion_ = on;
+    companionAt_ = now_;
+    chipAt_ = -10;
+    saidAt_ = -1;
+    calledAt_ = now_;
+    logf("companion: %s", on ? "on" : "off");
+    if (on) {
+        if (!full_) openRoom(selected_);
+        hudAt_ = -10;
+        // Coming in is asking to talk, if there is somebody to talk to.
+        if (!talking_ && vault_.has() && network_.up) toggleTalk();
+        else if (!vault_.has() && config_.demo && !demo_) toggleDemo();
+        say(vault_.has() || config_.demo ? tr("Habla cuando quieras. B para salir", "Speak whenever you like. B to leave") : tr("Toca al personaje. B para salir", "Touch the character. B to leave"));
+    } else {
+        if (listening_) microphone_.stop();
+        listening_ = false;
+        if (talking_) voice_.hangUp();
+        if (demo_) toggleDemo();
+    }
+}
+
+void App::updateCompanion(float dt) {
+    const float goal = companion_ && full_ ? 1.f : 0.f;
+    near_ += (goal - near_) * (1 - std::exp(-dt * float(3 / kNear)));
+    if (std::fabs(near_ - goal) < .001f) near_ = goal;
+    if (!companion_) return;
+    if (!full_ || editing_) return setCompanion(false);
+    AvatarView* v = characterOf(fullRoom_).empty() ? nullptr : castView(characterOf(fullRoom_));
+
+    // It attends: it looks at whoever speaks, and nods when a sentence ends.
+    if (talking_ || listening_) {
+        if (vad_.voice()) {
+            if (heardAt_ < 0) heardAt_ = now_;
+            if (v) v->lookAt(0, -.15f, 1.2);
+            awakeAt_ = now_;
+        } else if (heardAt_ >= 0) {
+            if (now_ - heardAt_ > 1.1 && v && !output_.voice().speaking()) v->nod();
+            heardAt_ = -1;
+        }
+    }
+    // With nothing to do, it does something of its own now and then.
+    if (!talking_ && !demo_ && !asleep_ && v && now_ > mindAt_) {
+        const unsigned roll = unsigned(now_ * 977) % 10;
+        if (mindAt_ > 0) roll < 6 ? v->nod() : roll < 8 ? v->react("wave", 1.6) : v->react("happy", 1.4);
+        mindAt_ = now_ + 14 + double(roll) * 2.3;
+    }
+
+    // The voice may call, only if its owner has said so in Settings: the microphone is then open, its sign is always
+    // seen, and what it hears is measured here and thrown away until there is a conversation.
+    using Mic = audio::Microphone::State;
+    const bool may = config_.companionListens && vault_.has() && network_.up && !talking_ && !voice_.active() && !suspended_ && !asleep_ && !checking_ && !safe_ && !muted_ && now_ - calledAt_ > kAgain;
+    if (may && !listening_ && !listenFailed_) {
+        listening_ = microphone_.start() == Mic::Recording;
+        listenFailed_ = !listening_;
+        vad_.reset();
+        saidAt_ = -1;
+    } else if (!may && listening_) {
+        if (!talking_) microphone_.stop();
+        listening_ = false;
+    }
+    if (!listening_) return;
+    heard_.resize(microphone_.pcm().available());
+    if (!heard_.empty()) {
+        heard_.resize(microphone_.pcm().read(heard_.data(), heard_.size()));
+        vad_.add(heard_.data(), heard_.size(), audio::Microphone::kRate);
+    }
+    // Its own room's sound and Muse's last words are not somebody calling.
+    if (!vad_.voice() || output_.voice().speaking()) saidAt_ = -1;
+    else if (saidAt_ < 0) saidAt_ = now_;
+    else if (now_ - saidAt_ > kSaid) {
+        logf("companion: a voice calls");
+        listening_ = false;
+        saidAt_ = -1;
+        if (v) v->react("wave", 1.2);
+        toggleTalk();
+    }
+}
+
+// The camera: near the character, and never still.
+Rect App::cameraRect() const {
+    if (near_ <= 0) return {0, 0, 1280, 720};
+    const float n = ease(near_), t = float(std::fmod(now_, 3600.));
+    const Place p = placeOf(fullRoom_, {0, 0, 1280, 720});
+    // The character takes some two thirds of the height, wherever the room has it.
+    const float zoom = 1 + (std::clamp(500 / std::max(60.f, p.height), 1.02f, 1.75f) - 1) * n + .012f * n * std::sin(t * .21f);
+    const float cx = 640 - (p.x - 640) * zoom + 7 * std::sin(t * .13f), cy = 400 - (p.y - p.height * .5f - 360) * zoom + 4 * std::sin(t * .17f);
+    const float w = 1280 * zoom, h = 720 * zoom, x = 640 + (cx - 640) * n - w / 2, y = 360 + (cy - 360) * n - h / 2;
+    return {std::clamp(x, 1280 - w, 0.f), std::clamp(y, 720 - h, 0.f), w, h};  // the room always fills the screen
+}
+
+void App::drawCompanion() {
+    drawCaption(700);
+    const float in = ease(near_);
+    if (microphone_.state() == audio::Microphone::State::Recording) {  // always, whatever else is hidden
+        const float beat = .6f + .4f * float(std::sin(now_ * 3));
+        canvas_.ellipse(1250, 30, 6, 6, Color{1, .36f, .40f, beat}, Color{1, .36f, .40f, beat});
+    }
+    if (demo_) {
+        const Rect r{1280 - 236, 16, 206, 30};
+        canvas_.round(r, 15, Color{1, .78f, .30f, .92f}, Color{1, .68f, .26f, .92f});
+        canvas_.text(r.cx(), r.cy(), tr("DEMOSTRACIÓN, no es Muse", "DEMONSTRATION, not Muse"), Font::Bold, 13, Color{.10f, .06f, .02f, 1}, Align::Center);
+    }
+    // What goes wrong is said with a small light and not with a panel.
+    const avatar::State s = avatar_.state();
+    if (talking_ && voice_.info().state == muse::VoiceClient::State::Connecting) drawIndicator(canvas_, 640, 690, 9, avatar_.look(), s, now_, .8f * in);
+    const float a = clamp01(float(kChip - (now_ - chipAt_)) / .4f);
+    if (a <= 0) return;
+    const Rect out{30, 26, 156, 46}, talk{200, 26, 176, 46};
+    button(out, tr("B  Salir", "B  Leave"), kCompanionOut, false, a);
+    if (vault_.has() || config_.demo) button(talk, talking_ || demo_ ? tr("X  Terminar", "X  End") : tr("X  Hablar", "X  Talk"), kTalk, true, a);
+}
+
+// ---- A start that went wrong ---------------------------------------------------------------------------------------
+
+void App::mark(const std::string& what) {
+    if (guard_) what.empty() ? guard_->passed() : guard_->step(what);
+}
+
+// What the last start says of itself, and what is turned off because of it.
+void App::learnFromLastStart() {
+    if (!guard_) return report_.set("last_run", diag::Status::Pending, "");
+    const std::string& where = guard_->lastStep();
+    if (guard_->crashed()) {
+        logf("the last time it ended in the middle of: %s", where.c_str());
+        report_.set("last_run", diag::Status::Error, "stopped at \"" + where + "\", version " + guard_->lastVersion() + ", " + std::to_string(guard_->badStarts()) + " bad starts in a row; see musenx2.log.previous");
+        if (where.rfind("radio: ", 0) == 0 && config_.consoleRadio) {
+            config_.consoleRadio = false;
+            saveConfig();
+            say(tr("La radio de la consola se quedó parada: queda apagada", "The console's radio got stuck: it is now off"));
+        } else if (where.rfind("decoder", 0) == 0 && (config_.decoder == DecoderChoice::Hardware || !config_.hardwareProved.empty())) {
+            config_.decoder = DecoderChoice::Software;
+            config_.hardwareProved.clear();
+            saveConfig();
+            say(tr("El decodificador de hardware se quedó parado: queda apagado", "The hardware decoder got stuck: it is now off"));
+        } else if (!safe_) {
+            say(tr("La última vez se cerró de golpe. Mira Diagnóstico", "It closed suddenly the last time. See Diagnostics"));
+        }
+    } else {
+        report_.set("last_run", diag::Status::Available, "it closed as it should");
+    }
+    report_.set("safe_mode", safe_ ? diag::Status::Pending : diag::Status::Available, safe_ ? "on: FFmpeg, one video, no microphone, no files of the user, no radio" : "off");
+    if (safe_) say(tr("Modo seguro: solo lo esencial", "Safe mode: only the essential"));
+}
+}  // namespace mnx::ui

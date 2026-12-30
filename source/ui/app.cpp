@@ -30,7 +30,7 @@ constexpr float kFullTime = .38f;
 constexpr float kCardW = 672, kCardH = 378, kCardY = 128, kSide = .70f, kStep = 604;
 constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
-constexpr int kDiagRows = 10, kSettings = 21, kSettingRows = 8;
+constexpr int kDiagRows = 10, kSettings = 25, kSettingRows = 8;
 
 int random100(int salt) {
     uint8_t b[2] = {uint8_t(salt), 0};
@@ -41,8 +41,8 @@ int random100(int salt) {
 }  // namespace
 
 App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Transport> transport,
-         std::unique_ptr<audio::CaptureDevice> microphone, bool live)
-    : renderer_(renderer), clock_(clock), canvas_(renderer), sky_(renderer),
+         std::unique_ptr<audio::CaptureDevice> microphone, bool live, Guard* guard)
+    : renderer_(renderer), clock_(clock), guard_(guard), safe_(guard && guard->safe()), canvas_(renderer), sky_(renderer),
       config_(Config::load(platform::dataPath("config.ini"))), avatar_(clock),
       vault_(platform::dataPath("vault.bin")),
       session_(connectWith(std::move(transport), live), clock, bus_, [] { return random100(1) / 100.0; }),
@@ -59,10 +59,13 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     else if (found) say(tr("Token guardado y sdk_token.txt borrado", "Token saved and sdk_token.txt deleted"));
 
     catalog_.scan(platform::assetPath("rooms"), false);
-    catalog_.scan(platform::dataPath("rooms"), true);
+    mark("the user's rooms");
+    if (!safe_) catalog_.scan(platform::dataPath("rooms"), true);
     catalog_.settle();
     ::mkdir(platform::dataPath("avatars").c_str(), 0777);
+    mark("the user's characters");
     loadCast();
+    mark("rooms");
     for (const std::string& p : catalog_.problems) logf("room not loaded: %s", p.c_str());
     std::stable_sort(catalog_.rooms.begin(), catalog_.rooms.end(), [&](const rooms::Room& a, const rooms::Room& b) {
         auto liked = [&](const rooms::Room& r) { auto i = config_.rooms.find(r.id); return i != config_.rooms.end() && i->second.favourite; };
@@ -79,6 +82,7 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
         bus_.post({EventType::AvatarChanged, int(to), ""});
     });
 
+    mark("audio");
     std::string error;
     if (output_.open(error)) report_.set("audio_out", diag::Status::Pending, "48 kHz");
     else {
@@ -93,8 +97,15 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     addCommands();
     usePersonality();
     session_.setPaired(vault_.has());
+    mark("system");
+    // Without it a call waits for the network instead of spending its tries.
+    voice_.setOnline(true);
     updateSystem();
     runChecks();
+    learnFromLastStart();
+    if (safe_) intro_ = false, introEndAt_ = 0;
+    if (!safe_) pairing_.setNative(muse::makeGattPort(), [this](const std::string& what) { mark(what.empty() ? what : "radio: " + what); });
+    mark("first pictures");
 }
 
 App::~App() {
@@ -112,6 +123,7 @@ App::~App() {
 }
 
 media::Clip::DecoderFactory App::hardware() const {
+    if (safe_) return {};
     // Automatic is the hardware only where its test has passed, with this same version.
     const bool proved = config_.decoder == DecoderChoice::Automatic && config_.hardwareProved == MUSENX2_VERSION;
     if (config_.decoder != DecoderChoice::Hardware && !proved) return {};
@@ -188,7 +200,10 @@ void App::openRoom(int index) {
     hudAt_ = now_;
 }
 
-void App::closeRoom() { full_ = false; }
+void App::closeRoom() {
+    if (companion_) setCompanion(false);
+    full_ = false;
+}
 
 void App::leaveIntro() {
     if (!intro_) return;
@@ -290,6 +305,20 @@ void App::changeSetting(int row, int step) {
         case 18: config_.longest = config_.longest + 5 * step > 60 ? 5 : config_.longest + 5 * step < 5 ? 60 : config_.longest + 5 * step; break;
         case 19: config_.sleepFps = config_.sleepFps ? 0 : 30; break;
         case 20: return nextProfile(step);
+        case 21: turn(config_.companion); break;
+        case 22:
+            turn(config_.companionListens);
+            listenFailed_ = false;
+            if (config_.companionListens) say(tr("En Companion el micrófono estará abierto, con su luz roja", "In Companion the microphone will be open, with its red light"));
+            break;
+        case 23:
+            if (!pairing_.canNative()) return say(tr("Este equipo no la tiene", "This machine has none"));
+            turn(config_.consoleRadio);
+            if (config_.consoleRadio) say(tr("Experimental: si no puede, seguirá con un puente", "Experimental: if it cannot, it goes on with a bridge"));
+            break;
+        case 24:
+            if (guard_) guard_->nextSafe();
+            return say(tr("La próxima vez abrirá en modo seguro", "The next time it opens in safe mode"));
         case 14: turn(config_.ambience); break;
         case 15: turn(config_.touchTalk); break;
         case 13:  // not kept: it is asked for each time
@@ -403,6 +432,7 @@ void App::act(int id) {
             if (pairing_.state() == muse::Pairing::State::Closed || pairing_.state() == muse::Pairing::State::Failed || pairing_.state() == muse::Pairing::State::Paired) {
                 std::string error;
                 if (vault_.get().sdkToken.empty()) return say(tr("Primero hace falta el SDK token", "The SDK token comes first"));
+                pairing_.wantNative(config_.consoleRadio);
                 if (!pairing_.open(error)) say(error);
             } else {
                 pairing_.close();
@@ -428,6 +458,7 @@ void App::act(int id) {
             if (!pairing_.accept(promptPress_)) say(tr("Vuelve a pulsar", "Press again"));
             return;
         case kReject: return pairing_.reject();
+        case kCompanionOut: return setCompanion(false);
         case kWizard: return wizardNext(1);
         case kTestSoft:
         case kTestHard: {
@@ -462,6 +493,11 @@ void App::handleButton(Button b) {
         return;
     }
     if (full_) {
+        if (b == Button::Plus) return setCompanion(!companion_);
+        if (companion_) {
+            if (b == Button::B) return setCompanion(false);
+            if (b != Button::X && !(talking_ && (b == Button::A || b == Button::Minus))) return void(chipAt_ = now_);
+        }
         if (b == Button::B) return closeRoom();
         if (b == Button::X) toggleTalk();
         if (talking_ && (b == Button::A || b == Button::Minus)) return handleTalk(b);
@@ -588,9 +624,11 @@ void App::handleTouch(const Touch& t) {
         }
     if (full_ && fullAt_ >= 1) {
         if (touchCharacter(castView(characterOf(fullRoom_)), t.x, t.y)) return;
+        const bool out = companion_ && now_ - chipAt_ < 3;
+        if (companion_) chipAt_ = now_;  // a finger that is not on the character also asks for the way out
         {  // what its owner has put there
             RoomView& v = *views_[size_t(fullRoom_)];
-            const SDL_FPoint o = v.place({0, 0, 1280, 720}, 0, 0), e = v.place({0, 0, 1280, 720}, 1, 1);
+            const SDL_FPoint o = v.place(cameraRect(), 0, 0), e = v.place(cameraRect(), 1, 1);
             const std::string did = v.props().touch(v.props().hit((t.x - o.x) / (e.x - o.x), (t.y - o.y) / (e.y - o.y)));
             if (!did.empty()) {
                 if (config_.sound) output_.ring();
@@ -600,7 +638,7 @@ void App::handleTouch(const Touch& t) {
             }
         }
         if (LiveScene* live = views_[size_t(fullRoom_)]->live()) {
-            const SDL_FPoint o = views_[size_t(fullRoom_)]->place({0, 0, 1280, 720}, 0, 0), e = views_[size_t(fullRoom_)]->place({0, 0, 1280, 720}, 1, 1);
+            const SDL_FPoint o = views_[size_t(fullRoom_)]->place(cameraRect(), 0, 0), e = views_[size_t(fullRoom_)]->place(cameraRect(), 1, 1);
             const std::string what = live->touch((t.x - o.x) / (e.x - o.x), (t.y - o.y) / (e.y - o.y));
             if (!what.empty()) {
                 if (config_.sound) output_.ring();
@@ -610,10 +648,12 @@ void App::handleTouch(const Touch& t) {
                 return;
             }
         }
+        if (out) chipAt_ = -10;  // and touching nothing takes it away
     } else if (screen_ == Screen::Avatar && castPage_ != 3) {
         const std::string mine = characterOf(selected_);
         if (touchCharacter(castView(mine.empty() ? config_.avatar : mine), t.x, t.y)) return;
     }
+    if (companion_) return;
     if (full_) hudAt_ = called || !config_.immersive ? now_ : -10;  // the next touch takes the controls away again
 }
 
@@ -628,6 +668,7 @@ void App::updateSystem() {
         bus_.post({network_.up ? EventType::NetworkUp : EventType::NetworkDown, 0, ""});
         session_.setNetwork(network_.up);
     }
+    voice_.setOnline(!network_.known || network_.up);
     battery_ = platform::battery(charging_);
     const std::time_t t = std::time(nullptr);
     if (const std::tm* local = std::localtime(&t)) hour_ = local->tm_hour, hourNow_ = local->tm_hour + local->tm_min / 60.;
@@ -636,6 +677,7 @@ void App::updateSystem() {
 
 // How many videos may play at once: what the user says, or fewer and fewer while the pictures do not keep up.
 int App::videosAtOnce() {
+    if (safe_) return 1;
     if (config_.videos) return config_.videos;
     const bool slow = fps_ < 45 && screen_ == Screen::Rooms && !full_ && !intro_ && wizard_ < 0 && !suspended_;
     if (!slow) slowSince_ = -1;
@@ -859,6 +901,9 @@ bool App::frame(const Input& input) {
     microphone_.update();
     updateTalk();
     updateDemo();
+    updateCompanion(dt);
+    if (config_.companion && !companionDone_ && !intro_ && wizard_ < 0 && now_ - introEndAt_ > 1 && now_ > 2) companionDone_ = true, safe_ ? void() : setCompanion(true);
+    if (guard_ && (now_ > 8 || input.hidden) && !steadySaid_) guard_->steady(), steadySaid_ = true;
     updateCaption(dt);
     updateScenes();
     updateImport();
@@ -1109,7 +1154,7 @@ void App::drawRooms(float a) {
 
 void App::drawFull() {
     const float v = ease(fullAt_);
-    const Rect r = ui::mix(cardRect(fullRoom_), {0, 0, 1280, 720}, v);
+    const Rect r = ui::mix(cardRect(fullRoom_), cameraRect(), v);
     if (v < 1) canvas_.fill({0, 0, 1280, 720}, Color{0, 0, 0, .75f * v}, Color{0, 0, 0, .75f * v});
     const float slide = ease(float((now_ - slideAt_) / kSlide));
     if (fullAt_ >= 1 && slideFrom_ >= 0 && slide < 1) {  // the next room pushes this one, which stays a little behind
@@ -1121,6 +1166,7 @@ void App::drawFull() {
     }
     if (fullAt_ < 1) return;
     if (config_.stats) drawStats();
+    if (companion_) return drawCompanion();
     const float hud = float(clamp01(float(3.2 - (now_ - hudAt_)) / .4f)) * ease(float((now_ - hudAt_) / .2));
     const rooms::Room& room = views_[size_t(fullRoom_)]->room();
     // The state is always on the screen; the rest goes away.
@@ -1135,7 +1181,7 @@ void App::drawFull() {
     if (hud > 0) {
         canvas_.fill({0, 560, 1280, 160}, Color{0, 0, 0, 0}, Color{.01f, .02f, .05f, .78f * hud});
         canvas_.text(40, 640, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 26, kWhite.alpha(hud), Align::Left, 290);
-        if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}}, hud);
+        if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}, {"+", "Companion"}}, hud);
         else drawHints({{"X", tr("Colgar", "Hang up")}, {"−", tr("Micrófono", "Microphone")}, {"B", tr("Volver sin colgar", "Back, still talking")}}, hud);
         const Rect back{30, 28, 46, 46};
         canvas_.round(back, 23, kPanel.alpha(hud), kPanel.alpha(hud));
@@ -1193,7 +1239,7 @@ void App::drawDiagnostics(float a) {
         {"gpu", "Dibujo (GPU)", "Drawing (GPU)"}, {"cpu", "CPU: decodificación", "CPU: decoding"}, {"stability", "Estabilidad", "Stability"},
         {"link_setup", "Emparejamiento (núcleo del SDK)", "Pairing (the SDK's core)"}, {"muse", "Conexión con Muse", "Link to Muse"},
         {"sdk_token", "SDK token", "SDK token"}, {"pairing", "Emparejamiento", "Pairing"}, {"vault", "Almacén cifrado", "Encrypted store"},
-        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"secure_keys", "Claves del chip", "Keys of the chip"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}, {"render", "Tiempo por imagen", "Time for each picture"}, {"budget", "Memoria de imágenes", "Pictures in memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
+        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"secure_keys", "Claves del chip", "Keys of the chip"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"last_run", "Cómo terminó la última vez", "How it ended the last time"}, {"safe_mode", "Modo seguro", "Safe mode"}, {"memory", "Memoria", "Memory"}, {"render", "Tiempo por imagen", "Time for each picture"}, {"budget", "Memoria de imágenes", "Pictures in memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
     const char* const tags[] = {tr("Disponible", "Available"), tr("No soportado", "Not supported"), tr("Por verificar", "To be verified"), "Error"};
     static const Color tones[] = {{.38f, .93f, .66f, 1}, {.58f, .63f, .72f, 1}, {1, .80f, .42f, 1}, {1, .47f, .50f, 1}};
     const Rect panel{40, 104, 1200, 552};
@@ -1268,6 +1314,10 @@ void App::drawSettings(float a) {
         {tr("Conversación más larga", "Longest conversation"), std::to_string(config_.longest) + " min", -1},
         {tr("Ahorro en reposo", "Saving at rest"), config_.sleepFps ? std::to_string(config_.sleepFps) + " fps" : "No", -1},
         {tr("Perfil", "Profile"), config_.profile.empty() ? tr("Principal", "Main") : config_.profile, -1},
+        {tr("Abrir en Companion", "Open in Companion"), yes(config_.companion), -1},
+        {tr("Companion: llamar con la voz", "Companion: call with the voice"), config_.companionListens ? tr("Sí, micrófono abierto", "On, open microphone") : "No", -1},
+        {tr("Bluetooth de la consola", "The console's Bluetooth"), !pairing_.canNative() ? "-" : config_.consoleRadio ? tr("Sí (experimental)", "On (experimental)") : "No", -1},
+        {tr("Modo seguro", "Safe mode"), safe_ ? tr("Ahora", "Now") : tr("La próxima vez", "The next time"), -1},
     };
     settingTop_ = std::clamp(settingTop_, std::max(0, setting_ - kSettingRows + 1), std::min(setting_, kSettings - kSettingRows));
     for (int k = 0; k < kSettingRows; k++) {

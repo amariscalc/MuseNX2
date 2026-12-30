@@ -85,6 +85,7 @@ struct Pack {
     std::vector<Emitter> emitters;
     Shadow shadow;
     bool trim = false;     // the empty space around its pictures does not count for its size
+    bool presence = false;  // of one piece, with no mouth: the voice moves it more, and a light goes round it
     float bounce = 1;      // how much a video or a picture moves as a whole, 0 to 2
     float width = 512, height = 512;  // the layers' canvas; its feet are in the middle of its bottom
     float head = .5f;                 // from its top to here, a touch is on the head

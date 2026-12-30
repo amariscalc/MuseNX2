@@ -120,6 +120,22 @@ void VoiceClient::run() {
             over(End::User, "hung up");
             break;
         }
+        if (!online_) {  // the network went away: that is nobody's failure, and it comes back in the same thread
+            step("waiting for the network");
+            note([](Info& i) { i.state = State::Connecting; });
+            voice_.clear();
+            const double end = net::monotonic() + options_.offline;
+            while (!online_ && !hang_ && net::monotonic() < end) SDL_Delay(50);
+            if (online_ && !hang_ && wait(1)) {  // the address takes a moment more than the signal
+                note([](Info& i) { i.again++; });
+                failed = 0;
+                continue;
+            }
+        }
+        if (hang_) {
+            over(End::User, "hung up");
+            break;
+        }
         failed = net::monotonic() - at > 20 && info().state == State::Live ? 1 : failed + 1;
         if (failed > options_.tries) {
             over(info().calls ? End::Lost : End::Unreachable, "it could not be recovered");

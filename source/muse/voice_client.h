@@ -26,6 +26,7 @@ public:
         double idle = 45, longest = 900;                // seconds with nothing said, and in all
         double outputLatency = .05, inputLatency = .03;  // of the devices
         double ready = 35, endCall = 5;
+        double offline = 60;                            // seconds that it waits for a network that went away
         int tries = 3;                                  // calls again, one after another, before it gives up
     };
     struct Info {
@@ -48,6 +49,7 @@ public:
     bool start(const Options& options);  // false while there is another
     void hangUp();                       // says goodbye to Muse in the background; State::Off tells when it is done
     void interrupt();                    // cuts Muse off
+    void setOnline(bool online) { online_ = online; }  // whether there is a network: with none, it waits to call again
     void setSilent(bool silent) { silent_ = silent; }  // sends silence and not the microphone: muted, or push-to-talk
     void hear(const int16_t* samples, size_t count);   // 24 kHz, mono
     bool next(VoiceEvent& event);        // what happened, without the sound; from the main loop
@@ -75,7 +77,7 @@ private:
     audio::Voice& voice_;
     Options options_;
     SDL_Thread* thread_ = nullptr;
-    std::atomic<bool> running_{false}, hang_{false}, silent_{false}, interrupt_{false};
+    std::atomic<bool> running_{false}, hang_{false}, silent_{false}, interrupt_{false}, online_{true};
     mutable Mutex mutex_;
     std::vector<int16_t> mic_;       // under mutex_
     std::deque<VoiceEvent> news_;    // under mutex_

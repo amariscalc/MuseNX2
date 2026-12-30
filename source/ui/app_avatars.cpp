@@ -38,7 +38,7 @@ const Persona kPersonas[] = {
 void App::loadCast() {
     cast_ = avatar::Cast();
     cast_.scan(platform::assetPath("avatars"), false);
-    cast_.scan(platform::dataPath("avatars"), true);
+    if (!safe_) cast_.scan(platform::dataPath("avatars"), true);
     for (const std::string& p : cast_.problems) logf("avatar not loaded: %s", p.c_str());
     castViews_.clear();
     for (auto& [id, t] : previews_)
@@ -76,6 +76,20 @@ AvatarView* App::castView(const std::string& id) {
             pack.bounce *= own->second.bounce;
             const std::string& s = own->second.shadow;
             if (!s.empty()) pack.shadow.kind = s == "none" ? avatar::Shadow::Kind::None : s == "oval" ? avatar::Shadow::Kind::Oval : avatar::Shadow::Kind::Shape;
+        }
+        if (id == "muse") {  // its pictures say nothing of how it moves: this is MuseNX2's part
+            pack.trim = pack.presence = true;
+            if (pack.emitters.empty()) {
+                const float w = pack.width, h = pack.height;
+                auto add = [&](const char* shape, const char* with, float rate, float size, float x, float y, float up, float r, float g, float b) {
+                    avatar::Emitter e;
+                    e.shape = shape, e.with = with, e.rate = rate, e.size = size * h, e.x = x * w, e.y = y * h, e.spread = .22f * w, e.speedY = -up * h, e.r = r, e.g = g, e.b = b;
+                    pack.emitters.push_back(e);
+                };
+                add("heart", "happy", 3, .055f, .5f, .2f, .18f, 1, .54f, .60f);
+                add("spark", "wave", 6, .045f, .5f, .25f, .20f, 1, .86f, .55f);
+                add("z", "sleeping", .6f, .07f, .72f, .2f, .09f, .80f, .86f, 1);
+            }
         }
         v.view = std::make_unique<AvatarView>(pack, clock_, hardware());
     }

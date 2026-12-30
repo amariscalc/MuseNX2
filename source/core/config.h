@@ -29,6 +29,9 @@ struct Config {
     std::string personality;         // its id; empty: Muse as it is
     bool ambience = true;            // the sound of the rooms that are drawn
     bool museSeen = false;           // the account's Muse has come once, and was put in its place
+    bool companion = false;          // it opens in it
+    bool companionListens = false;   // in it, a voice may begin a conversation: the microphone is open meanwhile
+    bool consoleRadio = false;       // pairing tries the console's own Bluetooth first (experimental)
     bool demo = false;               // without an account, X plays a demonstration that says that it is one
     int hush = 45;                   // seconds with nobody speaking before it hangs up
     int longest = 15;                // minutes of a conversation without a pause

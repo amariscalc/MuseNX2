@@ -25,7 +25,7 @@ void App::toggleDemo() {
     caption_.clear();
     avatar_.apply(avatar::Trigger::Reset);
     if (demo_) avatar_.converse(avatar::State::Listening);
-    hudAt_ = now_;
+    if (!companion_) hudAt_ = now_;
 }
 
 void App::updateDemo() {

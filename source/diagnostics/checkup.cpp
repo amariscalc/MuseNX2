@@ -10,6 +10,10 @@
 namespace mnx::diag {
 void Checkup::add(const std::string& id, Status status, const std::string& detail) {
     logf("check %s: %s%s%s", id.c_str(), statusId(status), detail.empty() ? "" : " | ", detail.c_str());
+    if (FILE* f = partial.empty() ? nullptr : std::fopen(partial.c_str(), "a")) {
+        std::fprintf(f, "%s: %s%s%s\n", id.c_str(), statusId(status), detail.empty() ? "" : " | ", detail.c_str());
+        std::fclose(f);
+    }
     Lock lock(mutex_);
     found_.set(id, status, detail);
 }
@@ -44,6 +48,9 @@ void Checkup::stop() {
 
 void Checkup::run() {
     char text[256];
+    if (!partial.empty()) std::remove(partial.c_str());
+    auto step = [&](const char* what) { if (mark) mark(what); };
+    step("check: network");
     auto server = [&](const char* id, const std::string& host) {
         net::TlsStream s;
         std::string error;
@@ -73,6 +80,7 @@ void Checkup::run() {
         done_++;
     }
     if (!stop_) {
+        step("check: bluetooth");
         Report bluetooth;
         platform::probeBluetooth(bluetooth);
         for (const Item& i : bluetooth.items()) add(i.id, i.status, i.detail);
@@ -86,6 +94,7 @@ void Checkup::run() {
             add(id, video_.empty() ? Status::Pending : Status::Unsupported, video_.empty() ? "no room to try" : "");
             continue;
         }
+        step(hardware ? "decoder: hardware test" : "check: decoder");
         decoder_.start(video_, factory);
         DecoderTest::Result r;
         while ((r = decoder_.result()).state == DecoderTest::State::Running) SDL_Delay(10);
@@ -93,6 +102,7 @@ void Checkup::run() {
         std::snprintf(text, sizeof text, "%s%d frames, %.2f ms", ok ? "" : (r.error + ", ").c_str(), r.frames, r.milliseconds);
         add(id, ok ? Status::Available : Status::Error, text);
     }
+    step("");
     running_ = false;
 }
 }  // namespace mnx::diag

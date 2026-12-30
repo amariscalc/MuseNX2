@@ -137,6 +137,11 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
     return &c;
 }
 
+void AvatarView::nod() {
+    squashSpeed_ -= 2.6f;
+    rig_.hit(55);
+}
+
 void AvatarView::lookAt(float x, float y, double seconds) {
     gazeX_ = std::clamp(x, -1.f, 1.f), gazeY_ = std::clamp(y, -1.f, 1.f);
     gazeUntil_ = clock_.now() + seconds;
@@ -166,6 +171,14 @@ void AvatarView::update(SDL_Renderer* renderer) {
     // A character of one piece: its weight goes up and down behind the voice, and it leans to where it looks.
     to(squash_, squashSpeed_, voice_, 260, 17, dt);
     to(lean_, leanSpeed_, rig.gazeX * .035f + .05f * weight("listening") - .03f * weight("sad") + .035f * weight("thinking") * float(std::sin(now * 1.3)), 60, 9, dt);
+    // Of one piece and with no mouth: its body says that it is the one who speaks. Slow waves for the sentence, and the
+    // bands of the voice for its syllables; attention, when it listens; and something of its own when it thinks.
+    if (pack_.presence) {
+        const float speaks = weight("speaking"), listens = weight("listening"), thinks = weight("thinking"), t = float(std::fmod(now, 3600.));
+        aura_ += (speaks * (.35f + .65f * voice_) + listens * .30f + thinks * (.30f + .15f * std::sin(t * 3)) - aura_) * (1 - std::exp(-dt * 7));
+        leanSpeed_ += dt * speaks * (2.6f * std::sin(t * 2.3f) * voice_ + 1.8f * (look_.mid - look_.low) * std::sin(t * 5.1f));
+        rise_ += (listens * .012f + speaks * .018f * std::fabs(std::sin(t * 3.4f)) * voice_ - rise_) * (1 - std::exp(-dt * 10));
+    }
     updateBits(dt);
     if (now - born_ > blinkAt_) {  // now and then, and sometimes twice
         blinks_ = blinks_ * 1103515245u + 12345u + uint32_t(now * 1000);
@@ -282,7 +295,11 @@ bool AvatarView::drawClip(Canvas& canvas, const std::string& name, float x, floa
     const float turn = lean_ * much * (still ? 1 : .45f);
     const float cs = std::cos(turn), sn = std::sin(turn), fx = float(from.w) * (box.x + box.w / 2), fy = float(from.h) * (box.y + box.h);
     const float ground = y;
-    y -= height * .05f * jump;
+    y -= height * (.05f * jump + rise_ * much);
+    if (pack_.presence && aura_ > .01f) {  // the light of its state goes round it, behind
+        const Color c{look_.r, look_.g, look_.b, 1};
+        canvas.glow(x, y - height * .5f, height * (.62f + .10f * voice_), height * (.62f + .08f * voice_), c.alpha(.34f * aura_ * alpha * light));
+    }
     const Canvas::Affine m{cs * sx, sn * sx, -sn * sy, cs * sy, x - cs * sx * fx + sn * sy * fy, y - sn * sx * fx - cs * sy * fy};
     if (pack_.shadow.kind == avatar::Shadow::Kind::Shape && c.sharp) {
         // Its own shape, laid on the floor away from the light, and a dark touch under its feet.

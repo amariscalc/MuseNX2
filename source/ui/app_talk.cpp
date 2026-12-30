@@ -36,6 +36,7 @@ void App::toggleTalk() {
     }
     if (voice_.active()) return;  // the last one is still saying goodbye
     if (checking_) return say(tr("Espera a que acabe la prueba", "Wait for the test to end"));
+    if (safe_) return say(tr("En modo seguro no hay conversación", "There is no conversation in safe mode"));
     if (!vault_.has()) return say(tr("Para hablar con Muse hay que emparejar antes, en Muse", "To talk to Muse, pair first, in Muse"));
     if (!network_.up) return say(tr("No hay red", "There is no network"));
     avatar_.endPreview();
@@ -52,7 +53,7 @@ void App::toggleTalk() {
     echo_.reset();
     output_.setEcho(config_.talkOver ? &echo_ : nullptr);
     voice_.setSilent(config_.talk == TalkMode::PushToTalk);
-    hudAt_ = now_;
+    if (!companion_) hudAt_ = now_;
     avatar_.apply(avatar::Trigger::Reset);
     avatar_.apply(avatar::Trigger::ConnectStarted);
 }
@@ -60,6 +61,7 @@ void App::toggleTalk() {
 void App::stopTalking() {
     const Client::Info i = voice_.info();
     talking_ = false;
+    calledAt_ = now_;
     microphone_.stop();
     output_.setEcho(nullptr);
     avatar_.apply(avatar::Trigger::Reset);
