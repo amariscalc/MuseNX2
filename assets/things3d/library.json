@@ -1,0 +1,326 @@
+{
+ "format": 1,
+ "things": [
+  {
+   "id": "plant",
+   "es": "Planta",
+   "en": "Plant",
+   "touch": "jump",
+   "height": 0.88,
+   "w": 0.4,
+   "d": 0.4
+  },
+  {
+   "id": "monstera",
+   "es": "Planta grande",
+   "en": "Big plant",
+   "touch": "jump",
+   "height": 1.67,
+   "w": 0.6,
+   "d": 0.6
+  },
+  {
+   "id": "floor-lamp",
+   "es": "Lámpara de pie",
+   "en": "Floor lamp",
+   "touch": "switch",
+   "height": 1.59,
+   "w": 0.3,
+   "d": 0.3,
+   "lamp": {
+    "at": [
+     0,
+     1.45,
+     0
+    ],
+    "color": [
+     1,
+     0.58,
+     0.28
+    ],
+    "power": 1.0
+   }
+  },
+  {
+   "id": "table-lamp",
+   "es": "Lámpara de mesa",
+   "en": "Table lamp",
+   "touch": "switch",
+   "height": 0.38,
+   "w": 0.2,
+   "d": 0.2,
+   "lamp": {
+    "at": [
+     0,
+     0.29,
+     0
+    ],
+    "color": [
+     1,
+     0.58,
+     0.28
+    ],
+    "power": 0.5
+   }
+  },
+  {
+   "id": "pendant",
+   "es": "Lámpara de techo",
+   "en": "Pendant lamp",
+   "touch": "switch",
+   "height": 0.9,
+   "w": 0,
+   "d": 0,
+   "hangs": true,
+   "lamp": {
+    "at": [
+     0,
+     -0.06,
+     0
+    ],
+    "color": [
+     1,
+     0.58,
+     0.28
+    ],
+    "power": 0.8
+   }
+  },
+  {
+   "id": "armchair",
+   "es": "Butaca",
+   "en": "Armchair",
+   "touch": "go",
+   "height": 0.88,
+   "w": 1.0,
+   "d": 0.9,
+   "spot": "sit",
+   "seat": 0.5
+  },
+  {
+   "id": "sofa",
+   "es": "Sofá",
+   "en": "Sofa",
+   "touch": "go",
+   "height": 0.88,
+   "w": 1.9,
+   "d": 0.9,
+   "spot": "sit",
+   "seat": 0.5
+  },
+  {
+   "id": "pouf",
+   "es": "Puf",
+   "en": "Pouf",
+   "touch": "go",
+   "height": 0.36,
+   "w": 0.5,
+   "d": 0.5,
+   "spot": "sit",
+   "seat": 0.37
+  },
+  {
+   "id": "table",
+   "es": "Mesa baja",
+   "en": "Low table",
+   "touch": "none",
+   "height": 0.37,
+   "w": 0.95,
+   "d": 0.55
+  },
+  {
+   "id": "side-table",
+   "es": "Mesita redonda",
+   "en": "Side table",
+   "touch": "none",
+   "height": 0.46,
+   "w": 0.48,
+   "d": 0.48
+  },
+  {
+   "id": "rug",
+   "es": "Alfombra",
+   "en": "Rug",
+   "touch": "none",
+   "height": 0.02,
+   "w": 0,
+   "d": 0
+  },
+  {
+   "id": "shelf",
+   "es": "Estantería",
+   "en": "Shelf",
+   "touch": "none",
+   "height": 1.7,
+   "w": 0.95,
+   "d": 0.3
+  },
+  {
+   "id": "books",
+   "es": "Libros y taza",
+   "en": "Books and mug",
+   "touch": "jump",
+   "height": 0.21,
+   "w": 0.2,
+   "d": 0.2
+  },
+  {
+   "id": "cushion",
+   "es": "Cojín",
+   "en": "Cushion",
+   "touch": "jump",
+   "height": 0.19,
+   "w": 0.4,
+   "d": 0.4
+  },
+  {
+   "id": "candle",
+   "es": "Vela",
+   "en": "Candle",
+   "touch": "switch",
+   "height": 0.22,
+   "w": 0.1,
+   "d": 0.1,
+   "lamp": {
+    "at": [
+     0,
+     0.22,
+     0
+    ],
+    "color": [
+     1,
+     0.5,
+     0.18
+    ],
+    "power": 0.22
+   }
+  },
+  {
+   "id": "picture",
+   "es": "Cuadro",
+   "en": "Picture",
+   "touch": "none",
+   "height": 0.23,
+   "w": 0,
+   "d": 0,
+   "hangs": true
+  },
+  {
+   "id": "clock",
+   "es": "Reloj de pared",
+   "en": "Wall clock",
+   "touch": "spin",
+   "height": 0.17,
+   "w": 0,
+   "d": 0,
+   "hangs": true
+  },
+  {
+   "id": "radio",
+   "es": "Radio",
+   "en": "Radio",
+   "touch": "jump",
+   "height": 0.48,
+   "w": 0.3,
+   "d": 0.15
+  },
+  {
+   "id": "neon",
+   "es": "Neón",
+   "en": "Neon sign",
+   "touch": "switch",
+   "height": 0.18,
+   "w": 0,
+   "d": 0,
+   "hangs": true,
+   "lamp": {
+    "at": [
+     0,
+     0,
+     0.15
+    ],
+    "color": [
+     1,
+     0.16,
+     0.42
+    ],
+    "power": 0.7
+   }
+  },
+  {
+   "id": "lantern",
+   "es": "Farolillo",
+   "en": "Lantern",
+   "touch": "switch",
+   "height": 0.38,
+   "w": 0.25,
+   "d": 0.25,
+   "lamp": {
+    "at": [
+     0,
+     0.2,
+     0
+    ],
+    "color": [
+     1,
+     0.45,
+     0.16
+    ],
+    "power": 0.5
+   }
+  },
+  {
+   "id": "aquarium",
+   "es": "Acuario",
+   "en": "Aquarium",
+   "touch": "switch",
+   "height": 0.38,
+   "w": 0.6,
+   "d": 0.3,
+   "lamp": {
+    "at": [
+     0,
+     0.25,
+     0.25
+    ],
+    "color": [
+     0.15,
+     0.6,
+     0.9
+    ],
+    "power": 0.35
+   }
+  },
+  {
+   "id": "globe",
+   "es": "Globo terráqueo",
+   "en": "Globe",
+   "touch": "spin",
+   "height": 0.33,
+   "w": 0.2,
+   "d": 0.2
+  },
+  {
+   "id": "desk",
+   "es": "Escritorio",
+   "en": "Desk",
+   "touch": "switch",
+   "height": 0.9,
+   "w": 1.2,
+   "d": 0.56,
+   "lamp": {
+    "at": [
+     0,
+     0.75,
+     0.2
+    ],
+    "color": [
+     0.25,
+     0.55,
+     1
+    ],
+    "power": 0.3
+   }
+  }
+ ]
+}

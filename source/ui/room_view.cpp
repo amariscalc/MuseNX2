@@ -13,7 +13,8 @@ constexpr double kFade = .35;
 }
 
 RoomView::RoomView(const rooms::Room& room, const Clock& clock, media::Clip::DecoderFactory hardware)
-    : room_(room), clock_(clock), hardware_(std::move(hardware)), live_(LiveScene::make(room.scene)) {
+    : room_(room), clock_(clock), hardware_(std::move(hardware)), live_(room.world.empty() ? LiveScene::make(room.scene) : std::make_unique<WorldView>(room.world, room.path)) {
+    if (!room.world.empty()) world_ = static_cast<WorldView*>(live_.get());
     if (const std::string d = room_.path + "/depth.png"; isFile(d)) depth_ = media::PictureLoader::want(d);
     if (live_) live_->setAccent({room_.r, room_.g, room_.b, 1});
     props_.set(room_.props);
@@ -49,6 +50,7 @@ void RoomView::preload(const std::string& name, bool night) {
 void RoomView::release(bool all) {
     if (playing_) return;
     if (all) {
+        if (world_) world_->sleep();
         shown_ = wanted_ = before_ = nullptr;
         tracks_.clear();
         return;
@@ -70,7 +72,7 @@ media::Player* RoomView::playerOf(const std::string& name, bool night) const {
 }
 
 size_t RoomView::bytes() const {
-    size_t n = 0;
+    size_t n = world_ ? world_->bytes() : 0;
     for (auto& [file, t] : tracks_) n += t->player->stats().bytes;
     return n;
 }

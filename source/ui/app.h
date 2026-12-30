@@ -87,6 +87,9 @@ public:
     muse::VoiceClient& voice() { return voice_; }
     muse::Chat& chat() { return chat_; }
     void openChat(bool open);
+    void startCreator(int index);
+    bool creating() const { return creating_; }
+    void press(int id) { act(id); }  // for the tests: as a finger on a button
     void sendChat(const std::string& text);
     bool chatOpen() const { return chatOpen_; }
     void bench() { startBench(); }
@@ -269,6 +272,43 @@ private:
     void endBench(bool whole);
     void updateBench(double passed);
     void updateCamera(float dt);
+    void updateLives(float dt);
+    // The studio of a character of three dimensions: its movements, its face, its colours and what it wears.
+    avatar::Dress dressOf(const std::string& id) const;
+    std::string dressPath(const std::string& id) const;
+    int castPages();
+    struct Choice {
+        std::string name, value, id;
+        bool can = true;
+    };
+    std::vector<Choice> studioRows();
+    void studioChange(int row, int step);
+    void handleStudio(Button button);
+    bool actStudio(int id);
+    void drawStudio(const Rect& panel, float alpha);
+    void drawStudioStage(const Rect& stage, AvatarView& view, float alpha);
+    // Aurora Creator: the editor of the rooms of three dimensions.
+    WorldView* creatorView();
+    void endCreator();
+    void creatorRemember();
+    void creatorStep(bool forward);
+    std::vector<size_t> creatorGroup(int index);
+    void creatorAdd(const std::string& kind);
+    void creatorRemove();
+    void creatorCopy();
+    void creatorArrange(int step);
+    void creatorSave();
+    void creatorChange(int row, int step);
+    std::vector<int> creatorRows();
+    void creatorSay(int row, std::string& name, std::string& value);
+    bool handleCreator(Button button);
+    bool actCreator(int id);
+    bool touchCreator(const Touch& touch);
+    void creatorPinch(float grow, float twist);
+    int creatorPoint(float x, float y);
+    void drawCreator();
+    std::string doesName(const std::string& what);
+    SDL_Texture* thingPicture(const world::Kind& kind);
     void drawNight(float dt);
     Config::Pace profile() const { return docked_ && config_.paceDock ? Config::Pace(config_.paceDock - 1) : config_.pace; }
     void askPlace();
@@ -430,6 +470,18 @@ private:
     int chatPick_ = 0;
     uint64_t chatSeen_ = 0, chatSaved_ = 0;
     double chatSavedAt_ = 0;
+    int studioTab_ = 0, studioRow_ = 0, studioWear_ = 0;
+    float studioYaw_ = 0, studioPitch_ = .05f, studioZoom_ = 1;
+    std::string studioShows_;
+    double studioAt_ = -10;
+    std::unique_ptr<AvatarView> studioOld_;  // the one that shows while its new clothes are read
+    std::string studioWho_;
+    bool creating_ = false, creatorShelf_ = false, creatorDrag_ = false, creatorCarried_ = false, creatorPinched_ = false, creatorOut_ = false;
+    int creatorAt_ = 0, creatorThing_ = -1, creatorRow_ = 0, creatorMode_ = 0, creatorPick_ = 0, creatorBy_ = 3, creatorHour_ = 0, creatorLamp_ = 0;
+    float creatorGrab_[2] = {0, 0}, creatorGuide_[2] = {1e9f, 1e9f};
+    world::World creatorWas_;
+    std::vector<std::pair<world::World, int>> creatorUndo_, creatorRedo_;
+    std::map<std::string, SDL_Texture*> thingPictures_;
     int way_ = -1;              // which bridge the assistant explains; -1: none in particular
     float night_ = 0;
     float cameraX_ = 0, cameraY_ = 0;

@@ -16,6 +16,7 @@ struct Room {
     float r = .25f, g = .84f, b = .78f;        // accent
     std::map<std::string, std::string> clips;  // "loop" -> file
     std::string scene;                         // drawn by the program (ui/live_scene) in place of a video
+    std::string world;                         // the folder with the world.json of a room in three dimensions (scene is then "world")
     std::string base;                          // the id of the room whose videos or scene it uses, when it has none
     float ambienceX = .5f;  // from where it sounds, 0 left to 1 right
     std::string ambience;                      // a soft sound made by the program: garden, rain, night, or none

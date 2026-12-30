@@ -33,7 +33,7 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
 // The settings, by groups; the numbers are changeSetting()'s.
-const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 37, 38, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 36, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24, 35}};
+const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 37, 38, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 36, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 39, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24, 35}};
 constexpr int kGroupCount = 4;
 
 int random100(int salt) {
@@ -147,6 +147,8 @@ App::~App() {
     for (auto& [id, t] : liveThumbs_)
         if (t.texture) SDL_DestroyTexture(t.texture);
     for (auto& [id, t] : previews_)
+        if (t) SDL_DestroyTexture(t);
+    for (auto& [id, t] : thingPictures_)
         if (t) SDL_DestroyTexture(t);
     step("connection");
 }
@@ -390,6 +392,7 @@ void App::changeSetting(int row, int step) {
             break;
         case 32: turn(config_.liveCamera); break;
         case 35: return startBench();
+        case 39: turn(config_.wander); break;
         case 36:
             turn(config_.keepChat);
             if (!config_.keepChat) std::remove(platform::dataPath("chat.bin").c_str());
@@ -457,7 +460,7 @@ void App::setPrefs(int index, const Config::Room& p) {
 }
 
 void App::act(int id) {
-    if (actChat(id)) return;
+    if (actChat(id) || actCreator(id) || actStudio(id)) return;
     if (id >= kGroups && id < kGroups + kGroupCount) return setSettingGroup(id - kGroups);
     if (id >= kAreas && id < kAreas + 10) {
         const auto all = diag::areas(report_);
@@ -630,7 +633,7 @@ void App::handleButton(Button b) {
         return;
     }
     if (full_) {
-        if (handleChat(b)) return;
+        if (handleCreator(b) || handleChat(b)) return;
         if (b == Button::Up || (b == Button::Minus && !talking_)) return openChat(true);
         if (b == Button::Plus) return setCompanion(!companion_);
         if (companion_) {
@@ -712,6 +715,7 @@ void App::handleButton(Button b) {
 }
 
 void App::handleTouch(const Touch& t) {
+    if (creating_ && full_ && touchCreator(t)) return;
     if (t.kind == Touch::Kind::Down) {
         touching_ = true;
         dragged_ = held_ = false;
@@ -764,11 +768,12 @@ void App::handleTouch(const Touch& t) {
         if (dragged_ && t.kind == Touch::Kind::Up) touching_ = false;
         if (dragged_) return;
     }
-    if (dragged_ && full_ && !chatOpen_ && fullAt_ >= 1 && std::fabs(t.x - touchX_) > 110) {  // one room for each swipe
+    if (dragged_ && full_ && !chatOpen_ && !creating_ && fullAt_ >= 1 && std::fabs(t.x - touchX_) > 110) {  // one room for each swipe
         nextRoom(t.x < touchX_ ? 1 : -1);
         touching_ = false;
         return;
     }
+    if (dragged_ && screen_ == Screen::Avatar && castPage_ == 4 && !full_ && touchX_ < 600) studioYaw_ += (t.x - lastX_) * .010f, studioPitch_ = std::clamp(studioPitch_ + (t.y - lastY_) * .006f, -.45f, 1.1f), lastX_ = t.x, lastY_ = t.y;
     if (dragged_ && screen_ == Screen::Library && !editing_ && std::fabs(t.y - lastY_) > 90) {
         shelfAt_ = std::clamp(shelfAt_ + (t.y < lastY_ ? 4 : -4), 0, std::max(0, int(shelf().size()) - 1));
         lastY_ = t.y;
@@ -793,6 +798,7 @@ void App::handleTouch(const Touch& t) {
             if (full_) hudAt_ = now_;
             return act(taps_[i].id);
         }
+    if (creating_ && full_) return;
     if (full_ && fullAt_ >= 1) {
         if (touchCharacter(castView(characterOf(fullRoom_)), t.x, t.y)) return;
         const bool out = companion_ && now_ - chipAt_ < 3;
@@ -819,6 +825,7 @@ void App::handleTouch(const Touch& t) {
             const std::string what = live->touch((t.x - o.x) / (e.x - o.x), (t.y - o.y) / (e.y - o.y));
             if (!what.empty()) {
                 if (config_.sound) output_.ring();
+                if (what == "window") views_[size_t(fullRoom_)]->nextWeather();
                 if (what == "door" || what == "thunder") express("surprised");
                 if (what == "chime" || what == "flowers" || what == "fire") express("happy");
                 if (AvatarView* v = castView(characterOf(fullRoom_))) v->lookAt((t.x - v->bounds().cx()) / 400, (t.y - v->bounds().cy()) / 300);
@@ -1070,7 +1077,7 @@ void App::updateReport() {
 
 bool App::frame(const Input& input) {
     now_ = clock_.now() - start_;
-    const float dt = std::clamp(float(now_ - last_), 0.f, .1f);
+    const float dt = std::clamp(float(now_ - last_), 0.f, .1f);  // a computer without a GPU may go slower than this: then all goes slower
     if (now_ > last_) {
         frameWorst_ = std::max(frameWorst_, now_ - last_);
         if (now_ > 10) {  // once everything is open
@@ -1102,8 +1109,17 @@ bool App::frame(const Input& input) {
         if (b == Button::A) holdButton_ = false;
     if (input.lost || input.hidden) holdButton_ = holdTouch_ = false;
     for (const Touch& t : input.touches) handleTouch(t);
+    if (screen_ == Screen::Avatar && castPage_ == 4 && !full_) {  // two fingers or the right stick: round the character, and nearer
+        if (input.pinch != 1) studioZoom_ = std::clamp(studioZoom_ * input.pinch, .7f, 3.2f), dragged_ = true;
+        studioYaw_ += input.lookX * dt * 2.6f, studioPitch_ = std::clamp(studioPitch_ + input.lookY * dt * 1.2f, -.45f, 1.1f);
+    }
     if (editing_ && dragCast_ && touching_ && (input.pinch != 1 || input.twist != 0)) dragged_ = true, pinch(input.pinch, input.twist);
 
+    if (WorldView* w = full_ && fullAt_ >= 1 ? views_[size_t(fullRoom_)]->world() : nullptr) {  // two fingers or the right stick: the camera of the room
+        if (creating_ && (input.pinch != 1 || input.twist != 0)) dragged_ = true, creatorPinch(input.pinch, input.twist);
+        else if (input.pinch != 1 || input.twist != 0) dragged_ = true, w->orbit(-input.twist * .012f, 0, 1 / std::clamp(input.pinch, .8f, 1.25f));
+        if (input.lookX != 0 || input.lookY != 0) w->orbit(input.lookX * dt * .9f, input.lookY * dt * .5f, 1), awakeAt_ = now_;
+    }
     if (intro_ && now_ > kIntro) leaveIntro();
     updateSystem();
     updateWeather();
@@ -1323,6 +1339,29 @@ void App::updateCamera(float dt) {
     cameraX_ += (std::clamp(x, -1.2f, 1.2f) - cameraX_) * (1 - std::exp(-dt * 1.8f)), cameraY_ += (std::clamp(y, -1.f, 1.f) - cameraY_) * (1 - std::exp(-dt * 1.8f));
     if (!on && std::fabs(cameraX_) < .002f && std::fabs(cameraY_) < .002f) cameraX_ = cameraY_ = 0;
     for (auto& v : views_) v->setCamera(cameraX_, cameraY_);
+    updateLives(dt);
+}
+
+// Whoever lives in a room of three dimensions goes on with its day while it is seen. This is of this console: what Muse
+// asks for comes by its commands, and Life tells one from the other.
+void App::updateLives(float dt) {
+    for (int i = 0; i < int(views_.size()); i++) {
+        WorldView* w = views_[size_t(i)]->world();
+        if (!w || (i != selected_ && !(full_ && i == fullRoom_))) continue;
+        const bool here = full_ ? i == fullRoom_ : i == selected_, dock = docked_, quality = profile() == Config::Pace::Quality, saver = profile() == Config::Pace::Saver;
+        w->setQuality(saver ? 0 : 1, saver ? 0 : 1, !saver);
+        w->setCamera(cameraX_, cameraY_, full_ && here ? ease(near_) : 0, full_ && here ? -.42f * ease(chatAt_) : 0);
+        (void)dock, (void)quality;
+        w->setBody(.95f * std::clamp(prefs(i).size, .6f, 1.5f));
+        const avatar::State s = avatar_.state();
+        world::Life::Now n;
+        n.at = now_, n.hour = views_[size_t(i)]->room().hour(hourNow_);
+        n.attends = here && (talking_ || demo_ || (chatOpen_ && chat_.busy()) || s == avatar::State::Listening || s == avatar::State::Speaking || now_ - patAt_ < 6);
+        n.still = !config_.wander || editing_ || creating_ || intro_ || wizard_ >= 0;
+        n.asleep = asleep_;
+        w->live(dt, n);
+        if (AvatarView* v = here && w->life().attending() ? castView(characterOf(i)) : nullptr; v && !touching_) v->lookAt(0, -.1f, .6);
+    }
 }
 
 void App::drawBackdrop() {
@@ -1457,6 +1496,7 @@ void App::drawFull() {
     canvas_.endScene();
     if (fullAt_ < 1) return;
     if (config_.monitor) drawStats();
+    if (creating_) return drawCreator();
     if (companion_) return drawCompanion(), drawChat();
     const float hud = float(clamp01(float(3.2 - (now_ - hudAt_)) / .4f)) * ease(float((now_ - hudAt_) / .2));
     const rooms::Room& room = views_[size_t(fullRoom_)]->room();
@@ -1473,7 +1513,7 @@ void App::drawFull() {
         canvas_.fill({0, 560, 1280, 160}, Color{0, 0, 0, 0}, Color{.01f, .02f, .05f, .78f * hud});
         canvas_.text(40, 640, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 26, kWhite.alpha(hud), Align::Left, 290);
         if (const rooms::Sky& s = views_[size_t(fullRoom_)]->sky(); s.real && room.weather == "sky") canvas_.text(40, 612, format("%.0f °C  ·  Open-Meteo.com", double(s.degrees)), Font::Regular, 15, kMuted.alpha(hud), Align::Left, 290);
-        if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"−", "Chat"}, {"Y", tr("Datos", "Figures")}, {"+", "Companion"}}, hud);
+        if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"−", "Chat"}, {"+", "Companion"}}, hud);
         else drawHints({{"X", tr("Colgar", "Hang up")}, {"−", tr("Micrófono", "Microphone")}, {"B", tr("Volver sin colgar", "Back, still talking")}}, hud);
         const Rect back{30, 28, 46, 46};
         canvas_.glass(back, 23, hud);
@@ -1642,6 +1682,7 @@ void App::drawSettings(float a) {
         {tr("Guardar el chat, cifrado", "Keep the chat, encrypted"), yes(config_.keepChat), -1},
         {tr("Música de las habitaciones", "The rooms' music"), std::to_string(config_.roomVolume) + " %", config_.roomVolume},
         {tr("Volumen del ambiente", "Volume of the ambience"), std::to_string(config_.ambienceVolume) + " %", config_.ambienceVolume},
+        {tr("El personaje se mueve por la sala", "The character moves about the room"), yes(config_.wander), -1},
     };
     const int total = int(settingRows_.size()), at = int(std::find(settingRows_.begin(), settingRows_.end(), setting_) - settingRows_.begin());
     settingTop_ = std::clamp(settingTop_, std::max(0, at - kSettingRows + 1), std::min(at, std::max(0, total - kSettingRows)));

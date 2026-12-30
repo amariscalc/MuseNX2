@@ -99,7 +99,7 @@ AvatarView* App::castView(const std::string& id) {
                 add("z", "sleeping", .6f, .07f, .72f, .2f, .09f, .80f, .86f, 1);
             }
         }
-        v.view = std::make_unique<AvatarView>(pack, clock_, hardware());
+        v.view = std::make_unique<AvatarView>(pack, clock_, hardware(), dressOf(id), std::vector<std::string>{platform::assetPath("wear"), platform::dataPath("wear")});
         v.view->setLips(lips);
     }
     v.used = now_;
@@ -108,6 +108,10 @@ AvatarView* App::castView(const std::string& id) {
 
 App::Place App::placeOf(int index, const Rect& r) const {
     const RoomView& v = *views_[size_t(index)];
+    if (const WorldView* w = v.world()) {  // where it is in the room, as the camera sees it
+        const WorldView::Actor a = w->actor();
+        return {r.x + a.x * r.w, r.y + a.y * r.h, a.height * r.h};
+    }
     const rooms::Room& room = editing_ && index == draftAt_ ? draft_ : v.room();
     const Config::Room p = editing_ && index == draftAt_ ? Config::Room() : prefs(index);
     const float part = room.avatarSize * p.size, y0 = v.place(r, 0, 0).y;
@@ -125,7 +129,7 @@ void App::updateCast(float dt) {
     if (sleeps != asleep_) logf("avatar: %s", (asleep_ = sleeps) ? "asleep" : "awake");
     for (auto i = castViews_.begin(); i != castViews_.end();) {
         AvatarView& v = *i->second.view;
-        const bool used = now_ - i->second.used < .25 && !suspended_;
+        const bool used = now_ - i->second.used < std::max(.25, 3 / double(std::max(.5f, fps_))) && !suspended_;
         v.setPlaying(used);
         if (used) {
             v.setEnergy(hourNow_ >= 7 && hourNow_ < 21 ? 1.f : hourNow_ >= 21 && hourNow_ < 23 ? .7f : .5f);
@@ -199,9 +203,19 @@ void App::drawCharacter(int index, const Rect& r, float light, float alpha) {
     // It is in the room's light: that of a drawn room, or, before a video, a little of the night.
     const LiveScene* live = views_[size_t(index)]->live();
     const LiveScene::Light there = live ? live->ambient() : LiveScene::Light{rooms::isNight(hour_) ? Color{.84f, .87f, 1, 1} : kWhite, 0};
-    v->setLight(mix(kWhite, there.tint, .62f), there.side);
+    AvatarView::Stance stance;
+    WorldView* world = views_[size_t(index)]->world();
+    if (world) {
+        const WorldView::Actor a = world->actor();
+        const world::Life& l = world->life();
+        // On a bed it lies; on the floor it sleeps on its feet, as always.
+        stance = {l.doing() == "sleep" ? l.at().y > .2f ? "lie" : "" : l.doing(), l.steps(), a.yaw, a.pitch, .95f, true};
+        v->setLight(there.tint, 0);
+    } else v->setLight(mix(kWhite, there.tint, .62f), there.side);
+    v->setStance(stance);
     if (touching_ && index == (full_ ? fullRoom_ : selected_) && v->bounds().w > 0) v->lookAt((touchX_ - v->bounds().cx()) / 400, (touchY_ - v->bounds().cy()) / 300, 1.5);
     v->draw(canvas_, p.x, p.y, p.height, alpha, light);
+    if (world) world->drawFront(canvas_, r, v->bounds(), light, alpha);  // the sofa that is before it
 }
 
 void App::chooseCharacter(const std::string& id) {
@@ -256,13 +270,41 @@ void App::tellPersonality() {
 // ---- In and out ----------------------------------------------------------------------------------------------------
 
 // import/*.zip: characters and rooms. In a thread, as a ZIP may be big.
+namespace {
+std::string endOf(const std::string& f) {
+    const size_t dot = f.find_last_of('.');
+    std::string e = dot == std::string::npos ? "" : f.substr(dot + 1);
+    for (char& c : e) c = char(std::tolower(uint8_t(c)));
+    return e;
+}
+// A model by itself becomes a character: its folder, with an avatar.json that names it. It is read whole before.
+bool wrapModel(const std::string& from, const std::string& folder, const std::string& name, std::string& error) {
+    std::vector<uint8_t> d;
+    if (endOf(from) == "gltf" ? !model::packGltf(from, d, error) : !readFile(from, d, model::kMostFile)) return error = error.empty() ? "it cannot be read, or it is over 48 MB" : error, false;
+    model::Model m;
+    if (!model::parseGlb(d.data(), d.size(), m, error)) return false;
+    size_t bytes = m.vertices * sizeof(model::Vertex) * 2;
+    for (const media::Picture& p : m.pictures) bytes += p.rgba.size();
+    if (bytes > size_t(128) << 20) return error = "its pictures take more than 128 MB of memory", false;
+    FILE* f = std::fopen((folder + "/model.glb").c_str(), "wb");
+    const bool wrote = f && std::fwrite(d.data(), 1, d.size(), f) == d.size();
+    if (!f || std::fclose(f) || !wrote) return error = "the card is full", false;
+    Json j = newObject();
+    cJSON_AddNumberToObject(j.get(), "format", 1), cJSON_AddStringToObject(j.get(), "name", name.c_str()), cJSON_AddStringToObject(j.get(), "model", "model.glb"), cJSON_AddStringToObject(j.get(), "shadow", "oval");
+    const std::string body = text(j.get());
+    if (!(f = std::fopen((folder + "/avatar.json").c_str(), "wb"))) return false;
+    std::fwrite(body.data(), 1, body.size(), f);
+    return std::fclose(f) == 0;
+}
+}  // namespace
+
 void App::startImport() {
     if (importer_) return;
     ::mkdir(platform::dataPath("import").c_str(), 0777);
     std::vector<std::string> zips;
     for (const std::string& f : listFolder(platform::dataPath("import"), false))
-        if (f.size() > 4 && (f.compare(f.size() - 4, 4, ".zip") == 0 || f.compare(f.size() - 4, 4, ".ZIP") == 0)) zips.push_back(f);
-    if (zips.empty()) return say(std::string(tr("Pon los ZIP en ", "Put the ZIP files in ")) + platform::dataPath("import"));
+        if (const std::string e = endOf(f); e == "zip" || e == "glb" || e == "gltf" || e == "vrm") zips.push_back(f);
+    if (zips.empty()) return say(std::string(tr("Pon los ZIP o los modelos GLB en ", "Put the ZIP files or the GLB models in ")) + platform::dataPath("import"));
     imports_ = {};
     imports_.zips = zips;
     imported_ = false;
@@ -274,14 +316,16 @@ void App::startImport() {
             const std::string from = platform::dataPath("import/" + f), temp = platform::dataPath("import/unpacked");
             removeFolder(temp);
             ::mkdir(temp.c_str(), 0777);
-            std::string base = f.substr(0, f.size() - 4);
+            std::string base = f.substr(0, f.find_last_of('.'));
+            const std::string called = base;
             for (char& c : base)
                 if (!plainName(std::string("a") + c + "a")) c = '-';
             if (base.empty() || base[0] == '.') base = "import";
             avatar::Pack pack;
             rooms::Room room;
-            bool isRoom = false, ok = unzip(from, temp, {}, error);
-            if (ok && !isFile(temp + "/avatar.json") && !isFile(temp + "/manifest.json") && (isFile(temp + "/room.ini") || isFile(temp + "/loop.mp4") || isFile(temp + "/background.mp4"))) {
+            const bool single = endOf(f) != "zip";
+            bool isRoom = false, ok = single ? wrapModel(from, temp, called, error) : unzip(from, temp, {}, error);
+            if (ok && !isFile(temp + "/avatar.json") && !isFile(temp + "/manifest.json") && (isFile(temp + "/room.ini") || isFile(temp + "/loop.mp4") || isFile(temp + "/world.json") || isFile(temp + "/background.mp4"))) {
                 isRoom = true;
                 ok = rooms::loadRoom(temp, room, error);
             } else if (ok) {
@@ -348,7 +392,7 @@ void App::exportFolder(const std::string& folder, const std::string& id) {
 
 void App::handleAvatars(Button b) {
     const int side = b == Button::Right ? 1 : b == Button::Left ? -1 : 0, down = b == Button::Down ? 1 : b == Button::Up ? -1 : 0;
-    if (b == Button::Y) return act(kPages + (castPage_ + 1) % 4);
+    if (b == Button::Y) return act(kPages + (castPage_ + 1) % castPages());
     switch (castPage_) {
         case 0: {
             const int n = int(castOrder_.size());
@@ -371,6 +415,7 @@ void App::handleAvatars(Button b) {
             if (b == Button::X) act(kTell);
             break;
         }
+        case 4: handleStudio(b); break;
         default:
             if (placing_) {  // the mouth, by the buttons
                 AvatarView* v = castView(characterOf(selected_));
@@ -473,6 +518,8 @@ void App::drawAvatars(float a) {
         const rooms::Room& room = views_[size_t(selected_)]->room();
         canvas_.text(stage.cx(), r.y + r.h + 34, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 22, kWhite.alpha(a), Align::Center, 500);
         canvas_.text(stage.cx(), r.y + r.h + 64, tr("Se guarda solo para esta habitación", "It is kept for this room only"), Font::Regular, 16, kMuted.alpha(a), Align::Center);
+    } else if (castPage_ == 4 && v && v->model()) {
+        drawStudioStage(stage, *v, a);
     } else if (v) {
         canvas_.glow(stage.cx(), stage.y + 250, 250, 230, Color{v->pack().r, v->pack().g, v->pack().b, .22f * a});
         v->draw(canvas_, stage.cx(), stage.y + 404, 330 / v->pack().scale, a);
@@ -485,9 +532,9 @@ void App::drawAvatars(float a) {
     }
 
     canvas_.glass(panel, 28, a);
-    const char* const pages[] = {tr("Personajes", "Characters"), tr("Estados", "States"), tr("Personalidad", "Personality"), tr("Tamaño y sitio", "Size and place")};
+    const char* const pages[] = {tr("Personajes", "Characters"), tr("Estados", "States"), tr("Personalidad", "Personality"), tr("Sitio", "Place"), tr("Estilo 3D", "3D style")};
     float x = panel.x + 18;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < castPages(); i++) {
         const float w = canvas_.textWidth(pages[i], Font::Bold, 16) + 30;
         const Rect r{x, panel.y + 16, w, 34};
         if (i == castPage_) canvas_.round(r, 17, Color{1, 1, 1, .17f * a}, Color{1, 1, 1, .13f * a});
@@ -495,6 +542,7 @@ void App::drawAvatars(float a) {
         taps_.push_back({{r.x, r.y - 8, r.w, 50}, kPages + i});
         x += w + 6;
     }
+    if (castPage_ == 4) return drawStudio(panel, a);
     if (castPage_ == 0) {
         const std::string own = views_.empty() ? "" : prefs(selected_).avatar, now = own.empty() ? config_.avatar : own;
         const int top = std::max(0, castAt_ / kColumns - kShownRows + 1);

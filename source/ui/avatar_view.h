@@ -19,7 +19,7 @@ namespace mnx::ui {
 // blink, to sleep, to react to a finger and to pass from one thing to the next. It draws over any room.
 class AvatarView {
 public:
-    AvatarView(const avatar::Pack& pack, const Clock& clock, media::Clip::DecoderFactory hardware);
+    AvatarView(const avatar::Pack& pack, const Clock& clock, media::Clip::DecoderFactory hardware, const avatar::Dress& dress = {}, const std::vector<std::string>& wear = {});
     ~AvatarView();
     AvatarView(const AvatarView&) = delete;
     AvatarView& operator=(const AvatarView&) = delete;
@@ -30,10 +30,20 @@ public:
     std::string expression() const { return clock_.now() < reactEnd_ ? reaction_ : ""; }
     void setEnergy(float energy) { energy_ = energy; }  // of the hour: 1 by day, less at night
     const ModelView* model() const { return model_.get(); }
+    ModelView* model() { return model_.get(); }
     void setPlaying(bool playing);  // out of sight, its videos rest
     void update(SDL_Renderer* renderer);
     // The light of the room where it stands: what it does to its colours, and from which side it comes (-1 to 1).
     void setLight(Color tint, float side) { tint_ = tint, side_ = side; }
+    // How it is in a room where it moves about: what it does there (walk, sit, lie…), the metres it has walked, how it is
+    // turned against whoever looks and how high they are, and its height in metres. Empty: on its feet and facing.
+    struct Stance {
+        std::string doing;
+        float steps = 0, yaw = 0, pitch = 0, tall = 1;
+        bool inside = false;  // the room gives it its shadow
+    };
+    void setStance(const Stance& s) { stance_ = s; }
+    const Stance& stance() const { return stance_; }
     // Where it looks, -1 to 1. On its own it looks around now and then.
     void nod();  // it has heard
     void lookAt(float x, float y, double seconds = 2.5);
@@ -91,6 +101,7 @@ private:
     void drawShadow(Canvas& canvas, float x, float y, float height, float alpha);
     void freeClip(Clip& c);
 
+    Stance stance_;
     std::unique_ptr<ModelView> model_;
     SDL_Renderer* renderer_ = nullptr;
     float energy_ = 1;

@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
+#include <tuple>
 
 #include "core/json.h"
 #include "core/zip.h"
@@ -126,6 +128,9 @@ const char* part(const File& f, const cJSON* p, Model& m, Part& out) {
             }
         }
     }
+    if (f.take(whole(a, "TEXCOORD_1"), 2, v, kMostVertices) && v.size() == n * 2) out.light = v;
+    if (f.take(whole(a, "COLOR_0"), 4, v, kMostVertices) && v.size() == n * 4)
+        for (size_t i = 0; i < n; i++) out.shade.push_back(uint8_t(std::clamp(v[i * 4] > 1 ? v[i * 4] : v[i * 4] * 255, 0.f, 255.f)));
     const cJSON* t;
     cJSON_ArrayForEach(t, get(p, "targets")) {
         if (out.shapes.size() >= 24) return "too many shapes";
@@ -193,6 +198,10 @@ bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error) {
         const float strong = cJSON_IsNumber(power) ? std::clamp(float(power->valuedouble), 0.f, 20.f) : 1;
         k.glowR = g[0] * strong, k.glowG = g[1] * strong, k.glowB = g[2] * strong;
         k.picture = picture(get(pbr, "baseColorTexture"));
+        k.normal = picture(get(e, "normalTexture")), k.surface = picture(get(pbr, "metallicRoughnessTexture"));
+        const cJSON* mirror = get(get(e, "extras"), "mirror");
+        k.mirror = cJSON_IsNumber(mirror) ? std::clamp(float(mirror->valuedouble), 0.f, 1.f) : 0;
+        if (const char* called = cJSON_GetStringValue(get(e, "name"))) k.name = std::string(called).substr(0, 60);
         k.bothSides = cJSON_IsTrue(get(e, "doubleSided"));
         const char* mode = cJSON_GetStringValue(get(e, "alphaMode"));
         k.blend = mode && std::strcmp(mode, "OPAQUE");
@@ -307,13 +316,145 @@ bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error) {
     return true;
 }
 
+void simplify(Part& p, float cell) {
+    p.few.clear();
+    if (cell <= 0 || p.indices.size() < 600) return;
+    std::map<std::tuple<int, int, int>, uint32_t> cells;
+    std::vector<uint32_t> to(p.vertices.size());
+    for (size_t i = 0; i < p.vertices.size(); i++) {
+        const Vec3 a = p.vertices[i].at;
+        to[i] = cells.emplace(std::make_tuple(int(std::floor(a.x / cell)), int(std::floor(a.y / cell)), int(std::floor(a.z / cell))), uint32_t(i)).first->second;
+    }
+    for (size_t i = 0; i + 2 < p.indices.size(); i += 3) {
+        const uint32_t a = to[p.indices[i]], b = to[p.indices[i + 1]], c = to[p.indices[i + 2]];
+        if (a != b && b != c && a != c) p.few.insert(p.few.end(), {a, b, c});
+    }
+    if (p.few.size() * 10 > p.indices.size() * 8) p.few.clear();  // it is not worth it
+}
+
+bool attach(Model& to, const Model& what, int node, Vec3 move, Quat turn, Vec3 scale) {
+    if (node >= int(to.nodes.size()) || to.vertices + what.vertices > kMostVertices || to.nodes.size() + what.nodes.size() > 1024 || to.materials.size() + what.materials.size() > 96) return false;
+    const int nodes = int(to.nodes.size()), meshes = int(to.meshes.size()), materials = int(to.materials.size()), pictures = int(to.pictures.size());
+    Node hook;
+    hook.name = "wear", hook.parent = node, hook.move = move, hook.turn = turn, hook.scale = scale;
+    to.nodes.push_back(hook), to.order.push_back(nodes);
+    if (node >= 0) to.nodes[size_t(node)].children.push_back(nodes);
+    for (Node n : what.nodes) {
+        n.parent = n.parent < 0 ? nodes : n.parent + nodes + 1;
+        if (n.mesh >= 0) n.mesh += meshes;
+        n.skin = -1, n.name = "wear:" + n.name;  // what is worn is stiff, and its names are not the character's
+        for (int& c : n.children) c += nodes + 1;
+        to.nodes.push_back(n);
+    }
+    for (int o : what.order) to.order.push_back(o + nodes + 1);
+    for (Mesh m : what.meshes) {
+        m.shapeNames.clear(), m.shapeWeights.clear();
+        for (Part& p : m.parts) {
+            p.shapes.clear(), p.joints.clear(), p.weights.clear();
+            if (p.material >= 0) p.material += materials;
+        }
+        to.meshes.push_back(std::move(m));
+    }
+    for (Material m : what.materials) {
+        for (int* k : {&m.picture, &m.normal, &m.surface})
+            if (*k >= 0) *k += pictures;
+        to.materials.push_back(m);
+    }
+    to.pictures.insert(to.pictures.end(), what.pictures.begin(), what.pictures.end());
+    to.triangles += what.triangles, to.vertices += what.vertices;
+    return true;
+}
+
+namespace {
+bool fromBase64(const char* s, std::vector<uint8_t>& out) {
+    uint32_t v = 0;
+    int n = 0;
+    for (; *s && *s != '='; s++) {
+        const char c = *s;
+        const int k = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+        if (k < 0) return false;
+        v = v << 6 | uint32_t(k), n += 6;
+        if (n >= 8) n -= 8, out.push_back(uint8_t(v >> n));
+        if (out.size() > kMostFile) return false;
+    }
+    return true;
+}
+}  // namespace
+
+bool packGltf(const std::string& path, std::vector<uint8_t>& glb, std::string& error) {
+    const size_t slash = path.find_last_of('/');
+    const std::string folder = slash == std::string::npos ? "." : path.substr(0, slash);
+    std::vector<uint8_t> raw, bin;
+    if (!readFile(path, raw, 16u << 20)) return error = "it cannot be read", false;
+    Json j = parseJson(std::string(raw.begin(), raw.end()));
+    if (!j) return error = "its description cannot be read", false;
+    auto piece = [&](const cJSON* o, std::vector<uint8_t>& out) {
+        const char* uri = cJSON_GetStringValue(get(o, "uri"));
+        if (!uri) return error = "a file of it is not named", false;
+        if (!std::strncmp(uri, "data:", 5)) {
+            const char* comma = std::strstr(uri, ";base64,");
+            return comma && fromBase64(comma + 8, out) ? true : (error = "what it has inside cannot be read", false);
+        }
+        std::string name;
+        for (const char* c = uri; *c; c++) {
+            unsigned v;
+            if (*c == '%' && std::sscanf(c + 1, "%2x", &v) == 1) name += char(v), c += 2;
+            else name += *c;
+        }
+        if (name.find("..") != std::string::npos || name[0] == '/' || name.find('\\') != std::string::npos || name.find(':') != std::string::npos) return error = "it names a file out of its folder", false;
+        if (!readFile(folder + "/" + name, out, kMostFile)) return error = name + " is not beside it", false;
+        return true;
+    };
+    std::vector<size_t> begins;
+    cJSON* e;
+    cJSON_ArrayForEach(e, get(j.get(), "buffers")) {
+        std::vector<uint8_t> d;
+        if (!piece(e, d)) return false;
+        while (bin.size() % 4) bin.push_back(0);
+        begins.push_back(bin.size());
+        bin.insert(bin.end(), d.begin(), d.end());
+        if (bin.size() > kMostFile) return error = "it is too big", false;
+    }
+    cJSON* views = cJSON_GetObjectItemCaseSensitive(j.get(), "bufferViews");
+    if (!views) views = cJSON_AddArrayToObject(j.get(), "bufferViews");
+    cJSON_ArrayForEach(e, views) {
+        const int b = whole(e, "buffer"), at = whole(e, "byteOffset", 0);
+        if (b < 0 || size_t(b) >= begins.size()) return error = "a piece of it is not there", false;
+        cJSON_DeleteItemFromObjectCaseSensitive(e, "buffer"), cJSON_DeleteItemFromObjectCaseSensitive(e, "byteOffset");
+        cJSON_AddNumberToObject(e, "buffer", 0), cJSON_AddNumberToObject(e, "byteOffset", double(begins[size_t(b)]) + at);
+    }
+    cJSON_ArrayForEach(e, get(j.get(), "images")) {
+        if (get(e, "bufferView")) continue;
+        std::vector<uint8_t> d;
+        if (!piece(e, d)) return false;
+        while (bin.size() % 4) bin.push_back(0);
+        cJSON* v = cJSON_CreateObject();
+        cJSON_AddNumberToObject(v, "buffer", 0), cJSON_AddNumberToObject(v, "byteOffset", double(bin.size())), cJSON_AddNumberToObject(v, "byteLength", double(d.size()));
+        cJSON_AddItemToArray(views, v);
+        cJSON_DeleteItemFromObjectCaseSensitive(e, "uri"), cJSON_AddNumberToObject(e, "bufferView", cJSON_GetArraySize(views) - 1);
+        bin.insert(bin.end(), d.begin(), d.end());
+        if (bin.size() > kMostFile) return error = "it is too big", false;
+    }
+    while (bin.size() % 4) bin.push_back(0);
+    cJSON_DeleteItemFromObjectCaseSensitive(j.get(), "buffers");
+    cJSON* one = cJSON_CreateObject();
+    cJSON_AddNumberToObject(one, "byteLength", double(bin.size())), cJSON_AddItemToArray(cJSON_AddArrayToObject(j.get(), "buffers"), one);
+    std::string t = text(j.get());
+    while (t.size() % 4) t += ' ';
+    glb.clear();
+    auto word = [&](size_t v) { for (int i = 0; i < 4; i++) glb.push_back(uint8_t(v >> (8 * i))); };
+    word(0x46546C67), word(2), word(28 + t.size() + bin.size()), word(t.size()), word(0x4E4F534A);
+    glb.insert(glb.end(), t.begin(), t.end()), word(bin.size()), word(0x004E4942), glb.insert(glb.end(), bin.begin(), bin.end());
+    return true;
+}
+
 bool loadGlb(const std::string& path, Model& out, std::string& error) {
     std::vector<uint8_t> d;
     if (!readFile(path, d, kMostFile)) return error = "it cannot be read", false;
     return parseGlb(d.data(), d.size(), out, error);
 }
 
-Pose::Pose(const Model& model) : model_(model), local_(model.nodes.size()), world_(model.nodes.size()) { rest(); }
+Pose::Pose(const Model& model) : model_(model), local_(model.nodes.size()), world_(model.nodes.size()) { rest(), settle(); }
 
 void Pose::rest() {
     for (size_t i = 0; i < local_.size(); i++) local_[i] = {model_.nodes[i].move, model_.nodes[i].scale, model_.nodes[i].turn};

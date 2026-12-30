@@ -11,6 +11,7 @@
 #include "ui/canvas.h"
 #include "ui/live_scene.h"
 #include "ui/props_view.h"
+#include "ui/world_view.h"
 
 namespace mnx::ui {
 // One room on the screen: its players (one for each video that has been needed), its textures, and the fade between
@@ -44,6 +45,7 @@ public:
     bool failed() const;
     std::string error() const;
     LiveScene* live() const { return live_.get(); }
+    WorldView* world() const { return world_; }  // when it is in three dimensions
     PropsView& props() { return props_; }
     // What stands in the room before the character; draw() has drawn the rest.
     void drawFront(Canvas& canvas, const Rect& r, float light, float alpha);
@@ -75,6 +77,7 @@ private:
     const media::Clip::DecoderFactory hardware_;
     std::map<std::string, std::unique_ptr<Track>> tracks_;
     std::unique_ptr<LiveScene> live_;
+    WorldView* world_ = nullptr;  // live_, when it is one
     Atmosphere air_;
     rooms::Sky sky_, given_;
     int asked_ = -1, told_ = -1;  // the weather that a finger has asked for, and the last one that the scene was told

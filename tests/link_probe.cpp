@@ -26,6 +26,7 @@
 #include "ui/app.h"
 #include "ui/live_scene.h"
 #include "ui/room_view.h"
+#include "ui/world_view.h"
 using namespace mnx;
 static void say(const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); }
 // A made-up GATT stack, as btdrv.h describes it: the number in the registration is junk, the server is the third, and what
@@ -150,6 +151,13 @@ int main(int argc, char** argv) {
             a.chat().start(); rest(.3); a.sendChat("a side of it"); tell("side", until(8, [&] { const auto m = all(); return m.size() >= 2 && m.back().done && !m.back().mine; }), true); say("thread " + a.chat().currentId());
             a.chat().heard("Said aloud, once.", a.chat().currentId()); a.chat().heard("said aloud, once", a.chat().currentId()); say("aloud " + std::to_string(all().size())); { ui::Input i; i.pressed.push_back(ui::Button::L); a.frame(i); } rest(.6); shot("chat-list.bmp"); };
         run(false); run(true); SDL_Quit(); return 0;
+    }
+    if (mode == "portraits") {  // the small pictures of the 3D library, and the still ones of the 3D rooms: portraits CA PORT SECONDS FOLDER
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2"); SDL_Init(SDL_INIT_VIDEO); SDL_Window* win = SDL_CreateWindow("m", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL); SDL_Renderer* r = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED); const std::string out = argv[5];
+        auto keep = [&](SDL_Texture* t, int w, int h, const std::string& name) { SDL_SetRenderTarget(r, t); SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888); SDL_RenderReadPixels(r, nullptr, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch); SDL_SaveBMP(s, (out + "/" + name + ".bmp").c_str()); SDL_FreeSurface(s); SDL_SetRenderTarget(r, nullptr); };
+        { auto stage = model::Stage::make(r); for (const char* folder : {"things3d", "wear"}) for (const auto& k : world::loadLibrary(platform::assetPath(folder), "/none")) { model::Model m; std::string e; if (k.file.empty() || !model::loadGlb(k.file, m, e)) continue; model::Pose p(m); p.settle(); model::Eye eye; const model::Vec3 size = m.high - m.low; const float most = std::max({size.x, size.y, size.z}); eye.to = (m.low + m.high) * .5f; eye.height = most * 1.22f; eye.at = eye.to + model::Vec3{most * 1.1f, most * .85f, most * 3}; if (SDL_Texture* t = stage->draw(r, m, p, model::Light(), eye, 256, 256)) keep(t, 256, 256, std::string(folder) + "-" + k.id); } }
+        for (const std::string& id : listFolder(platform::assetPath("rooms"), true)) { const std::string f = platform::assetPath("rooms/" + id); if (!isFile(f + "/world.json")) continue; for (const double h : {13., 22.5}) { ui::Canvas c(r); ui::WorldView v(f, ""); v.setBody(0); while (!v.ready()) SDL_Delay(5); for (int i = 0; i < 40; i++) v.update(i * .05, h); SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, 1280, 720); c.begin(); c.into(t, 1); v.draw(c, {0, 0, 1280, 720}, 0, 1, 1); c.back(); keep(t, 1280, 720, id + (h < 18 ? "@day" : "@night")); SDL_DestroyTexture(t); say(id + " " + std::to_string(v.ms())); } }
+        SDL_Quit(); return 0;
     }
     if (mode == "leave") {  // the way out in the middle of something: leave CA PORT SECONDS call|link|video. How long it takes, and that nothing stays
         struct Mic final : audio::CaptureDevice { Open open(std::string&) override { return Open::Ok; } void close() override { closed++; } int rate() const override { return 48000; } int channels() const override { return 1; } std::string name() const override { return "mock"; } bool read(std::vector<int16_t>& o) override { o.assign(480, 40); return true; } int closed = 0; };

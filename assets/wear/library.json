@@ -1,0 +1,101 @@
+{
+ "format": 1,
+ "things": [
+  {
+   "id": "hat",
+   "es": "Sombrero",
+   "en": "Hat",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.9,
+    0
+   ]
+  },
+  {
+   "id": "beanie",
+   "es": "Gorro de lana",
+   "en": "Woolly hat",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.88,
+    0
+   ]
+  },
+  {
+   "id": "scarf",
+   "es": "Bufanda",
+   "en": "Scarf",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.4,
+    0
+   ]
+  },
+  {
+   "id": "glasses",
+   "es": "Gafas",
+   "en": "Glasses",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.58,
+    0.235
+   ]
+  },
+  {
+   "id": "bow",
+   "es": "Lazo",
+   "en": "Bow",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.33,
+    0.225
+   ]
+  },
+  {
+   "id": "headphones",
+   "es": "Auriculares",
+   "en": "Headphones",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.7,
+    0
+   ]
+  },
+  {
+   "id": "crown",
+   "es": "Corona",
+   "en": "Crown",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.9,
+    0
+   ]
+  },
+  {
+   "id": "flowers",
+   "es": "Corona de flores",
+   "en": "Flower crown",
+   "w": 0,
+   "d": 0,
+   "at": [
+    0,
+    0.84,
+    0
+   ]
+  }
+ ]
+}

@@ -3,9 +3,11 @@
 #include <SDL2/SDL.h>
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <string>
 
+#include "avatar/dress.h"
 #include "model/stage.h"
 #include "ui/canvas.h"
 
@@ -14,7 +16,8 @@ namespace mnx::ui {
 // parts come behind, and with nothing to do it does something small now and then, not always the same.
 class ModelView {
 public:
-    explicit ModelView(const std::string& file);
+    // `dress`: how its owner wants it, or an empty one. `wear`: the folders where what it wears is looked for.
+    explicit ModelView(const std::string& file, const avatar::Dress& dress = {}, const std::vector<std::string>& wear = {});
     ~ModelView();
     struct Now {
         std::string expression;        // a state, or a reaction that lasts a while
@@ -22,10 +25,19 @@ public:
         float gazeX = 0, gazeY = 0, voice = 0, low = 0, mid = 0, high = 0;
         float energy = 1;              // of the hour: less at night
         bool blink = false;
+        std::string stance;            // over what it does: walk, sit, lie, work, play, look; empty: on its feet
+        float steps = 0;               // metres walked, for its legs
+        float tall = 1;                // how tall it is in the room, in the same metres
         double at = 0;                 // the clock
         double since = 0;              // when the expression began
     };
     void update(float dt, const Now& now);
+    // From where it is seen: its turn against whoever looks, and how high they are, in radians.
+    void setView(float yaw, float pitch) { viewYaw_ = yaw, viewPitch_ = pitch; }
+    const model::Model& model() const { return model_; }
+    void dressAgain(const avatar::Dress& dress) { dress_ = dress; }  // the names of its clips and shapes; colours and clothes need a new view
+    int clipOf(const std::string& what) const;            // -1: it has none
+    std::string shapeOf(const std::string& what) const;   // empty: it has none
     void setLight(const model::Light& light) { light_ = light; }
     // Its feet at (x, y), `height` tall. The rectangle that it takes comes back in `bounds`.
     bool draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, float height, float alpha, float light, Rect& bounds);
@@ -49,7 +61,19 @@ private:
         int node = -1;
         float x = 0, z = 0, vx = 0, vz = 0;
     };
+    void dressUp();  // its colours, and what it wears: in the thread that reads it
+    void face(const std::string& what, float weight);
     std::string file_, error_, playing_;
+    avatar::Dress dress_;
+    std::vector<std::string> wear_;
+    struct Over {  // a stance that comes and goes over the rest
+        const char* name;
+        float weight = 0;
+    } over_[5] = {{"walk"}, {"sit"}, {"lie"}, {"work"}, {"play"}};
+    float viewYaw_ = 0, viewPitch_ = 0, waddle_ = 0, sink_ = 0;
+    std::vector<std::string> shapeNames_;
+    mutable std::map<std::string, int> clipKnown_;
+    mutable std::map<std::string, std::string> shapeKnown_;
     model::Model model_;
     std::unique_ptr<model::Pose> pose_;
     std::unique_ptr<model::Stage> stage_;

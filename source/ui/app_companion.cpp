@@ -108,7 +108,7 @@ void App::updateCompanion(float dt) {
 
 // The camera: near the character, and never still.
 Rect App::cameraRect() const {
-    if (near_ <= 0) return {0, 0, 1280, 720};
+    if (near_ <= 0 || views_[size_t(fullRoom_)]->world()) return {0, 0, 1280, 720};  // a room of three dimensions has a camera of its own
     const float n = ease(near_), t = float(std::fmod(now_, 3600.));
     const Place p = placeOf(fullRoom_, {0, 0, 1280, 720});
     // The character takes some two thirds of the height, wherever the room has it.

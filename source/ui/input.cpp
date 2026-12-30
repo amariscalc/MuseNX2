@@ -76,6 +76,7 @@ InputReader::~InputReader() {
 }
 
 void InputReader::stick(int axis, int value, Input& input) {
+    if (axis == 2 || axis == 3) look_[axis - 2] = std::abs(value) < 6500 ? 0 : float(value) / 32768;
     if (axis != 0 && axis != 1) return;
     int& held = stick_[axis];
     const int size = std::abs(value), side = value < 0 ? -1 : 1;
@@ -119,7 +120,7 @@ Input InputReader::read(float width, float height) {
                         pads_.erase(pads_.begin() + long(i));
                     }
                 input.lost = true;
-                held_ = -1, stick_[0] = stick_[1] = 0;
+                held_ = -1, stick_[0] = stick_[1] = 0, look_[0] = look_[1] = 0;
                 break;
             case SDL_JOYAXISMOTION: stick(e.jaxis.axis, e.jaxis.value, input); break;
             case SDL_KEYDOWN:
@@ -179,6 +180,7 @@ Input InputReader::read(float width, float height) {
         padAt_ = SDL_GetTicks64() + (++repeats_ > kSlowOnes ? kQuick : kRepeat);
         input.pressed.push_back(Button(held_));
     }
+    input.lookX = look_[0], input.lookY = look_[1];
     return input;
 }
 }  // namespace mnx::ui

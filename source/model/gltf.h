@@ -18,7 +18,9 @@ struct Vertex {
 };
 struct Material {
     float r = 1, g = 1, b = 1, a = 1, metal = 0, rough = .8f, glowR = 0, glowG = 0, glowB = 0;
-    int picture = -1;
+    int picture = -1, normal = -1, surface = -1;  // surface: its green is the roughness, its blue the metal
+    float mirror = 0;                             // how much of the room a floor gives back
+    std::string name;
     bool bothSides = false, blend = false;
 };
 struct Part {  // a primitive: one material
@@ -26,6 +28,9 @@ struct Part {  // a primitive: one material
     std::vector<uint32_t> indices;
     std::vector<uint8_t> joints;   // four for each vertex; empty: it has no skin
     std::vector<float> weights;
+    std::vector<float> light;      // two for each vertex: where it is in a picture of baked light (TEXCOORD_1)
+    std::vector<uint8_t> shade;    // one for each: how much light reaches its corners (COLOR_0)
+    std::vector<uint32_t> few;     // the triangles for when it is seen small; empty: always the whole of it
     struct Shape {
         std::vector<Vec3> at, normal;
     };
@@ -74,6 +79,12 @@ struct Model {
 };
 constexpr size_t kMostFile = 48u << 20, kMostVertices = 200000, kMostJoints = 256;
 bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& error);
+// Fewer triangles for a part, on the vertices that it has: those that fall in the same cell become one.
+void simplify(Part& part, float cell);
+// Hangs a model from a node of another, as one more part of it. False: together they are too much.
+bool attach(Model& to, const Model& what, int node, Vec3 move, Quat turn, Vec3 scale);
+// A .gltf with its files beside it (or inside, as data:), made into one .glb. Only files of its own folder.
+bool packGltf(const std::string& path, std::vector<uint8_t>& glb, std::string& error);
 bool loadGlb(const std::string& path, Model& out, std::string& error);
 
 // How a model stands at a moment: mixes of its clips, turns that the program adds to some nodes, and the weights of its shapes.

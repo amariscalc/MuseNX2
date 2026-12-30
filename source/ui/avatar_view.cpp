@@ -32,9 +32,9 @@ void to(float& v, float& speed, float goal, float stiff, float damp, float dt) {
 bool has(const std::vector<std::string>& list, const std::string& v) { return std::find(list.begin(), list.end(), v) != list.end(); }
 }  // namespace
 
-AvatarView::AvatarView(const avatar::Pack& pack, const Clock& clock, media::Clip::DecoderFactory hardware)
+AvatarView::AvatarView(const avatar::Pack& pack, const Clock& clock, media::Clip::DecoderFactory hardware, const avatar::Dress& dress, const std::vector<std::string>& wear)
     : pack_(pack), clock_(clock), hardware_(std::move(hardware)), rig_(pack_), due_(pack_.emitters.size()), last_(clock.now()), born_(clock.now()) {
-    if (!pack_.model.empty()) model_ = std::make_unique<ModelView>(pack_.path + "/" + pack_.model);
+    if (!pack_.model.empty()) model_ = std::make_unique<ModelView>(pack_.path + "/" + pack_.model, dress, wear);
 }
 
 AvatarView::~AvatarView() {
@@ -236,6 +236,8 @@ void AvatarView::update(SDL_Renderer* renderer) {
         n.expression = wanted, n.speaking = state_ == avatar::State::Speaking || voice_ > .08f, n.asleep = asleep_ && reaction.empty();
         n.gazeX = rig.gazeX, n.gazeY = rig.gazeY, n.voice = voice_, n.low = look_.low, n.mid = look_.mid, n.high = look_.high;
         n.energy = energy_, n.at = now - born_, n.blink = blinkAt_ - (now - born_) < .13;
+        n.stance = stance_.doing, n.steps = stance_.steps, n.tall = stance_.tall;
+        model_->setView(stance_.yaw, stance_.pitch);
         const float s = side_ == 0 ? -.45f : side_ * .9f;
         model::Light l;
         l.from = {s, .75f, .9f};
@@ -366,7 +368,7 @@ bool AvatarView::drawClip(Canvas& canvas, const std::string& name, float x, floa
     const float breath = still ? .012f * std::sin(tt * (asleep_ ? 1.1f : 2.1f)) : 0, much = pack_.bounce;
     const float hop = float(clock_.now() - reactAt_), jump = hop < .45f ? std::sin(hop / .45f * kTurn / 2) * much : 0;
     const float sy = s * (1 + breath + (.045f * squash_ + .05f * jump) * much), sx = s * (1 - breath * .6f - (.028f * squash_ + .03f * jump) * much);
-    const float turn = lean_ * much * (still ? 1 : .45f);
+    const float turn = (stance_.doing == "walk" ? .05f * std::sin(stance_.steps / std::max(.05f, stance_.tall * .23f) * kTurn / 2) : 0) + lean_ * much * (still ? 1 : .45f);
     const float cs = std::cos(turn), sn = std::sin(turn), fx = float(from.w) * (box.x + box.w / 2), fy = float(from.h) * (box.y + box.h);
     const float ground = y;
     y -= height * (.05f * jump + rise_ * much);
@@ -375,7 +377,7 @@ bool AvatarView::drawClip(Canvas& canvas, const std::string& name, float x, floa
         canvas.glow(x, y - height * .5f, height * (.62f + .10f * voice_), height * (.62f + .08f * voice_), c.alpha(.34f * aura_ * alpha * light));
     }
     const Canvas::Affine m{cs * sx, sn * sx, -sn * sy, cs * sy, x - cs * sx * fx + sn * sy * fy, y - sn * sx * fx - cs * sy * fy};
-    if (pack_.shadow.kind == avatar::Shadow::Kind::Shape && c.sharp) {
+    if (pack_.shadow.kind == avatar::Shadow::Kind::Shape && c.sharp && !stance_.inside) {
         // Its own shape, laid on the floor away from the light, and a dark touch under its feet.
         const float flat = .20f, slant = -side_ * .55f, dark = pack_.shadow.alpha * alpha * light;
         const Canvas::Affine shade{m.a, m.b * flat, m.c - m.d * slant, m.d * flat, m.e - (m.f - ground) * slant, ground + (m.f - ground) * flat};
@@ -435,7 +437,7 @@ bool AvatarView::lipsFound() const {
 }
 
 void AvatarView::drawShadow(Canvas& canvas, float x, float y, float height, float alpha) {
-    if (pack_.shadow.kind == avatar::Shadow::Kind::None) return;
+    if (pack_.shadow.kind == avatar::Shadow::Kind::None || stance_.inside) return;
     // It gets smaller and lighter as the body leaves the floor, and goes to the side that the light leaves.
     const float up = clamp01(squash_ * .15f), w = height * pack_.shadow.wide * (1 - up * .3f), a = pack_.shadow.alpha * alpha * (1 - up * .4f);
     canvas.ellipse(x - side_ * height * .10f, y - height * .008f, w * 1.15f, height * .040f, Color{0, 0, 0, a * .55f}, Color{0, 0, 0, 0});
@@ -548,11 +550,15 @@ void AvatarView::draw(Canvas& canvas, float x, float y, float height, float alph
         return;
     }
     if (model_) {
-        drawShadow(canvas, x, y, height, alpha * light);
+        if (!stance_.inside) drawShadow(canvas, x, y, height, alpha * light);
         if (!model_->draw(renderer_, canvas, x, y, height, alpha, light, bounds_)) return;
         canvas_ = {height / pack_.height, 0, 0, height / pack_.height, x - pack_.width * height / pack_.height / 2, y - height};
         return drawBits(canvas, alpha);
     }
+    if (stance_.doing == "walk") {  // one of pictures has no legs to move: it goes in small hops, from side to side
+        const float t = stance_.steps / std::max(.05f, stance_.tall * .23f) * kTurn / 2;
+        y -= height * .040f * std::fabs(std::sin(t)), x += height * .012f * std::sin(t);
+    } else if (stance_.doing == "sit" || stance_.doing == "lie") y += height * .10f;
     if (!pack_.layers.empty() && (pack_.animations.empty() || pack_.nearest(showing_).empty())) {
         drawLayers(canvas, x, y, height, alpha, light);
         return drawBits(canvas, alpha);

@@ -136,7 +136,7 @@ void App::handleLibrary(Button b) {
     if (shelfAt_ >= n) return;
     const int i = list[size_t(shelfAt_)];
     if (b == Button::A) act(kBooks + shelfAt_);
-    if (b == Button::X) startEditor(i);
+    if (b == Button::X) views_[size_t(i)]->world() ? startCreator(i) : startEditor(i);
     if (b == Button::Y) {
         Config::Room p = prefs(i);
         p.favourite = !p.favourite;

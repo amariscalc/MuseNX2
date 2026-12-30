@@ -18,6 +18,7 @@ struct Input {
     std::vector<Touch> touches;
     bool quit = false, hidden = false, shown = false;
     float pinch = 1, twist = 0;  // two fingers: how much they have parted, and turned in degrees, since the last picture
+    float lookX = 0, lookY = 0;  // the right stick, -1 to 1: the camera
     bool lost = false;  // a controller went away: what it held is let go
     bool has(Button b) const {
         for (Button p : pressed)
@@ -40,6 +41,7 @@ private:
     void addPads();
     std::vector<SDL_Joystick*> pads_;
     int stick_[2] = {};
+    float look_[2] = {};
     void hold(Button b, bool down);
     Uint64 repeatAt_ = 0, padAt_ = 0;
     int repeats_ = 0, held_ = -1;  // the arrow of the cross that is down

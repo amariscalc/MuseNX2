@@ -88,6 +88,8 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
     }
     if (!out.clips.count("loop") && out.clips.count("loop-night")) out.clips["loop"] = out.clips["loop-night"];
     out.scene = ini.get("scene");
+    if (isFile(folder + "/world.json")) out.scene = "world", out.world = folder;
+    else if (out.scene == "world") out.scene.clear();
     out.base = out.clips.count("loop") || !out.scene.empty() ? "" : ini.get("base");
     {
         const float x = std::strtof(ini.get("ambience_x", "0.5").c_str(), nullptr);
@@ -155,7 +157,7 @@ void Catalog::settle() {
         }
         const Room& from = rooms[size_t(b)];
         for (const auto& [name, file] : from.clips) r.clips[name] = "=" + from.path + "/" + file;
-        r.scene = from.scene;
+        r.scene = from.scene, r.world = from.world;
         if (r.props.empty()) r.props = from.props;
         r.actions = from.actions;
         i++;
