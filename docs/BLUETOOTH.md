@@ -10,10 +10,42 @@ Checked in libounce 20261127 (`nx/include/switch/services`), by reading it. What
 | Peripheral: send a notification | none | **There is no call for it** |
 
 Muse Link setup needs the gadget to be the **peripheral** and to answer with **notifications**. So a console cannot pair by
-itself with what libounce documents, and MuseNX2 does not try: a mistake in `btdrv` can also cut the controllers, which use
-the same radio.
+itself with what libounce documents. `RegisterGattServer` does not even give back the server's number, and only 16-bit UUIDs
+can be announced: Muse's has 128.
 
-## The bridge
+Where that leaves each part:
+
+| Part | State |
+| --- | --- |
+| Pairing with the console's own radio | **Confirmed limit** of libounce 20261127, by its own documentation |
+| Scanning from the console | Compiled, waits for a console (full test) |
+| Announcing from the console | Compiled, waits for a console (Diagnostics, ›). Optional: it announces "MNX2" for 12 s and undoes it. It uses the controllers' radio, and asks twice |
+| Pairing through a bridge | Implemented and checked on a computer with Meta's code; waits for a real phone |
+| Everything after pairing | Wi-Fi only: the console needs nobody |
+
+The application does not know which radio it has: `source/muse/setup_radio.h` is the interface, and
+`makeNativeRadio` the only place to fill if libounce gets a GATT server that notifies.
+
+## What can be the bridge
+
+| Machine | Can it? | |
+| --- | --- | --- |
+| Raspberry Pi Zero 2 W, or any Linux with Bluetooth LE | **Yes** | `tools/ble_bridge.py`, below |
+| ESP32-S3 | **Yes** | `firmware/esp32s3-bridge`. Compiled with ESP-IDF 5.5.1; not yet tried on a board |
+| ESP32-S2 | **No** | The chip has Wi-Fi and no Bluetooth at all |
+| Android phone | It could | `BluetoothGattServer` has all that is needed. It must be another phone than the one with the Muse app. Not written |
+
+### ESP32-S3
+
+```bash
+cd firmware/esp32s3-bridge
+idf.py menuconfig      # MuseNX2 bridge: your 2.4 GHz Wi-Fi, and the console's address
+idf.py -p PORT flash monitor
+```
+
+The Wi-Fi's password stays in the board and in `sdkconfig`, which git ignores.
+
+## The Linux bridge
 
 `tools/ble_bridge.py` lends its radio, once, for pairing. It runs on a Linux with Bluetooth LE and BlueZ (a Raspberry Pi
 with Bluetooth, for one), announces the console's name and passes the bytes of the two characteristics over the local
