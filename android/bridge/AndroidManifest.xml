@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- MuseNX2 — SPDX-License-Identifier: MIT -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amariscalc.musenx2.bridge" android:versionCode="600" android:versionName="0.6.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.amariscalc.musenx2.bridge" android:versionCode="700" android:versionName="0.7.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

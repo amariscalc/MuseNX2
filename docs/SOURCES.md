@@ -20,6 +20,10 @@
 
 The SDK was looked at again on 2026-12-30: from `b09e6df` to `78ae4c3` nothing changes in the pairing, the link or the voice calls, so the copy here stays.
 
+Open-Meteo's [forecast](https://open-meteo.com/en/docs) and [geocoding](https://open-meteo.com/en/docs/geocoding-api) interfaces, read on 2026-12-30: `source/network/weather`. Its data is CC BY 4.0, and the program names it wherever they are shown. It is for non-commercial use without a key.
+
+Muse's clips: the six names of `esp32/main/avatar_clip_refs.c`. What each one is shown for is MuseNX2's choice.
+
 ## Pending, or with a limit of the service
 
 - Nothing here has talked to Muse's real servers: it needs a pairing. The other end of the tests is Meta's own Python code

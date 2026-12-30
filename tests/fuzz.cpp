@@ -11,6 +11,8 @@
 #include "core/config.h"
 #include "core/guard.h"
 #include "core/zip.h"
+#include "avatar/mood.h"
+#include "network/weather.h"
 #include "media/picture.h"
 #include "muse/envelope.h"
 #include "muse/voice_protocol.h"
@@ -28,7 +30,7 @@ extern "C" int LLVMFuzzerInitialize(int*, char***) {
 }
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* d, size_t n) {
     if (n < 1) return 0;
-    const int what = *d++ % 9;
+    const int what = *d++ % 10;
     n--;
     std::string error;
     switch (what) {
@@ -49,6 +51,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* d, size_t n) {
         case 6: { muse::Frame f; muse::decodeResponse(muse::Bytes(d, d + n), f); muse::Assembler a; muse::Bytes out; for (size_t i = 0; i < n; i += 40) a.add(muse::Bytes(d + i, d + std::min(n, i + 40)), double(i), out); } break;
         case 7: { muse::JsonSplitter s; std::vector<std::string> out; for (size_t i = 0; i < n; i += 7) if (!s.add(muse::Bytes(d + i, d + std::min(n, i + 7)), out)) break; } break;
         case 8: { muse::VoiceProtocol p("c", "gadget-abcdef", ""); std::vector<muse::VoiceEvent> e; for (size_t i = 0; i < n; i += 33) if (!p.feed(d + i, std::min<size_t>(33, n - i), e, error)) break; } break;
+        case 9: { const std::string s(d, d + n); net::Weather::Place p; rooms::Sky k; net::Weather::parsePlace(s, p); net::Weather::parseSky(s, k); net::Weather::encoded(s); avatar::moodOf(s); } break;
     }
     return 0;
 }

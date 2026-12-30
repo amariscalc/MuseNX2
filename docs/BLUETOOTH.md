@@ -4,8 +4,8 @@ Muse Link setup is the only way that Meta's SDK documents to pair a gadget (read
 
 | Who announces | Needs | State |
 | --- | --- | --- |
-| **The console itself** | Nothing | Written, **experimental**, off by default. Tested against a made-up stack; only a console can say whether it works |
-| **Another Android phone or tablet** | `MuseNX2-Bridge-0.6.0.apk`, Android 8 or later | Compiled and signed. Its link is tested against the console's code; its Bluetooth, on no phone |
+| **The console itself** | Nothing | Written, **experimental**: tried first when you press *Pair*. Tested against a made-up stack; only a console can say whether it works |
+| **Another Android phone or tablet** | `MuseNX2-Bridge-0.7.0.apk`, Android 8 or later | Compiled and signed. Its link is tested against the console's code; its Bluetooth, on no phone |
 | **A Mac** | `tools/mac_bridge.py` | Its link is tested; its Bluetooth, on no Mac |
 | A Linux with Bluetooth LE (a Raspberry Pi Zero 2 W, for one) | `tools/ble_bridge.py` | Its link is tested; not tried with a real phone |
 | An ESP32-S3 | `firmware/esp32s3-bridge` | Compiled; on no board |
@@ -24,10 +24,30 @@ What still stands in doubt, in libounce's own words: adding services, characteri
 
 `source/muse/native_radio.cpp` tries it step by step:
 
-1. Settings › *The console's Bluetooth*, and then Muse › *Pair*.
+1. Muse › *Pair*. (Settings › Advanced › *The console's Bluetooth* chooses: automatic, always first, or always a bridge.)
 2. It registers a server, looks for its number (the event of the service says it; if not, it tries 1 to 8), and adds the two characteristics and the descriptor. Each step has a second or so to be answered.
-3. If one fails, it says which, undoes all and **goes on with a bridge** in the same screen.
-4. Each step is written on the card before it is taken. If the console stopped there, the next start says at which one, and turns this option off.
+3. If one fails it undoes all, waits a moment and begins again, once. If it fails again it says at which step and **goes on with a bridge** in the same screen.
+4. Each step is written on the card before it is taken. If the console stopped there, the next start says at which one, and from then on a bridge is used.
+
+```
+Off → Register → Service → RX → TX → Descriptor → Ready ⇄ a phone
+          ↑                                  |
+          └──── a rest, once ────────────────┘   → a bridge
+```
+
+With the server up it watches: a phone that connects and says nothing for 25 seconds, or takes no notification for 6, is let go; and an announcement that falls is made again, up to six times.
+
+### Which one is used
+
+| Setting | What happens |
+| --- | --- |
+| **Automatic** | The console first. If a bridge's code is saved, that bridge takes over as soon as it is there and no phone has come yet; without a code, a bridge is looked for after 45 seconds with nobody finding the console. If the console could not, that is remembered for this version and this firmware, and the next time goes straight to a bridge |
+| **Always first** | The console; a bridge only when it cannot |
+| **No: a bridge** | Never the console's radio |
+
+A server that is made and announced is not yet one that a phone can see: no call of libounce tells that. That is why Automatic goes on looking for a bridge.
+
+**To try it without a phone**: Diagnostics › A. It makes the server, announces nothing, changes no name, takes it back, and writes the result as *Bluetooth LE: own server*.
 
 Nothing of it stays: the server is taken back, the announcing stops, and the adapter's name returns (also at the next start, if the console stopped in between). It uses the radio of the controllers, so they may be cut while it lasts: have the console in your hands, with the Joy-Con attached.
 
@@ -43,7 +63,7 @@ The code never goes through the network, and a proof cannot be used twice. A bri
 
 ### Another Android phone
 
-1. Copy `MuseNX2-Bridge-0.6.0.apk` to a phone or tablet that is **not** the one with the Muse app, and install it (Android asks to allow it from the files application).
+1. Copy `MuseNX2-Bridge-0.7.0.apk` to a phone or tablet that is **not** the one with the Muse app, and install it (Android asks to allow it from the files application).
 2. Open it: it shows its code. Type it in the console, Muse › *Bridge code*.
 3. Touch **Start** in the app and choose **Pair** on the console. In the Muse app of the other phone: Settings › Devices.
 4. When it says that it is paired, remove it if you like.

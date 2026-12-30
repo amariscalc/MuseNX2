@@ -24,3 +24,7 @@ The Noise, envelope and link code in `source/muse` was written for MuseNX2 after
 
 FFmpeg is linked statically under the LGPL: whoever passes on the binary must also offer what is needed to link it again
 with another FFmpeg. This repository and `switch2.sh` are that.
+
+## Data from a service
+
+The weather of a town, if its owner asks for it, comes from [Open-Meteo.com](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). MuseNX2 turns its weather code into what falls in a room, and names the source where it shows it. Nothing of it is distributed with the program.

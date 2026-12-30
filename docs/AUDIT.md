@@ -1,8 +1,17 @@
-# Review of the code, 0.6.0
+# Review of the code
 
 Done by the project itself, with tools and by reading. It is not an external audit, and none of it was done on a console.
 
-## What was found and corrected
+## 0.7.0
+
+| | What | Since | Now |
+| --- | --- | --- | --- |
+| Medium | A reply longer than 20 seconds of buffer, all at once after a stop of the network, ended the call | 0.3.0 | It waits for its place |
+| Low | The microphone stayed open with push-to-talk while nobody held the button; what it heard was thrown away | 0.3.0 | It is closed |
+| Low | The report said that libounce cannot notify, after the documents had been corrected | 0.6.0 | Corrected |
+| Low | Big pictures were decoded in the thread that draws | 0.4.0 | In their own |
+
+## What 0.6.0 found and corrected
 
 | | What | Since | Effect | Now |
 | --- | --- | --- | --- | --- |
@@ -20,6 +29,7 @@ Done by the project itself, with tools and by reading. It is not an external aud
 | ThreadSanitizer | The project's tests and the interoperability ones, with whole conversations and lost calls. One warning is left, in the test program itself, which changes its routes with a thread begun |
 | AddressSanitizer and UndefinedBehaviorSanitizer | The project's tests |
 | Fuzzing | `make -f Makefile.host fuzz`: packs, rooms, things, ZIP, settings, pictures, envelopes and voice messages. 1.6 million broken inputs in five minutes, with no failure |
+| Long and broken conversations | `tests/interop.py`: a call cut twelve times goes on in the same conversation; `link-probe soak`: half an hour of random use |
 | cppcheck | Whole code. What it said that was worth it has been changed |
 | By hand | Threads and their mutexes, files that are replaced, secrets in the log, what listens in the network, what can be left half done |
 

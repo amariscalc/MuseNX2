@@ -248,7 +248,13 @@ void AvatarView::update(SDL_Renderer* renderer) {
         }
         if (pack_.animations.empty()) return;
     }
-    const std::string name = pack_.nearest(wanted);
+    // Muse's own clips say more than the seven states: work that goes on, a long wait, and a joy that is a big one.
+    if (state_ != avatar::State::Thinking) thinksSince_ = now;
+    std::string finer = wanted;
+    if (wanted == "thinking" && now - thinksSince_ > 18 && pack_.animations.count("waiting")) finer = "waiting";
+    else if (wanted == "thinking" && now - thinksSince_ > 6 && pack_.animations.count("making")) finer = "making";
+    else if (wanted == "happy" && pack_.animations.count("milestone")) finer = "milestone";
+    const std::string name = pack_.nearest(finer);
     Clip* c = clip(name, renderer);
     if (c && c->player) {
         if (playing_) c->player->play();

@@ -1,0 +1,65 @@
+# Changelog
+
+None of these versions has been run on a Nintendo Switch 2 yet: all are previews. What was tried, and how, is in each release's `test-results.txt`.
+
+## 0.7.0 — Aurora Companion
+
+### Conversation
+- **Interrupt Muse by speaking.** The echo canceller learns how much of the speaker is left in the microphone, and whoever speaks over it stops Muse, whose server gets what they had already said. It can be turned off.
+- Noise reduction for steady noise (SpeexDSP), automatic, on or off.
+- A conversation that ended less than ten minutes ago goes on where it was.
+- Leaving Companion no longer ends a conversation that had begun before it.
+- With push-to-talk the microphone is closed until the button is held.
+- A long reply that arrives all at once after a stop of the network waits, and does not end the call.
+- A thread of light at the foot of Companion says who speaks, that Muse is thinking, or that the call is on its way.
+- What calls in Companion has to sound like a voice, and not only be loud.
+
+### Characters
+- The mouth follows what is heard, and not what has just been mixed; it opens as much with a soft voice, closes between syllables and does not tremble.
+- Each state comes in at its own pace; stresses of the voice move the head; the sentences that Muse says may bring a face.
+- Your Muse: the three other clips of the SDK (`making_something`, `waiting_for_subagents`, `milestone_level_up`), if yours has them.
+
+### Bluetooth
+- The console's own radio is a state machine that tries twice, watches a phone that says nothing or takes nothing, and announces itself again.
+- **Automatic**: the console first; a bridge whose code is known, or that shows up later, takes over while no phone is there. A console that could not is remembered until the next version or firmware.
+- The full test tries to make a server without announcing it, and says at which step it stopped.
+- The report no longer says that libounce cannot notify.
+
+### Picture
+- Rooms at a lower resolution when the screen's pace is lost, only if it helps, with letters and controls always sharp. Profiles: automatic, quality and saving.
+- The hardware decoder lends its pictures to the texture without copying them; textures of video no longer keep a second copy in memory.
+- Glows are one picture and strokes go in one call: making a drawn room's shapes takes 4.5 times less processor on a computer.
+- PNG, JPEG and GIF are read in a thread, and go to the GPU a few megabytes at a time.
+- A monitor: pace, slowest hundredth, resolution, draws, memory, delays, and a graph of the last two seconds.
+
+### Rooms
+- Light (of the hour, warm, cool, dusk, night, the room's colour) that lamps and candles break; shadows; a fixed time; rain, snow, fog, leaves, petals, fireflies, motes and sparks.
+- The weather outside: made up, or that of your town (Open-Meteo, off until you write one).
+- Six more things: a window with the real sky, a lantern, a neon sign, an aquarium, a radio and a fountain. A touch may change the weather or the sound.
+- The library shows the chosen room alive, with its character. [Packages](docs/PACKAGES.md) have a label.
+
+### Interface
+- Settings in four groups; a mark that glides between options; sections that come from their side; lists that go on when a finger leaves them with speed; a finger from the left edge goes back; the cross repeats when it is held.
+- The opening is a second shorter, and its mark flies to its corner.
+
+### Diagnosis
+- A summary with seven areas, each with what to do. New: speed and room of the card, the console's own Bluetooth server, whether the microphone hears the speaker, and the time that it takes to open.
+- A watchdog writes in the log that the program has stopped and in the middle of what.
+
+## 0.6.0 — Native Connectivity & Stability
+Companion; the console's own radio as an experiment; Android and macOS bridges; a board that forgets the Wi-Fi; safe start; two serious faults corrected ([review](docs/AUDIT.md)).
+
+## 0.5.0 — Aurora Experience
+Characters with keys, springs, particles and light; seven drawn rooms; the editor with things and undo; bridges found by a code; profiles; demonstration.
+
+## 0.4.0
+Characters apart from rooms, library, editor, personality, your own Muse's look.
+
+## 0.3.0
+Voice conversations, scenes made by Muse, the ESP32-S3 bridge.
+
+## 0.2.0
+The link to Muse, encrypted vault, pairing through a bridge, one script to build.
+
+## 0.1.0
+Animated rooms, avatar and interface.

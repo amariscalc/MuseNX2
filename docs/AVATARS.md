@@ -80,3 +80,10 @@ It belongs to Meta. It is not in this repository, it stays on your card, it cann
 ## Touch
 
 The head and the body react differently, and many touches in a row differently again. A finger held on the character begins a conversation (Settings can turn it off). After four minutes alone, or two at night, it sleeps; a touch or a button wakes it. Muse can ask for an expression with `avatar.react`.
+
+## What every character gets from the voice (0.7.0)
+
+- The mouth is that of the sound that is heard in the room, some hundredths after it was mixed. The level is measured against the loudest of the last seconds, so a soft voice opens it too; a hole of a twentieth of a second closes it.
+- A mouth shows for three pictures at least. `closed` does not wait.
+- Stresses give a small nod. Sentences with clear words in Spanish or English (a greeting, an apology, a laugh, a surprise) bring `wave`, `sad`, `happy` or `surprised` for a second and a half: it looks at words, and does not understand them.
+- Two more names for videos: `making` (thinking for more than 6 seconds) and `waiting` (more than 18). `milestone` is used in place of `happy` if there is one.

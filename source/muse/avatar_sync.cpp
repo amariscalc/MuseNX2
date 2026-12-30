@@ -16,7 +16,7 @@
 namespace mnx::muse {
 namespace {
 constexpr char kIdentity[] = "/api/gadget/identity", kPrefix[] = "/api/gadget/identity/avatar?";
-constexpr double kEvery = 30 * 60, kPending = 20, kFailed = 180;
+constexpr double kEvery = 15 * 60, kPending = 20, kFailed = 180;
 constexpr size_t kMostClip = 8u << 20, kMostStill = 4u << 20;
 
 std::string endingOf(const std::vector<uint8_t>& d) {
@@ -49,7 +49,8 @@ bool AvatarSync::parse(const std::string& json, std::string& revision, std::vect
     std::string path;
     if (url(cJSON_GetObjectItemCaseSensitive(avatar, "image"), path)) pieces.push_back({"still", path});
     const cJSON* videos = cJSON_GetObjectItemCaseSensitive(avatar, "video_variants");
-    for (const char* kind : {"idle", "waking", "working"})
+    // The six that the SDK's own client knows (esp32/main/avatar_clip_refs.c); a Muse lists the ones that it has.
+    for (const char* kind : {"idle", "waking", "working", "making_something", "waiting_for_subagents", "milestone_level_up"})
         if (url(cJSON_GetObjectItemCaseSensitive(videos, kind), path)) pieces.push_back({kind, path});
     for (const Piece& p : pieces) revision += "|" + p.path;
     return true;
@@ -140,7 +141,7 @@ bool AvatarSync::commit() {
         if (std::rename(part.c_str(), (fresh + "/" + file).c_str()) != 0) continue;
         if (p.kind == "still") still = file;
         idle |= p.kind == "idle";
-        const char* name = p.kind == "still" ? "still" : p.kind == "waking" ? "connecting" : p.kind == "working" ? "thinking" : "idle";
+        const char* name = p.kind == "still" ? "still" : p.kind == "waking" ? "connecting" : p.kind == "working" ? "thinking" : p.kind == "making_something" ? "making" : p.kind == "waiting_for_subagents" ? "waiting" : p.kind == "milestone_level_up" ? "milestone" : "idle";
         animations += std::string(animations.empty() ? "" : ",\n  ") + "\"" + name + "\": \"" + file + "\"";
     }
     next_ = clock_.now() + kEvery;

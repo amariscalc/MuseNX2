@@ -39,7 +39,7 @@ void App::drawStats() {
     int n = 1;
     auto add = [&](const char* format, auto... v) { std::snprintf(line[n], sizeof line[n], format, v...), n++; };
     add(tr("Pensar %.1f ms   dibujar %.1f ms   peor %.0f ms", "Think %.1f ms   draw %.1f ms   worst %.0f ms"), double(updateMs_), double(drawMs_), f.worst);
-    add(tr("Habitación al %.0f %%   %d dibujos   %d triángulos   %.1f MB a la GPU", "Room at %.0f %%   %d draws   %d triangles   %.1f MB to the GPU"), double(quality()) * 100, c.draws, c.triangles, double(c.uploaded) / 1048576);
+    add(tr("Habitación al %.0f %%   %d dibujos   %d triángulos   %.1f MB subidos", "Room at %.0f %%   %d draws   %d triangles   %.1f MB up"), double(quality()) * 100, c.draws, c.triangles, double(c.uploaded) / 1048576);
     if (const media::Player* p = views_[size_t(fullRoom_)]->player()) {
         const auto s = p->stats();
         const auto i = p->info();
@@ -53,7 +53,7 @@ void App::drawStats() {
     const bool knows = platform::memory(used, total);
     add(tr("Memoria %.0f MB   imágenes %.0f MB", "Memory %.0f MB   pictures %.0f MB"), knows ? double(used) / 1048576 : 0, double(kept) / 1048576);
     add(tr("Altavoz %.0f ms   micrófono %.0f ms   Muse %s", "Speaker %.0f ms   microphone %.0f ms   Muse %s"), output_.latency() * 1000, microphone_.blockSeconds() * 1000, voice_.info().replyMs > 0 ? format("%.0f ms", voice_.info().replyMs).c_str() : "-");
-    const Rect r{30, 88, 470, 26 + float(n) * 22 + 58};
+    const Rect r{30, 88, 500, 26 + float(n) * 22 + 58};
     canvas_.round(r, 18, kPanel, kPanel);
     for (int k = 0; k < n; k++) canvas_.text(r.x + 20, r.y + 22 + float(k) * 22, line[k], k ? Font::Regular : Font::Bold, 15, k ? kMuted : kWhite, Align::Left, r.w - 36);
     // The last two seconds: each bar is a picture, and the line is where 60 a second would be.

@@ -105,7 +105,7 @@ private:
     float voice_ = 0;
     unsigned blinks_ = 0;
     std::string shape_ = "closed";  // the mouth that shows, and since when
-    double shapeAt_ = -1, beatAt_ = -1;
+    double thinksSince_ = 0, shapeAt_ = -1, beatAt_ = -1;
     float slow_ = 0;                // the voice's usual height, to know its stresses
     size_t bytes_ = 0;
     Rect bounds_;
