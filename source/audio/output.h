@@ -28,6 +28,9 @@ public:
     void setRoom(media::Player* player, float gain = 1);
     void setVolume(float volume);  // 0 to 1
     void play(avatar::Cue cue);
+    // A soft sound that never repeats, made here: "garden", "rain" or "night"; empty: none. It fades in and out.
+    void setAmbience(const std::string& name, float gain, bool night);
+    void ring();  // the wind chime of a room
 
     Voice& voice() { return voice_; }
     const Voice& voice() const { return voice_; }
@@ -55,6 +58,13 @@ private:
     float voiceVolume_ = 1, limit_ = 1;
     uint64_t limited_ = 0;
     size_t cueAt_ = 0;
+    float ambient(size_t channel);
+    std::string ambience_;
+    float ambientTarget_ = 0, ambientGain_ = 0, nightGain_ = 0, wind_[2] = {}, slow_ = 0;
+    bool ambientNight_ = false, struck_ = false;
+    double ambientAt_ = 0, bellAt_ = -10, bellNext_ = 4;
+    float bellHz_ = 880;
+    uint32_t seed_ = 1;
     float volume_ = .8f, roomGain_ = 0, roomTarget_ = 1, level_ = 0;
     double latency_ = 0;
     uint64_t callbacks_ = 0;

@@ -9,7 +9,7 @@ constexpr double kFade = .35;
 }
 
 RoomView::RoomView(const rooms::Room& room, const Clock& clock, media::Clip::DecoderFactory hardware)
-    : room_(room), clock_(clock), hardware_(std::move(hardware)) {}
+    : room_(room), clock_(clock), hardware_(std::move(hardware)), live_(LiveScene::make(room.scene)) {}
 
 RoomView::Track* RoomView::track(const std::string& file) {
     auto& t = tracks_[file];
@@ -21,6 +21,7 @@ RoomView::Track* RoomView::track(const std::string& file) {
 }
 
 void RoomView::setClip(const std::string& name, bool night) {
+    if (live_) return;
     std::string file = room_.clip(name, night);
     if (file.empty()) file = room_.clip("loop", night);
     Track* t = track(file);
@@ -76,10 +77,11 @@ void RoomView::setPlaying(bool playing) {
 }
 
 void RoomView::update(SDL_Renderer* renderer) {
+    if (live_) return playing_ ? live_->update(clock_.now(), hour_) : void();
     for (auto& [file, t] : tracks_)
         if (t->player->update()) t->texture.upload(renderer, *t->player->current());
     // The next video comes in only when its first picture is there. One that fails leaves the room as it was.
-    if (wanted_ != shown_ && wanted_->texture.get()) {
+    if (wanted_ && wanted_ != shown_ && wanted_->texture.get()) {
         before_ = shown_;
         shown_ = wanted_;
         fadeAt_ = clock_.now();
@@ -97,11 +99,13 @@ Rect RoomView::cover(const VideoTexture& t, const Rect& r) {
 }
 
 SDL_FPoint RoomView::place(const Rect& r, float u, float v) const {
-    const Rect c = visible() ? cover(shown_->texture, r) : Rect{0, 0, 1, 1};
+    const float wide = r.w / std::max(1.f, r.h) * 9 / 16;
+    const Rect c = live_ ? (wide < 1 ? Rect{(1 - wide) / 2, 0, wide, 1} : Rect{0, (1 - 1 / wide) / 2, 1, 1 / wide}) : visible() ? cover(shown_->texture, r) : Rect{0, 0, 1, 1};
     return {r.x + (u - c.x) / c.w * r.w, r.y + (v - c.y) / c.h * r.h};
 }
 
 void RoomView::draw(Canvas& canvas, const Rect& r, float radius, float light, float alpha) {
+    if (live_) return live_->draw(canvas, r, radius, light, alpha);
     if (!visible()) return;
     const float v = ease(float((clock_.now() - fadeAt_) / kFade));
     if (before_ && before_->texture.get() && v < 1)
@@ -115,6 +119,6 @@ int RoomView::texturesCreated() const {
     return n;
 }
 
-bool RoomView::failed() const { return shown_ && shown_->player->state() == media::Player::State::Failed && !visible(); }
+bool RoomView::failed() const { return !live_ && shown_ && shown_->player->state() == media::Player::State::Failed && !visible(); }
 std::string RoomView::error() const { return shown_ ? shown_->player->error() : ""; }
 }  // namespace mnx::ui

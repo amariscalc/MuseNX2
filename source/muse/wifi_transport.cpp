@@ -120,9 +120,45 @@ bool WifiTransport::cleanPath(const std::string& raw, std::string& out) {
 bool WifiTransport::fetch(const std::string& id, const std::string& path, const std::string& to, size_t most) {
     auto c = std::make_unique<Copy>();
     if (!cleanPath(path, c->path)) return false;
+    c->path = "/fs/raw/" + c->path;
     c->file.id = id;
     c->file.to = to;
     c->most = most;
+    return begin(std::move(c));
+}
+
+bool WifiTransport::fetchGadget(const std::string& id, const std::string& path, const std::string& to, size_t most, bool whole) {
+    if (path.rfind("/api/gadget/", 0) != 0 || path.size() > 1100) return false;
+    for (char c : path)
+        if (c < '!' || c > '~' || c == '#' || c == '\\') return false;
+    auto c = std::make_unique<Copy>();
+    c->path = path;
+    c->service = Service::Gadget;
+    c->whole = whole;
+    c->file.id = id;
+    c->file.to = to;
+    c->most = most;
+    return begin(std::move(c));
+}
+
+bool WifiTransport::chat(const std::string& id, const std::string& message, const std::string& to) {
+    Json j = newObject();
+    cJSON_AddStringToObject(j.get(), "message", message.c_str());
+    cJSON_AddStringToObject(j.get(), "output_modality", "text");
+    cJSON_AddStringToObject(j.get(), "device_id", vault_.nodeId().c_str());
+    const std::string body = text(j.get());
+    auto c = std::make_unique<Copy>();
+    c->path = "/chat/stream";
+    c->verb = "POST";
+    c->body.assign(body.begin(), body.end());
+    c->whole = true;
+    c->file.id = id;
+    c->file.to = to;
+    c->most = 2u << 20;
+    return begin(std::move(c));
+}
+
+bool WifiTransport::begin(std::unique_ptr<Copy> c) {
     Lock lock(mutex_);
     if (status_ != Status::Open || copying_) return false;
     copying_ = true;
@@ -144,8 +180,10 @@ void WifiTransport::askPart() {
     c.asked = true;
     c.part = 0;
     c.heard = net::monotonic();
-    const std::string range = "bytes=" + std::to_string(c.file.size) + "-" + std::to_string(c.file.size + kCopyPart - 1);
-    c.stream = link_.request(Service::Daemon, {"GET", "/fs/raw/" + c.path, {{"Range", range}, {"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, {}, true});
+    RequestOut r{c.verb, c.path, {{"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, c.body, true};
+    if (!c.whole) r.headers.push_back({"Range", "bytes=" + std::to_string(c.file.size) + "-" + std::to_string(c.file.size + kCopyPart - 1)});
+    if (!c.body.empty()) r.headers.push_back({"Content-Type", "application/json"});
+    c.stream = link_.request(c.service, r);
 }
 
 void WifiTransport::copyFrame(const Frame& f) {
@@ -154,7 +192,10 @@ void WifiTransport::copyFrame(const Frame& f) {
     if (f.kind == Frame::Kind::Reset) return copyEnd("the VM cut the file");
     if (f.kind == Frame::Kind::Response) {
         if (f.status == 404) return copyEnd("no such file");
-        if (f.status != 206 && !(f.status == 200 && !c.file.size)) return copyEnd("HTTP " + std::to_string(f.status));
+        if (f.status == 202) return copyEnd("pending");  // Muse is still making it
+        if (c.file.size && f.header("etag") != c.tag) return copyEnd("the file changed while it was copied");
+        c.tag = f.header("etag");
+        if (f.status != 206 && !(f.status >= 200 && f.status < 300 && !c.file.size)) return copyEnd("HTTP " + std::to_string(f.status));
         if (f.status == 206) {
             unsigned long long from = 0, to = 0, total = 0;
             if (std::sscanf(f.header("content-range").c_str(), "bytes %llu-%llu/%llu", &from, &to, &total) != 3 || from != c.file.size ||

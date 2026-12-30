@@ -9,10 +9,12 @@
 #include "audio/output.h"
 #include "audio/vad.h"
 #include "avatar/avatar.h"
+#include "avatar/pack.h"
 #include "core/config.h"
 #include "core/events.h"
 #include "diagnostics/checkup.h"
 #include "diagnostics/report.h"
+#include "muse/avatar_sync.h"
 #include "muse/commands.h"
 #include "muse/pairing.h"
 #include "muse/session.h"
@@ -20,14 +22,15 @@
 #include "muse/wifi_transport.h"
 #include "platform/platform.h"
 #include "rooms/room.h"
+#include "ui/avatar_view.h"
 #include "ui/canvas.h"
 #include "ui/input.h"
 #include "ui/room_view.h"
 #include "ui/sky.h"
 
 namespace mnx::ui {
-enum class Screen { Rooms, Avatar, Muse, Diagnostics, Settings };
-constexpr int kScreens = 5;
+enum class Screen { Rooms, Library, Avatar, Muse, Diagnostics, Settings };
+constexpr int kScreens = 6;
 
 class App {
 public:
@@ -63,6 +66,16 @@ public:
     net::Trust& trust() { return trust_; }
     const std::string& caption() const { return caption_; }
     std::string reportText(bool json);
+    // The characters.
+    std::string characterOf(int room) const;
+    AvatarView* castView(const std::string& id);
+    const avatar::Cast& cast() const { return cast_; }
+    bool asleep() const { return asleep_; }
+    void setSleepAfter(double seconds) { sleepAfter_ = seconds; }
+    void setHour(double hour) { fakeHour_ = hour, systemAt_ = -10; }  // for the tests: another time of the day
+    bool editing() const { return editing_; }
+    bool importing() const { return importer_ != nullptr; }
+    muse::AvatarSync& avatarSync() { return avatarSync_; }
     void setPads(const std::string& pads) { pads_ = pads; }
 
 private:
@@ -75,7 +88,6 @@ private:
     void handleEvent(const Event& event);
     void handleButton(Button button);
     void handleTouch(const Touch& touch);
-    void tapped(float x, float y);
     void act(int id);
     void go(Screen screen);
     void choose(int index);
@@ -117,6 +129,34 @@ private:
     Config::Room prefs(int index) const;
     void setPrefs(int index, const Config::Room& prefs);
     void announce();
+    void loadCast();
+    void updateCast(float dt);
+    bool touchCharacter(AvatarView* view, float x, float y);
+    void express(const std::string& what, double seconds = 1.8);
+    void chooseCharacter(const std::string& id);
+    void handleAvatars(Button button);
+    void movePlace(int row, float step);
+    struct Personality {
+        std::string id, name, about, text;
+    };
+    std::vector<Personality> personalities() const;
+    void usePersonality();
+    void tellPersonality();
+    static std::string guide();
+    void addAvatarCommands();
+    void startImport();
+    void updateImport();
+    void exportFolder(const std::string& folder, const std::string& id);
+    std::vector<int> shelf() const;
+    int placeRoom(const std::string& id);
+    void handleLibrary(Button button);
+    void startEditor(int index);
+    void changeDraft(int row, int step);
+    void handleEditor(Button button);
+    struct Place {
+        float x, y, height;
+    };
+    Place placeOf(int index, const Rect& r) const;
     void say(const std::string& text);
     media::Clip::DecoderFactory hardware() const;
 
@@ -124,7 +164,13 @@ private:
     void drawHeader(float alpha);
     void drawRooms(float alpha);
     void drawFull();
-    void drawAvatar(float alpha);
+    void drawAvatars(float alpha);
+    void drawStates(const Rect& panel, float alpha);
+    void drawPreview(const std::string& id, const Rect& r, float alpha);
+    void drawLibrary(float alpha);
+    void drawEditor(float alpha);
+    void drawThumb(int index, const Rect& r, float radius, float alpha);
+    void drawCharacter(int index, const Rect& r, float light, float alpha);
     void drawMuse(float alpha);
     void drawWizard();
     void drawStats();
@@ -154,6 +200,20 @@ private:
     muse::Pairing pairing_;
     rooms::Catalog catalog_;
     std::vector<std::unique_ptr<RoomView>> views_;
+    avatar::Cast cast_;
+    struct OnStage {
+        std::unique_ptr<AvatarView> view;
+        double used = 0;
+    };
+    std::map<std::string, OnStage> castViews_;
+    std::map<std::string, SDL_Texture*> previews_;
+    std::vector<std::string> castOrder_;
+    muse::AvatarSync avatarSync_;
+    struct Thumbs;
+    struct ThumbsDelete {
+        void operator()(Thumbs* t) const;
+    };
+    std::unique_ptr<Thumbs, ThumbsDelete> thumbs_;
     audio::Output output_;  // after the views: it lets go of their players first
     audio::Microphone microphone_;
     audio::Echo echo_;
@@ -178,7 +238,8 @@ private:
     bool touching_ = false, dragged_ = false;
     float touchX_ = 0, touchY_ = 0, dragFrom_ = 0, lastX_ = 0, lastY_ = 0;
     platform::Network network_;
-    int battery_ = -1, hour_ = 12;
+    int battery_ = -1, hour_ = 12, wantOpen_ = -1;
+    double hourNow_ = 12, fakeHour_ = -1, wantAt_ = 0;
     bool charging_ = false, wasUp_ = false, testReported_ = true, testHardware_ = false;
     double systemAt_ = -10, reportAt_ = -10;
     // Talking.
@@ -201,6 +262,18 @@ private:
     SDL_Thread* announcer_ = nullptr;
     std::atomic<bool> announced_{false};
     diag::Report announceReport_;
+    // The characters, the library and the editor.
+    int castPage_ = 0, castAt_ = 0, personaAt_ = 0, placeRow_ = 0, pats_ = 0, shelf_ = 0, shelfAt_ = 0, editRow_ = 0, draftAt_ = 0;
+    bool onlyHere_ = false, asleep_ = false, held_ = false, editing_ = false, eraseAsked_ = false, dragCast_ = false;
+    double awakeAt_ = 0, patAt_ = -10, touchAt_ = 0, sleepAfter_ = 240;
+    rooms::Room draft_;
+    std::string draftAvatar_;
+    struct {
+        std::vector<std::string> zips, avatars, rooms, failed;
+        std::string problem;
+    } imports_;  // the thread's until imported_
+    SDL_Thread* importer_ = nullptr;
+    std::atomic<bool> imported_{false};
     std::string toast_;
     double toastAt_ = -10;
 };

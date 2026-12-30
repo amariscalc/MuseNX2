@@ -49,33 +49,7 @@ std::string checkVideo(const std::string& path, media::ClipInfo& info) {
 
 std::string App::scenePath(const std::string& file) const { return platform::dataPath(std::string("rooms/") + kScene + (file.empty() ? "" : "/" + file)); }
 
-int App::reloadScene() {
-    const std::string folder = scenePath("");
-    rooms::Room room;
-    std::string error;
-    const bool there = rooms::loadRoom(folder, room, error);
-    room.fromUser = true;
-    int i = catalog_.find(kScene);
-    output_.setRoom(nullptr);
-    if (there && i >= 0) {
-        catalog_.rooms[size_t(i)] = room;
-        views_[size_t(i)] = std::make_unique<RoomView>(room, clock_, hardware());
-    } else if (there) {
-        i = int(views_.size());
-        catalog_.rooms.push_back(room);
-        views_.push_back(std::make_unique<RoomView>(room, clock_, hardware()));
-    } else if (i >= 0) {
-        if (fullRoom_ == i) full_ = false, fullAt_ = 0;
-        catalog_.rooms.erase(catalog_.rooms.begin() + i);
-        views_.erase(views_.begin() + i);
-        if (selected_ >= i) selected_ = std::max(0, selected_ - 1);
-        fullRoom_ = std::min(fullRoom_, std::max(0, int(views_.size()) - 1));
-        slideFrom_ = -1;
-        i = -1;
-    }
-    once_.clear();
-    return i;
-}
+int App::reloadScene() { return placeRoom(kScene); }
 
 void App::addSceneCommands() {
     const char* const path = "{\"path\":{\"type\":\"string\",\"description\":\"Path on this VM, e.g. workspace/room.mp4. H.264 MP4 up to 24 MiB.\"}}";
@@ -183,6 +157,17 @@ void App::updateScenes() {
     }
     muse::WifiTransport::Fetched f;
     if (!link_ || !link_->fetched(f)) return;
+    if (avatarSync_.took(f.id)) {
+        if (avatarSync_.done(f.id, f.to, f.error)) {
+            loadCast();
+            say(tr("Ha llegado tu Muse", "Your Muse has come"));
+        }
+        return;
+    }
+    if (f.id.rfind("chat:", 0) == 0) {  // the answer is in the owner's chat, and it is not kept here
+        std::remove(f.to.c_str());
+        return say(f.error.empty() ? tr("Muse lo ha recibido", "Muse has got it") : std::string(tr("No ha llegado: ", "It did not get there: ")) + f.error);
+    }
     Json out = newObject();
     std::string error = f.error;
     media::ClipInfo info;

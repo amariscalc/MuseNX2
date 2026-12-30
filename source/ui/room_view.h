@@ -7,6 +7,7 @@
 #include "media/player.h"
 #include "rooms/room.h"
 #include "ui/canvas.h"
+#include "ui/live_scene.h"
 
 namespace mnx::ui {
 // One room on the screen: its players (one for each video that has been needed), its textures, and the fade between
@@ -38,7 +39,9 @@ public:
     size_t players() const { return tracks_.size(); }
     bool failed() const;
     std::string error() const;
-    bool visible() const { return shown_ && shown_->texture.get(); }
+    LiveScene* live() const { return live_.get(); }
+    void setHour(double hour) { hour_ = hour; }
+    bool visible() const { return live_ || (shown_ && shown_->texture.get()); }
 
 private:
     struct Track {
@@ -52,6 +55,8 @@ private:
     const Clock& clock_;
     const media::Clip::DecoderFactory hardware_;
     std::map<std::string, std::unique_ptr<Track>> tracks_;
+    std::unique_ptr<LiveScene> live_;
+    double hour_ = 12;
     Track *shown_ = nullptr, *wanted_ = nullptr, *before_ = nullptr;
     double fadeAt_ = -10;
     bool playing_ = false;

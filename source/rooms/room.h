@@ -13,6 +13,9 @@ struct Room {
     std::string titleEs, titleEn, textEs, textEn;
     float r = .25f, g = .84f, b = .78f;        // accent
     std::map<std::string, std::string> clips;  // "loop" -> file
+    std::string scene;                         // drawn by the program (ui/live_scene) in place of a video
+    std::string base;                          // the id of the room whose videos or scene it uses, when it has none
+    std::string ambience;                      // a soft sound made by the program: garden, rain, night, or none
     bool drawnAvatar = false;                  // the video has no avatar: MuseNX2 draws its own
     float avatarX = .5f, avatarY = .6f, avatarSize = .3f;  // in the video, 0 to 1; the size is of its height
     bool fromUser = false;
@@ -22,6 +25,8 @@ struct Room {
     std::string clip(const std::string& name, bool night) const;
 };
 
+// Writes a room of the user's, made with the editor: only room.ini.
+bool saveRoom(const std::string& folder, const Room& room);
 bool isNight(int hour);  // from 18 to 6, as in MuseRooms
 
 bool loadRoom(const std::string& folder, Room& out, std::string& error);
@@ -32,5 +37,7 @@ struct Catalog {
     // Adds the rooms of a folder, by name. A room with the id of one already here takes its place.
     void scan(const std::string& folder, bool fromUser);
     int find(const std::string& id) const;
+    // Gives to the rooms that lean on another one what it has. Those whose base is not here go to the problems.
+    void settle();
 };
 }  // namespace mnx::rooms

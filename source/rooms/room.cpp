@@ -23,6 +23,8 @@ float number(const Ini& ini, const char* key, float fallback, float low, float h
     float v = std::strtof(s.c_str(), &end);
     return s.empty() || *end || !(v >= low && v <= high) ? fallback : v;
 }
+// A clip of another room (settle) has its whole path, after a "=".
+std::string where(const std::string& path, const std::string& file) { return file[0] == '=' ? file.substr(1) : path + "/" + file; }
 }  // namespace
 
 bool isNight(int hour) { return hour >= 18 || hour < 6; }
@@ -30,10 +32,11 @@ bool isNight(int hour) { return hour >= 18 || hour < 6; }
 std::string Room::clip(const std::string& name, bool night) const {
     if (night) {
         auto dark = clips.find(name + "-night");
-        if (dark != clips.end()) return path + "/" + dark->second;
+        if (dark != clips.end()) return where(path, dark->second);
     }
     auto it = clips.find(name);
-    return it == clips.end() ? "" : path + "/" + it->second;
+    if (it == clips.end()) return "";
+    return where(path, it->second);
 }
 
 bool loadRoom(const std::string& folder, Room& out, std::string& error) {
@@ -75,7 +78,10 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
         std::sort(out.actions.begin(), out.actions.end());
     }
     if (!out.clips.count("loop") && out.clips.count("loop-night")) out.clips["loop"] = out.clips["loop-night"];
-    if (!out.clips.count("loop")) {
+    out.scene = ini.get("scene");
+    out.base = out.clips.count("loop") || !out.scene.empty() ? "" : ini.get("base");
+    out.ambience = ini.get("ambience");
+    if (!out.clips.count("loop") && out.scene.empty() && out.base.empty()) {
         error = "loop.mp4";
         return false;
     }
@@ -95,6 +101,40 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
     out.avatarY = number(ini, "avatar_y", out.avatarY, 0, 1);
     out.avatarSize = number(ini, "avatar_size", out.avatarSize, .02f, 1);
     return true;
+}
+
+bool saveRoom(const std::string& folder, const Room& r) {
+    Ini ini;
+    Ini::load(folder + "/room.ini", ini);  // what the editor does not know stays
+    char text[32];
+    auto real = [&](const char* key, float v) { std::snprintf(text, sizeof text, "%.4f", double(v)), ini.set(key, text); };
+    auto put = [&](const char* key, const std::string& v) { if (!v.empty()) ini.set(key, v); };
+    put("title", r.titleEn), put("title_es", r.titleEs), put("text", r.textEn), put("text_es", r.textEs);
+    put("scene", r.scene), put("base", r.base);
+    ini.set("ambience", r.ambience);
+    std::snprintf(text, sizeof text, "#%02X%02X%02X", int(r.r * 255 + .5f), int(r.g * 255 + .5f), int(r.b * 255 + .5f));
+    ini.set("accent", text);
+    ini.set("avatar", r.drawnAvatar ? "drawn" : "");
+    real("avatar_x", r.avatarX), real("avatar_y", r.avatarY), real("avatar_size", r.avatarSize);
+    return ini.save(folder + "/room.ini");
+}
+
+void Catalog::settle() {
+    for (size_t i = 0; i < rooms.size();) {
+        Room& r = rooms[i];
+        if (r.base.empty() || !r.clips.empty() || !r.scene.empty()) { i++; continue; }
+        const int b = find(r.base);
+        if (b < 0 || !rooms[size_t(b)].base.empty()) {
+            problems.push_back(r.id + ": its base " + r.base + " is not here");
+            rooms.erase(rooms.begin() + long(i));
+            continue;
+        }
+        const Room& from = rooms[size_t(b)];
+        for (const auto& [name, file] : from.clips) r.clips[name] = "=" + from.path + "/" + file;
+        r.scene = from.scene;
+        r.actions = from.actions;
+        i++;
+    }
 }
 
 int Catalog::find(const std::string& id) const {

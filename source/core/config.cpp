@@ -1,7 +1,9 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "core/config.h"
 
+#include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 #include "core/ini.h"
 
@@ -27,13 +29,31 @@ Config Config::load(const std::string& path) {
     c.immersive = ini.getBool("immersive", c.immersive);
     c.videos = ini.getInt("videos", c.videos, 0, 3);
     c.lastRoom = ini.get("last_room");
-    // room.ID = avatar,sound,favourite
+    c.avatar = ini.get("avatar", c.avatar);
+    c.personality = ini.get("personality");
+    c.ambience = ini.getBool("ambience", c.ambience);
+    c.touchTalk = ini.getBool("touch_talk", c.touchTalk);
+    // room.ID = avatar,sound,favourite,size,x,y. Until 0.3.0 it was only the first three, with a number for Lumi's look.
+    static const char* const looks[] = {"", "lumi-sol", "lumi-nube", "lumi-gota"};
     for (const auto& [key, value] : ini.all()) {
-        if (key.rfind("room.", 0) != 0 || value.size() != 5) continue;
+        if (key.rfind("room.", 0) != 0) continue;
+        std::vector<std::string> part{""};
+        for (char x : value) {
+            if (x == ',') part.push_back("");
+            else part.back() += x;
+        }
+        if (part.size() != 3 && part.size() != 6) continue;
         Room r;
-        r.avatar = value[0] >= '0' && value[0] <= '9' ? value[0] - '0' : 0;
-        r.sound = value[2] != '0';
-        r.favourite = value[4] == '1';
+        r.avatar = part.size() == 3 ? (part[0].size() == 1 && part[0][0] >= '0' && part[0][0] <= '3' ? looks[part[0][0] - '0'] : "") : part[0];
+        r.sound = part[1] != "0";
+        r.favourite = part[2] == "1";
+        if (part.size() == 6) {
+            auto real = [](const std::string& s, float low, float high, float usual) {
+                const float v = std::strtof(s.c_str(), nullptr);
+                return v >= low && v <= high ? v : usual;
+            };
+            r.size = real(part[3], .3f, 2.5f, 1), r.x = real(part[4], -1, 1, 0), r.y = real(part[5], -1, 1, 0);
+        }
         if (!r.usual()) c.rooms[key.substr(5)] = r;
     }
     return c;
@@ -57,8 +77,16 @@ bool Config::save(const std::string& path) const {
     ini.set("immersive", immersive ? "1" : "0");
     ini.set("videos", std::to_string(videos));
     ini.set("last_room", lastRoom);
+    ini.set("avatar", avatar);
+    ini.set("personality", personality);
+    ini.set("ambience", ambience ? "1" : "0");
+    ini.set("touch_talk", touchTalk ? "1" : "0");
     for (const auto& [id, r] : rooms)
-        if (!r.usual()) ini.set("room." + id, std::to_string(r.avatar) + "," + (r.sound ? "1," : "0,") + (r.favourite ? "1" : "0"));
+        if (!r.usual()) {
+            char place[64];
+            std::snprintf(place, sizeof place, ",%.3f,%.3f,%.3f", double(r.size), double(r.x), double(r.y));
+            ini.set("room." + id, r.avatar + "," + (r.sound ? "1," : "0,") + (r.favourite ? "1" : "0") + place);
+        }
     return ini.save(path);
 }
 }  // namespace mnx

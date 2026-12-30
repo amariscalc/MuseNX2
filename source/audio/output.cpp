@@ -87,6 +87,46 @@ void Output::play(avatar::Cue cue) {
     cueAt_ = 0;
 }
 
+void Output::setAmbience(const std::string& name, float gain, bool night) {
+    Lock lock(mutex_);
+    ambientTarget_ = name.empty() ? 0 : std::clamp(gain, 0.f, 1.f);
+    if (!name.empty()) ambience_ = name;
+    ambientNight_ = night;
+}
+
+void Output::ring() {
+    Lock lock(mutex_);
+    struck_ = true;
+}
+
+// Wind is noise that a slow wave opens and closes; the chime, three partials that die; and a cricket, a high note in bursts.
+float Output::ambient(size_t channel) {
+    if (!channel) {
+        ambientAt_ += 1. / kRate;
+        nightGain_ += ((ambientNight_ ? 1.f : 0.f) - nightGain_) * (1.f / kRate);
+        if (struck_ || (ambience_ == "garden" && ambientAt_ > bellNext_)) {
+            static const float notes[] = {1046.5f, 1174.7f, 1318.5f, 1568.f, 1760.f};
+            seed_ = seed_ * 1664525u + 1013904223u;
+            bellHz_ = notes[(seed_ >> 16) % 5];
+            bellAt_ = ambientAt_;
+            bellNext_ = ambientAt_ + 5 + (seed_ >> 18) % 9;
+            struck_ = false;
+        }
+        slow_ = .55f + .45f * float(std::sin(ambientAt_ * .43) * std::sin(ambientAt_ * .19 + 1));
+    }
+    seed_ = seed_ * 1664525u + 1013904223u;
+    const float noise = float(int32_t(seed_)) / 2147483648.f, t = float(ambientAt_ - bellAt_);
+    const bool rain = ambience_ == "rain";
+    wind_[channel] += (noise - wind_[channel]) * (rain ? .35f : .018f + .02f * slow_);
+    float v = wind_[channel] * (rain ? .05f : .20f * slow_);
+    if (t < 3.5f) v += (std::sin(2 * kPi * bellHz_ * t) + .4f * std::sin(2 * kPi * bellHz_ * 2.76f * t) * std::exp(-t * 3)) * std::exp(-t * 1.7f) * std::min(1.f, t * 300) * .035f;
+    if (nightGain_ > .01f && !rain) {
+        const float c = float(std::fmod(ambientAt_ + double(channel) * .37, 1.9));
+        if (c < .5f) v += nightGain_ * .012f * std::sin(2 * kPi * (4300 + 90 * float(channel)) * c) * std::max(0.f, std::sin(2 * kPi * 22 * c)) * std::sin(kPi * c / .5f);
+    }
+    return v * 32767;
+}
+
 std::vector<int16_t> Output::synthesize(avatar::Cue cue) {
     struct Note {
         float hz, at, length;
@@ -134,9 +174,10 @@ void Output::mix(int16_t* out, size_t frames) {
     sum_.resize(frames * 2);
     for (size_t i = 0; i < frames; i++) {
         roomGain_ += std::clamp(target - roomGain_, -kRamp, kRamp);  // no clicks
+        ambientGain_ += std::clamp((voice_.speaking() ? .3f : 1) * ambientTarget_ - ambientGain_, -kRamp * .5f, kRamp * .5f);
         const float cue = cueAt_ < cue_.size() ? float(cue_[cueAt_++]) : 0;
         for (size_t c = i * 2; c < i * 2 + 2; c++) {
-            sum_[c] = float(out[c]) * roomGain_ + cue + (speech ? float(speech_[c]) * voiceVolume_ : 0);
+            sum_[c] = float(out[c]) * roomGain_ + cue + (ambientGain_ > .001f ? ambient(c & 1) * ambientGain_ : 0) + (speech ? float(speech_[c]) * voiceVolume_ : 0);
             top = std::max(top, std::fabs(sum_[c]));
         }
     }

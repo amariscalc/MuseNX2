@@ -25,12 +25,17 @@ struct Config {
     bool immersive = false;  // at full screen nothing is over the room but what the user calls
     int videos = 0;          // how many may play at once; 0: MuseNX2 decides
     std::string lastRoom;
+    std::string avatar = "muse";     // the usual character, by id
+    std::string personality;         // its id; empty: Muse as it is
+    bool ambience = true;            // the sound of the rooms that are drawn
+    bool touchTalk = true;           // holding a finger on the character begins a conversation
 
     struct Room {
-        int avatar = 0;      // which Lumi
+        std::string avatar;  // its character's id; empty: the usual one, "none": nobody
+        float size = 1, x = 0, y = 0;  // of the character, against what the room says
         bool sound = true;
         bool favourite = false;
-        bool usual() const { return avatar == 0 && sound && !favourite; }
+        bool usual() const { return avatar.empty() && size == 1 && x == 0 && y == 0 && sound && !favourite; }
     };
     std::map<std::string, Room> rooms;  // by id; only those that are not as usual
 

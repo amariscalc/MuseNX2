@@ -12,7 +12,7 @@
 
 namespace mnx::ui {
 namespace {
-constexpr int kPages = 4;
+constexpr int kSteps = 4;
 using Pair = muse::Pairing::State;
 
 const char kGuide[] =
@@ -20,7 +20,7 @@ const char kGuide[] =
     "avatar in it changes with the state of the conversation.\n\n## What you can do\n\n- `rooms.list`: the rooms, and which one is chosen.\n"
     "- `rooms.show`: shows one at full screen, by its `id`.\n- `rooms.home`: goes back to the list of rooms.\n"
     "- `device.status`: version, room, network and battery.\n- `scene.brief`, then `display.set_scene` and `scene.add_action`: make a scene of your own "
-    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n\n## Voice\n\nIts owner starts and ends a "
+    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n- `avatar.list`, `avatar.choose`: the characters that it has.\n- `avatar.react`: the character shows happy, surprised, sad or wave for a moment. Use it now and then, when it fits what you say.\n\n## Voice\n\nIts owner starts and ends a "
     "voice conversation with a button. You cannot start one, and the microphone is only open during it.\n\n## Limits\n\nIt has no camera, and it only answers while "
     "the application is open.\n";
 }  // namespace
@@ -32,9 +32,36 @@ std::unique_ptr<muse::Transport> App::connectWith(std::unique_ptr<muse::Transpor
     return real;
 }
 
+std::string App::guide() { return kGuide; }
+
+void App::addAvatarCommands() {
+    commands_.add("avatar.list", "The characters on this device, and the one that shows.", "{}", [this](const cJSON*, cJSON* out) {
+        cJSON* list = cJSON_AddArrayToObject(out, "avatars");
+        for (const avatar::Pack& p : cast_.packs) {
+            cJSON* one = cJSON_CreateObject();
+            cJSON_AddStringToObject(one, "id", p.id.c_str());
+            cJSON_AddStringToObject(one, "name", p.nameEn.c_str());
+            cJSON_AddItemToArray(list, one);
+        }
+        cJSON_AddStringToObject(out, "shows", characterOf(full_ ? fullRoom_ : selected_).c_str());
+        cJSON_AddBoolToObject(out, "asleep", asleep_);
+        return std::string();
+    });
+    commands_.add("avatar.choose", "Changes the character, when the owner asks for it. A conversation goes on.", "{\"avatar\":{\"type\":\"string\",\"description\":\"The id, from avatar.list.\"}}", [this](const cJSON* p, cJSON*) {
+        if (cast_.find(str(p, "avatar")) < 0) return std::string("no such avatar");
+        chooseCharacter(str(p, "avatar"));
+        return std::string();
+    });
+    commands_.add("avatar.react", "The character shows an expression for a moment.", "{\"expression\":{\"type\":\"string\",\"description\":\"happy, surprised, sad or wave\"}}", [this](const cJSON* p, cJSON*) {
+        const std::string e = str(p, "expression");
+        if (e != "happy" && e != "surprised" && e != "sad" && e != "wave") return std::string("expression: happy, surprised, sad or wave");
+        express(e, 2.4);
+        return std::string();
+    });
+}
+
 // The transport's thread reads the list: it is complete before the session starts, and does not change after.
 void App::addCommands() {
-    commands_.setGuide(kGuide);
     commands_.add("rooms.list", "Lists the rooms on this device, and which one is chosen.", "{}", [this](const cJSON*, cJSON* out) {
         cJSON* list = cJSON_AddArrayToObject(out, "rooms");
         for (const auto& v : views_) {
@@ -71,6 +98,7 @@ void App::addCommands() {
         return std::string();
     });
     addSceneCommands();
+    addAvatarCommands();
 }
 
 void App::updateMuse() {
@@ -290,7 +318,7 @@ void App::drawMuse(float a) {
     canvas_.round(left, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
     canvas_.round(right, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
 
-    drawLumi(canvas_, left.cx(), left.y + 126, 170, avatar_.look(), avatar_.state(), now_, a, prefs(selected_).avatar);
+    if (AvatarView* v = castView(characterOf(selected_).empty() ? "lumi" : characterOf(selected_))) v->draw(canvas_, left.cx(), left.y + 212, 170 / v->pack().scale, a);
     const muse::LinkInfo link = link_ ? link_->info() : muse::LinkInfo{};
     const bool open = session_.state() == muse::SessionState::Open;
     canvas_.text(left.cx(), left.y + 248, open && !link.museName.empty() ? link.museName : sessionText(), Font::Bold, 24, kWhite.alpha(a), Align::Center, left.w - 40);
@@ -359,7 +387,7 @@ void App::drawMuse(float a) {
 void App::wizardNext(int step) {
     wizardAt_ = now_;
     wizard_ = std::max(0, wizard_ + step);
-    if (wizard_ < kPages) return;
+    if (wizard_ < kSteps) return;
     wizard_ = -1;
     screenAt_ = introEndAt_ = now_;
     config_.setupDone = true;
@@ -402,8 +430,8 @@ void App::drawWizard() {
     for (size_t i = 0; i < lines.size(); i++) canvas_.text(x, r.y + 196 + float(i) * 34, lines[i], Font::Regular, 20, kMuted.alpha(a), Align::Left, 480);
     if (wizard_ == 0) button({x, r.y + 316, 230, 48}, config_.language == Language::Spanish ? "X  English" : "X  Español", kRows, false, a);
     if (wizard_ == 2) button({x, r.y + 316, 280, 48}, tr("Y  Poner SDK token", "Y  Set SDK token"), kToken, false, a);
-    button({r.x + r.w - 240, r.y + r.h - 84, 200, 54}, wizard_ == kPages - 1 ? tr("A  Empezar", "A  Start") : tr("A  Siguiente", "A  Next"), kWizard, true, a);
-    for (int i = 0; i < kPages; i++) {
+    button({r.x + r.w - 240, r.y + r.h - 84, 200, 54}, wizard_ == kSteps - 1 ? tr("A  Empezar", "A  Start") : tr("A  Siguiente", "A  Next"), kWizard, true, a);
+    for (int i = 0; i < kSteps; i++) {
         const Color c = i == wizard_ ? kMint : Color{1, 1, 1, .25f};
         canvas_.round({r.x + 44 + float(i) * 22, r.y + r.h - 60, i == wizard_ ? 18.f : 8.f, 8}, 4, c.alpha(a), c.alpha(a));
     }

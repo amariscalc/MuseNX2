@@ -40,6 +40,11 @@ public:
     // Copies a file that Muse has in its VM (GET /fs/raw/ in parts, as the SDK's muse_apps_vm.c) to `to`. One at a time:
     // false when there is another, or no link. fetched() gives its end, with an error unless it is whole.
     bool fetch(const std::string& id, const std::string& path, const std::string& to, size_t most);
+    // The same for the Gadget API, which has Muse's name and its avatar: `path` as the API gave it. With `whole`, a small
+    // answer in one piece; otherwise a file in parts.
+    bool fetchGadget(const std::string& id, const std::string& path, const std::string& to, size_t most, bool whole);
+    // Something written to Muse, as from its owner's device (send_chat in the SDK's link_client.py). fetched() tells its end.
+    bool chat(const std::string& id, const std::string& message, const std::string& to);
     struct Fetched {
         std::string id, to, error;
         size_t size = 0;
@@ -69,7 +74,11 @@ private:
 
     struct Copy {
         Fetched file;
-        std::string path;
+        std::string path, verb = "GET";
+        Service service = Service::Daemon;
+        Bytes body;
+        bool whole = false;
+        std::string tag;  // of the file: another in the middle means that it is another file
         size_t most = 0, total = 0, part = 0;
         int64_t stream = 0;
         FILE* out = nullptr;
@@ -80,6 +89,7 @@ private:
     std::unique_ptr<Copy> taken_;        // the thread's
     std::deque<Fetched> copied_;         // under mutex_
     bool copying_ = false;               // under mutex_
+    bool begin(std::unique_ptr<Copy> copy);
     void askPart();
     void copyFrame(const Frame& frame);
     void copyEnd(const std::string& error);

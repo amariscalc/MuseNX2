@@ -306,6 +306,34 @@ const Canvas::Glyph* Canvas::glyph(Font font, int pixels, uint32_t code) {
     return &(face.glyphs[key] = g);
 }
 
+void Canvas::hills(const std::vector<SDL_FPoint>& tops, float low, Color top, Color bottom) {
+    std::vector<SDL_Vertex> v;
+    std::vector<int> i;
+    const SDL_Color a = pack(top), b = pack(bottom), none = pack(top.alpha(0));
+    for (const SDL_FPoint& p : tops) {  // its edge fades in one pixel
+        const float x = p.x * scale_, y = p.y * scale_;
+        v.push_back({{x, y - .6f}, none, {0, 0}}), v.push_back({{x, y + .6f}, a, {0, 0}}), v.push_back({{x, low * scale_}, b, {0, 0}});
+        if (const int n = int(v.size()); n > 3)
+            for (int k : {0, 1}) i.insert(i.end(), {n - 6 + k, n - 5 + k, n - 2 + k, n - 6 + k, n - 2 + k, n - 3 + k});
+    }
+    draw(nullptr, v, i, SDL_BLENDMODE_BLEND);
+}
+
+void Canvas::sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& s, float alpha, float light) {
+    if (!texture || alpha <= 0) return;
+    int tw = 0, th = 0;
+    SDL_QueryTexture(texture, nullptr, nullptr, &tw, &th);
+    const SDL_Color c = pack({light, light, light, clamp01(alpha)});
+    const float w = float(s.w), h = float(s.h);
+    auto at = [&](float u, float v) {
+        return SDL_Vertex{{(m.a * u + m.c * v + m.e) * scale_, (m.b * u + m.d * v + m.f) * scale_}, c, {(float(s.x) + u) / float(tw), (float(s.y) + v) / float(th)}};
+    };
+    const SDL_Vertex v[] = {at(0, 0), at(w, 0), at(w, h), at(0, h)};
+    const int i[] = {0, 1, 2, 0, 2, 3};
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer_, texture, v, 4, i, 6);
+}
+
 float Canvas::textWidth(const std::string& text, Font font, float size) {
     const int pixels = std::max(1, int(size * scale_ + .5f));
     float x = 0;
@@ -354,7 +382,7 @@ void Canvas::text(float x, float y, const std::string& text, Font font, float si
 bool VideoTexture::upload(SDL_Renderer* renderer, const media::VideoFrame& f) {
     if (!texture_ || width_ != f.width || height_ != f.height || format_ != f.format) {
         release();
-        texture_ = SDL_CreateTexture(renderer, f.format == media::PixelFormat::Nv12 ? SDL_PIXELFORMAT_NV12 : SDL_PIXELFORMAT_IYUV,
+        texture_ = SDL_CreateTexture(renderer, f.format == media::PixelFormat::Rgba ? SDL_PIXELFORMAT_RGBA32 : f.format == media::PixelFormat::Nv12 ? SDL_PIXELFORMAT_NV12 : SDL_PIXELFORMAT_IYUV,
                                      SDL_TEXTUREACCESS_STREAMING, f.width, f.height);
         if (!texture_) {
             logf("video texture %dx%d: %s", f.width, f.height, SDL_GetError());
@@ -366,6 +394,7 @@ bool VideoTexture::upload(SDL_Renderer* renderer, const media::VideoFrame& f) {
         format_ = f.format;
         created_++;
     }
+    if (f.format == media::PixelFormat::Rgba) return SDL_UpdateTexture(texture_, nullptr, f.plane[0], f.stride[0]) == 0;
     if (f.format == media::PixelFormat::Nv12)
         return SDL_UpdateNVTexture(texture_, nullptr, f.plane[0], f.stride[0], f.plane[1], f.stride[1]) == 0;
     return SDL_UpdateYUVTexture(texture_, nullptr, f.plane[0], f.stride[0], f.plane[1], f.stride[1], f.plane[2], f.stride[2]) == 0;

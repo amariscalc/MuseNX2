@@ -48,8 +48,15 @@ public:
     void ellipse(float cx, float cy, float rx, float ry, Color inside, Color edge);  // from its centre to its edge
     void glow(float cx, float cy, float rx, float ry, Color color);                  // adds light
     void stroke(const std::vector<SDL_FPoint>& points, float width, Color from, Color to, float progress = 1);
+    // What is between a line of tops and the height `low`: hills, water.
+    void hills(const std::vector<SDL_FPoint>& tops, float low, Color top, Color bottom);
     // `source`, 0 to 1, is the part of the texture that shows.
     void image(SDL_Texture* texture, const Rect& r, float radius, const Rect& source, float alpha = 1, float light = 1);
+
+    // A whole texture (or `source` of it), moved by a matrix: its point (u, v), in its own pixels, goes to
+    // (a u + c v + e, b u + d v + f). For the layers of a character.
+    struct Affine { float a = 1, b = 0, c = 0, d = 1, e = 0, f = 0; };
+    void sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& source, float alpha = 1, float light = 1);
 
     float textWidth(const std::string& text, Font font, float size);
     // Cuts with an ellipsis at `width` (0: no limit). y is the middle of the letters.
