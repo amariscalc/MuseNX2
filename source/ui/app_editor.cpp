@@ -424,7 +424,8 @@ void App::drawEditor(float a) {
         const int at = top + k, i = onThings_ ? at : kOrder[size_t(at)];
         const bool save = !onThings_ && i == 8;
         const Rect r{846, 96 + float(k) * 56, 394, 50};
-        canvas_.round(r, 17, (save ? accent_.alpha(.85f) : kPanel).alpha(a), (save ? accent_.alpha(.85f) : kPanel).alpha(a));
+        if (save) canvas_.round(r, 17, accent_.alpha(.85f * a), accent_.alpha(.85f * a));
+        else canvas_.glass(r, 17, a);
         if (at == editRow_) focus(r, 17, a);
         const Color ink = save ? Color{.03f, .07f, .12f, a} : !onThings_ && i == 9 ? Color{1, .55f, .58f, a} : kWhite.alpha(a);
         canvas_.text(r.x + 20, r.cy(), rows[size_t(i)].name, Font::Bold, 17, ink);

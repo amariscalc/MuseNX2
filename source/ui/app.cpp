@@ -28,7 +28,7 @@ constexpr float kBudgetMs = 14;                    // of the 16.7 that 60 pictur
 constexpr size_t kBudgetBytes = 320u << 20;        // rooms and characters together
 constexpr double kIntro = 2.3, kIntroOut = .75;
 constexpr float kFullTime = .38f;
-constexpr float kCardW = 672, kCardH = 378, kCardY = 128, kSide = .70f, kStep = 604;
+constexpr float kStep = 1280;  // from one room to the next: each one is the whole screen
 constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
@@ -57,6 +57,7 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     settingRows_ = kGroupRows[0];
     bool fonts = canvas_.loadFont(Font::Regular, platform::assetPath("fonts/Figtree-Medium.ttf"));
     fonts = canvas_.loadFont(Font::Bold, platform::assetPath("fonts/Figtree-Bold.ttf")) && fonts;
+    fonts = canvas_.loadFont(Font::Light, platform::assetPath("fonts/Figtree-Light.ttf")) && fonts;
     if (!fonts) logf("fonts missing in the assets");
 
     if (!net::Trust::load(platform::assetPath("certs/ca.pem"), trust_)) logf("the trusted roots are missing: no connection will be made");
@@ -500,6 +501,11 @@ void App::act(int id) {
             return;
         case kReject: return pairing_.reject();
         case kCompanionOut: return setCompanion(false);
+        case kHomeTalk: return handleButton(Button::X);
+        case kHomeBefore: return choose(selected_ - 1);
+        case kHomeNext: return choose(selected_ + 1);
+        case kHomeHeart: return handleButton(Button::Y);
+        case kHomeSound: return handleButton(Button::Minus);
         case kDiagPage: return void(diagPage_ ^= 1);
         case kWizard: return wizardNext(1);
         case kTestSoft:
@@ -659,7 +665,7 @@ void App::handleTouch(const Touch& t) {
         scroll_ = std::clamp(dragFrom_ - (t.x - touchX_) / kStep, -.35f, float(views_.size()) - .65f);
         // A quick flick is enough for the next room.
         const float moved = scroll_ - dragFrom_;
-        choose(int(std::lround(dragFrom_ + (std::fabs(moved) > .18f ? (moved > 0 ? std::ceil(moved) : std::floor(moved)) : 0.f))));
+        choose(int(std::lround(dragFrom_ + (std::fabs(moved) > .10f ? (moved > 0 ? std::ceil(moved) : std::floor(moved)) : 0.f))));
     }
     if (dragged_ && full_ && fullAt_ >= 1 && std::fabs(t.x - touchX_) > 110) {  // one room for each swipe
         nextRoom(t.x < touchX_ ? 1 : -1);
@@ -780,10 +786,10 @@ void App::updateRooms() {
         v.setHour(hourNow_);
         v.setSky(sky);
         const float away = std::fabs(float(i) - scroll_);
-        const bool near = away < (most >= 3 ? 1.45f : most == 2 ? 1.f : .5f) || i == selected_;
+        const bool near = away < (most >= 2 ? .985f : .5f) || i == selected_;
         // Under the full screen the other rooms are not seen, and in the other screens none is.
         const bool sliding = i == slideFrom_ && now_ - slideAt_ < kSlide;
-        const bool seen = !suspended_ && wizard_ < 0 && ((fullAt_ >= 1 ? i == fullRoom_ || sliding : near && (screen_ == Screen::Rooms || fullAt_ > 0)) || (i == selected_ && screen_ == Screen::Avatar && castPage_ == 3) || (alive && i == book));
+        const bool seen = !suspended_ && wizard_ < 0 && ((fullAt_ >= 1 ? i == fullRoom_ || sliding : near) || (i == selected_ && screen_ == Screen::Avatar && castPage_ == 3) || (alive && i == book));
         const bool night = rooms::isNight(int(v.hour()));
         const bool next = std::abs(i - selected_) <= 1;  // ready before it is needed
         const bool wanted = seen || next;
@@ -1027,7 +1033,7 @@ bool App::frame(const Input& input) {
         drawToast();
     } else {
         if (fullAt_ < 1) {
-            sky_.draw(canvas_, skyTime_, .88f, screen_ == Screen::Rooms ? .18f : .42f, accent_);
+            drawBackdrop();
             const float come = 1 - ease(float((now_ - screenAt_) / .30));
             const float in = config_.intro ? ease(float((now_ - introEndAt_) / kIntroOut)) : 1;
             const float alpha = in * (1 - ease(fullAt_ * 1.6f)), body = alpha * ease(float((now_ - screenAt_) / .28));
@@ -1114,7 +1120,7 @@ void App::drawHeader(float a) {
     float width[kScreens], total = 0;
     for (int i = 0; i < kScreens; i++) total += width[i] = canvas_.textWidth(names[i], Font::Bold, 16) + 48;
     float x = 640 - total / 2;
-    canvas_.round({x - 5, 25, total + 10, 44}, 22, kPanel.alpha(a), kPanel.alpha(a));
+    canvas_.glass({x - 5, 25, total + 10, 44}, 22, a);
     for (int i = 0; i < kScreens; i++) {
         const Rect r{x, 30, width[i], 34};
         const bool on = i == int(screen_);
@@ -1130,7 +1136,7 @@ void App::drawHeader(float a) {
     float right = 1240;
     char clock[16];
     const std::time_t t = std::time(nullptr);
-    if (const std::tm* local = std::localtime(&t)) {
+    if (const std::tm* local = std::localtime(&t); local && screen_ != Screen::Rooms) {
         std::snprintf(clock, sizeof clock, "%d:%02d", local->tm_hour, local->tm_min);
         canvas_.text(right, 47, clock, Font::Bold, 19, kWhite.alpha(a), Align::Right);
         right -= canvas_.textWidth(clock, Font::Bold, 19) + 18;
@@ -1178,10 +1184,50 @@ void App::drawHints(const std::vector<std::pair<std::string, std::string>>& hint
     canvas_.text(1240, 689.5f, std::string(MUSENX2_AUTHOR) + "  ·  " MUSENX2_VERSION, Font::Regular, 15, kMuted.alpha(a * .8f), Align::Right);
 }
 
-Rect App::cardRect(int i) const {
-    const float away = float(i) - scroll_, near = 1 - ease(std::min(1.f, std::fabs(away)));
-    const float size = kSide + (1 - kSide) * near, w = kCardW * size, h = kCardH * size;
-    return {640 + away * kStep - w / 2, kCardY + (kCardH - h) / 2, w, h};
+Rect App::cardRect(int i) const { return {(float(i) - scroll_) * kStep, 0, 1280, 720}; }
+
+// Behind everything, the chosen room: whole in Rooms, and through frosted glass in the other sections. While there is no
+// room to show, the northern lights.
+void App::drawBackdrop() {
+    canvas_.clear();
+    const float home = screen_ == Screen::Rooms ? ease(float((now_ - screenAt_) / .45)) : 1 - ease(float((now_ - screenAt_) / .45)), in = config_.intro ? ease(float((now_ - introEndAt_) / kIntroOut)) : 1;
+    bool ready = !views_.empty();
+    for (int i = 0; i < int(views_.size()) && ready; i++)
+        if (std::fabs(float(i) - scroll_) < .5f) ready = views_[size_t(i)]->visible();
+    if (!ready || in < 1) sky_.draw(canvas_, skyTime_, .88f, screen_ == Screen::Rooms ? .18f : .42f, accent_);
+    if (ready) {
+        canvas_.beginScene(quality(), config_.pace != Config::Pace::Saver);
+        for (int i = 0; i < int(views_.size()); i++) {
+            const Rect r = cardRect(i);
+            if (r.x > -1280 && r.x < 1280 && views_[size_t(i)]->visible()) drawRoom(i, r, 0, 1, in);
+        }
+        canvas_.endScene();
+        if (home < 1 && fullAt_ <= 0) {
+            canvas_.frosted(.50f, 1 - home);
+            canvas_.fill({0, 0, 1280, 720}, accent_.alpha(.05f * (1 - home)), Color{.01f, .015f, .03f, (config_.pace == Config::Pace::Saver ? .82f : .42f) * (1 - home)});
+        }
+    }
+}
+
+// The time, large and thin, and the day.
+void App::drawClock(float x, float y, float size, float a) {
+    char clock[16], day[40];
+    const std::time_t t = std::time(nullptr);
+    const std::tm* local = std::localtime(&t);
+    if (!local) return;
+    std::snprintf(clock, sizeof clock, "%d:%02d", local->tm_hour, local->tm_min);
+    static const char* const es[] = {"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"};
+    static const char* const en[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+    static const char* const mes[] = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"};
+    static const char* const month[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+    const size_t w = size_t(local->tm_wday), m = size_t(local->tm_mon);
+    if (config_.language == Language::English) std::snprintf(day, sizeof day, "%s, %s %d", en[w], month[m], local->tm_mday);
+    else std::snprintf(day, sizeof day, "%s, %d de %s", es[w], local->tm_mday, mes[m]);
+    const Color shade{0, 0, 0, .30f * a};  // it is read over a window too
+    canvas_.text(x + 1.5f, y + 2.5f, clock, Font::Light, size, shade), canvas_.text(x, y, clock, Font::Light, size, kWhite.alpha(a));
+    std::string below = day;
+    if (config_.weather && weather_.has()) below += format("   %.0f °C  ·  Open-Meteo.com", double(weather_.sky().degrees));
+    canvas_.text(x + 5, y + size * .66f + 1.5f, below, Font::Regular, size * .235f, shade), canvas_.text(x + 4, y + size * .66f, below, Font::Regular, size * .235f, kWhite.alpha(a));
 }
 
 void App::drawRoom(int index, const Rect& r, float radius, float light, float alpha) {
@@ -1198,71 +1244,76 @@ void App::drawRooms(float a) {
         canvas_.text(640, 368, platform::dataPath("rooms"), Font::Regular, 18, kMuted.alpha(a), Align::Center);
         return drawHints({{"+", tr("Salir", "Exit")}}, a);
     }
-    // Lights that rise slowly behind the cards, in the colour of the room that is chosen. They go with the carousel.
-    for (int i = 0; i < 26 && config_.movingSky; i++) {
-        const float s = std::sin(float(i) * 12.9898f) * 43758.547f, u = s - std::floor(s), up = float(std::fmod(skyTime_ * (.02 + .03 * u) + u * 7, 1.));
-        const float x = std::fmod(1400 * (float(i) * .618f - std::floor(float(i) * .618f)) + 2800 - scroll_ * (30 + 60 * u), 1400.f) - 60;
-        canvas_.glow(x + 12 * std::sin(up * 9 + float(i)), 700 - up * 660, 5 + 9 * u, 5 + 9 * u, mix(accent_, kWhite, .3f).alpha(.5f * std::sin(up * 3.14159f) * a));
+    const float moving = std::fabs(scroll_ - std::round(scroll_)), text = a * (1 - ease(moving * 3.2f));
+    const int shown = std::clamp(int(std::lround(scroll_)), 0, int(views_.size()) - 1), n = int(views_.size());
+    const RoomView& v = *views_[size_t(shown)];
+    const rooms::Room& room = v.room();
+    // Shade where there are letters, and none on the character.
+    canvas_.fill({0, 0, 1280, 200}, Color{.01f, .015f, .03f, .46f * a}, Color{.01f, .015f, .03f, 0});
+    canvas_.fill({0, 540, 1280, 180}, Color{.01f, .015f, .03f, 0}, Color{.01f, .015f, .03f, .62f * a});
+    taps_.push_back({{0, 90, 1280, 570}, kCards + shown});
+    if (!v.visible() && !v.failed()) drawIndicator(canvas_, 640, 330, 12, {room.r, room.g, room.b, .5f, 1, 0}, avatar::State::Connecting, now_, a);
+    drawClock(56, 158, 96, a);
+
+    const Rect card{44, 348, 452, 288};
+    canvas_.glass(card, 30, a);
+    const Rect art{card.x + 24, card.y + 24, 118, 118};  // who lives there
+    canvas_.round(art, 22, mix(Color{room.r, room.g, room.b, 1}, kWhite, .30f).alpha(text), mix(Color{room.r, room.g, room.b, 1}, Color{.10f, .06f, .24f, 1}, .55f).alpha(text));
+    const std::string who = characterOf(shown);
+    if (!who.empty()) drawPreview(who, {art.x + 8, art.y + 8, art.w - 16, art.h - 16}, text);
+    const float tx = art.x + art.w + 22, tw = card.x + card.w - tx - 20;
+    canvas_.text(tx, card.y + 50, v.failed() ? v.error() : tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 27, kWhite.alpha(text), Align::Left, tw);
+    const auto lines = wrap(tr(room.textEs.c_str(), room.textEn.c_str()), Font::Regular, 17, tw);
+    for (size_t k = 0; k < std::min<size_t>(2, lines.size()); k++) canvas_.text(tx, card.y + 82 + float(k) * 22, lines[k], Font::Regular, 17, kWhite.alpha(.80f * text), Align::Left, tw);
+    canvas_.text(tx, card.y + 130, sessionText(), Font::Regular, 15, kMuted.alpha(text), Align::Left, tw);
+    // Where one is among all, as a thread that fills.
+    const Rect line{card.x + 74, card.y + 171, card.w - 148, 5};
+    canvas_.text(line.x - 16, line.cy(), std::to_string(shown + 1), Font::Regular, 15, kMuted.alpha(a), Align::Right), canvas_.text(line.x + line.w + 16, line.cy(), std::to_string(n), Font::Regular, 15, kMuted.alpha(a));
+    canvas_.round(line, 2.5f, Color{1, 1, 1, .25f * a}, Color{1, 1, 1, .25f * a});
+    const float each = line.w / float(n);
+    canvas_.round({line.x + each * std::clamp(scroll_, 0.f, float(n - 1)), line.y - .5f, std::max(each, 14.f), 6}, 3, kWhite.alpha(a), kWhite.alpha(a));
+    // The controls: the one before, talking, the next one; favourite and sound at the sides.
+    const float cy = card.y + 234, cx = card.cx();
+    const Color ink = kWhite.alpha(a);
+    canvas_.ellipse(cx, cy, 35, 35, Color{1, 1, 1, .20f * a}, Color{1, 1, 1, .15f * a});
+    canvas_.outline({cx - 35, cy - 35, 70, 70}, 35, 1.2f, Color{1, 1, 1, .20f * a});
+    if (talking_) canvas_.stroke({{cx - 13, cy + 5}, {cx - 11, cy - 3}, {cx, cy - 7}, {cx + 11, cy - 3}, {cx + 13, cy + 5}}, 7, Color{1, .42f, .46f, a}, Color{1, .42f, .46f, a});
+    else {
+        canvas_.round({cx - 6.5f, cy - 19, 13, 23}, 6.5f, ink, ink);
+        canvas_.stroke({{cx - 13, cy - 4}, {cx - 9, cy + 7}, {cx, cy + 11}, {cx + 9, cy + 7}, {cx + 13, cy - 4}}, 2.8f, ink, ink), canvas_.stroke({{cx, cy + 11}, {cx, cy + 18}}, 2.8f, ink, ink);
     }
-    std::vector<int> order;
-    for (int i = 0; i < int(views_.size()); i++)
-        if (std::fabs(float(i) - scroll_) < 1.6f) order.push_back(i);
-    std::sort(order.begin(), order.end(), [&](int p, int q) { return std::fabs(float(p) - scroll_) > std::fabs(float(q) - scroll_); });
-    for (int i : order) {
-        const Rect r = cardRect(i);
-        const RoomView& v = *views_[size_t(i)];
-        const float near = 1 - std::min(1.f, std::fabs(float(i) - scroll_));
-        const Color tone{v.room().r, v.room().g, v.room().b, 1};
-        const bool flying = i == fullRoom_ && fullAt_ > 0;  // drawFull() draws this one
-        if (!flying) {
-            canvas_.glow(r.cx(), r.cy() + r.h * .30f, r.w * .74f, r.h * .74f, tone.alpha(.34f * near * a));
-            canvas_.round(r, 26, Color{.07f, .10f, .18f, a}, Color{.04f, .06f, .12f, a});
-            if (v.failed()) {
-                canvas_.text(r.cx(), r.cy(), v.error(), Font::Regular, 17, kMuted.alpha(a), Align::Center, r.w - 40);
-            } else if (!v.visible()) {
-                avatar::Look wait{tone.r, tone.g, tone.b, .5f, 1, 0};
-                drawIndicator(canvas_, r.cx(), r.cy(), 12, wait, avatar::State::Connecting, now_, a);
-            }
-            drawRoom(i, r, 26, .52f + .48f * near, a);
-            const Config::Room p = prefs(i);
-            if (p.favourite) {
-                const float hx = r.x + 34, hy = r.y + 34;
-                canvas_.ellipse(hx, hy, 19, 19, Color{0, 0, 0, .45f * a}, Color{0, 0, 0, .45f * a});
-                const Color pink{1, .52f, .62f, a};
-                canvas_.stroke({{hx, hy + 9}, {hx - 9, hy - 1}, {hx - 5, hy - 7}, {hx, hy - 3}, {hx + 5, hy - 7}, {hx + 9, hy - 1}, {hx, hy + 9}}, 3.2f, pink, pink);
-            }
-            if (!p.sound) canvas_.text(r.x + r.w - 24, r.y + 32, tr("Sin sonido", "Silent"), Font::Bold, 15, kWhite.alpha(.8f * a * near), Align::Right);
-            canvas_.outline(r, 26, 1 + 1.6f * near, mix(Color{1, 1, 1, .14f}, tone.alpha(.95f), near).alpha(a));
-        }
-        taps_.push_back({r, kCards + i});
+    taps_.push_back({{cx - 42, cy - 42, 84, 84}, kHomeTalk});
+    for (int side : {-1, 1}) {
+        const float x = cx + float(side) * 82, q = float(side), dim = (side < 0 ? shown > 0 : shown + 1 < n) ? 1 : .3f;
+        for (int k = 0; k < 22; k++) canvas_.fill({x - q * 7 + q * float(k) * .667f - (side < 0 ? .667f : 0), cy - 11 + float(k) * .5f, .70f, 22 - float(k)}, ink.alpha(dim), ink.alpha(dim));
+        canvas_.round({x + q * 9 - 1.7f, cy - 11, 3.4f, 22}, 1.7f, ink.alpha(dim), ink.alpha(dim));
+        taps_.push_back({{x - 36, cy - 36, 72, 72}, side < 0 ? kHomeBefore : kHomeNext});
     }
-    const float moving = std::fabs(scroll_ - std::round(scroll_)), text = a * (1 - ease(moving * 2.4f));
-    const int shown = std::clamp(int(std::lround(scroll_)), 0, int(views_.size()) - 1);
-    const rooms::Room& room = views_[size_t(shown)]->room();
-    canvas_.text(640, 553, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 34, kWhite.alpha(text), Align::Center, 900);
-    canvas_.text(640, 590, tr(room.textEs.c_str(), room.textEn.c_str()), Font::Regular, 18, kMuted.alpha(text), Align::Center, 900);
-    const int n = int(views_.size());
-    float x = 640 - float(n - 1) * 9;
-    for (int i = 0; i < n && n <= 20; i++, x += 18) {
-        const float on = 1 - std::min(1.f, std::fabs(float(i) - scroll_)), w = 7 + 11 * on;
-        const Color c = mix(Color{1, 1, 1, .28f}, accent_, on).alpha(a);
-        canvas_.round({x - w / 2, 624, w, 7}, 3.5f, c, c);
-    }
-    drawHints({{"A", tr("Entrar", "Enter")}, {"X", talking_ ? tr("Colgar", "Hang up") : tr("Hablar con Muse", "Talk to Muse")}, {"Y", tr("Favorita", "Favourite")}, {"−", tr("Sonido", "Sound")}, {"L R", tr("Secciones", "Sections")}, {"+", tr("Salir", "Exit")}}, a);
+    const Config::Room p = prefs(shown);
+    const float hx = cx - 158, sx = cx + 158;
+    const Color pink = p.favourite ? Color{1, .48f, .58f, a} : ink.alpha(.75f);
+    canvas_.stroke({{hx, cy + 11}, {hx - 11, cy - 1}, {hx - 11, cy - 7}, {hx - 6, cy - 10}, {hx, cy - 5}, {hx + 6, cy - 10}, {hx + 11, cy - 7}, {hx + 11, cy - 1}, {hx, cy + 11}}, p.favourite ? 5 : 2.4f, pink, pink);
+    if (p.favourite) canvas_.ellipse(hx, cy - 1, 7, 6, pink, pink);
+    taps_.push_back({{hx - 34, cy - 36, 62, 72}, kHomeHeart});
+    canvas_.round({sx - 12, cy - 5, 7, 10}, 1.5f, ink, ink);
+    for (int k = 0; k < 12; k++) canvas_.fill({sx - 6 + float(k) * .667f, cy - 5 - float(k) * .55f, .70f, 10 + float(k) * 1.1f}, ink, ink);
+    if (p.sound) for (int k = 0; k < 2; k++) { const float q = 5 + 5 * float(k); canvas_.stroke({{sx + 4 + q * .5f, cy - q}, {sx + 4 + q, cy}, {sx + 4 + q * .5f, cy + q}}, 2.2f, ink, ink); }
+    else canvas_.stroke({{sx + 6, cy - 5}, {sx + 15, cy + 5}}, 2.4f, ink, ink), canvas_.stroke({{sx + 15, cy - 5}, {sx + 6, cy + 5}}, 2.4f, ink, ink);
+    taps_.push_back({{sx - 30, cy - 36, 66, 72}, kHomeSound});
+    drawHints({{"A", tr("Entrar", "Enter")}, {"‹ ›", tr("Habitación", "Room")}, {"X", talking_ ? tr("Colgar", "Hang up") : tr("Hablar", "Talk")}, {"Y", tr("Favorita", "Favourite")}, {"−", tr("Sonido", "Sound")}, {"L R", tr("Secciones", "Sections")}, {"+", tr("Salir", "Exit")}}, a);
 }
 
 void App::drawFull() {
     const float v = ease(fullAt_);
     const Rect r = ui::mix(cardRect(fullRoom_), cameraRect(), v);
-    if (v < 1) canvas_.fill({0, 0, 1280, 720}, Color{0, 0, 0, .75f * v}, Color{0, 0, 0, .75f * v});
     const float slide = ease(float((now_ - slideAt_) / kSlide));
-    if (fullAt_ >= 1) canvas_.beginScene(quality());  // the letters and the controls stay at the screen's own pixels
+    canvas_.beginScene(quality(), config_.pace != Config::Pace::Saver);  // the letters and the controls stay at the screen's own pixels
     if (fullAt_ >= 1 && slideFrom_ >= 0 && slide < 1) {  // the next room pushes this one, which stays a little behind
         const float side = float(slideSide_);
         drawRoom(slideFrom_, {-side * 1280 * slide * .45f, 0, 1280, 720}, 0, 1 - .55f * slide, 1);
         drawRoom(fullRoom_, {side * 1280 * (1 - slide), 0, 1280, 720}, 0, 1, 1);
     } else {
-        drawRoom(fullRoom_, r, 26 * (1 - v), 1, 1);
+        drawRoom(fullRoom_, r, 0, 1, 1);
     }
     canvas_.endScene();
     if (fullAt_ < 1) return;
@@ -1275,7 +1326,7 @@ void App::drawFull() {
         const float a = avatar_.state() != avatar::State::Idle && !config_.immersive ? 1 : hud;
         const std::string name = stateName(avatar_.state());
         const float w = canvas_.textWidth(name, Font::Bold, 17) + 70;
-        canvas_.round({1240 - w, 30, w, 42}, 21, kPanel.alpha(a), kPanel.alpha(a));
+        canvas_.glass({1240 - w, 30, w, 42}, 21, a);
         drawIndicator(canvas_, 1240 - w + 28, 51, 11, avatar_.look(), avatar_.state(), now_, a);
         canvas_.text(1240 - w + 52, 51, name, Font::Bold, 17, kWhite.alpha(a));
     }
@@ -1286,7 +1337,7 @@ void App::drawFull() {
         if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}, {"+", "Companion"}}, hud);
         else drawHints({{"X", tr("Colgar", "Hang up")}, {"−", tr("Micrófono", "Microphone")}, {"B", tr("Volver sin colgar", "Back, still talking")}}, hud);
         const Rect back{30, 28, 46, 46};
-        canvas_.round(back, 23, kPanel.alpha(hud), kPanel.alpha(hud));
+        canvas_.glass(back, 23, hud);
         canvas_.stroke({{57, 41}, {47, 51}, {57, 61}}, 3.4f, kWhite.alpha(hud), kWhite.alpha(hud));
         taps_.push_back({{10, 8, 90, 90}, kBack});
     }
@@ -1346,7 +1397,7 @@ void App::drawDiagnostics(float a) {
     const char* const tags[] = {tr("Disponible", "Available"), tr("No soportado", "Not supported"), tr("Por verificar", "To be verified"), "Error"};
     static const Color tones[] = {{.38f, .93f, .66f, 1}, {.58f, .63f, .72f, 1}, {1, .80f, .42f, 1}, {1, .47f, .50f, 1}};
     const Rect panel{40, 104, 1200, 552};
-    canvas_.round(panel, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
+    canvas_.glass(panel, 28, a);
     float x = panel.x + 28;
     for (int s = 0; s < 4; s++) {
         const std::string t = std::string(tags[s]) + "  " + std::to_string(report_.count(diag::Status(s)));
@@ -1401,12 +1452,13 @@ void App::drawSettings(float a) {
     for (int i = 0; i < kGroupCount; i++) {
         const Rect r{gx, 100, canvas_.textWidth(groups[i], Font::Bold, 17) + 44, 38};
         const bool on = i == settingGroup_;
-        canvas_.round(r, 19, (on ? mix(accent_, kWhite, .25f) : kPanel).alpha(a), (on ? accent_ : kPanel).alpha(a));
+        if (on) canvas_.round(r, 19, mix(accent_, kWhite, .25f).alpha(a), accent_.alpha(a));
+        else canvas_.glass(r, 19, a);
         canvas_.text(r.cx(), r.cy(), groups[i], Font::Bold, 17, (on ? Color{.03f, .07f, .12f, 1} : kMuted).alpha(a), Align::Center);
         taps_.push_back({{r.x - 4, r.y - 8, r.w + 8, 54}, kGroups + i});
         gx += r.w + 10;
     }
-    canvas_.round(panel, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
+    canvas_.glass(panel, 28, a);
     auto yes = [&](bool on) { return std::string(on ? tr("Sí", "On") : "No"); };
     const char* const decoders[] = {tr("Automático", "Automatic"), "Software (FFmpeg)", tr("Hardware (experimental)", "Hardware (experimental)")};
     const struct { std::string name, value; int bar; } rows[] = {

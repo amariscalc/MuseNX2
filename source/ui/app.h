@@ -222,6 +222,8 @@ private:
     void drawMuse(float alpha);
     void drawWizard();
     void drawStats();
+    void drawBackdrop();
+    void drawClock(float x, float y, float size, float alpha);
     void focus(const Rect& r, float radius, float alpha);
     float effects() const;
     rooms::Sky outside() const;

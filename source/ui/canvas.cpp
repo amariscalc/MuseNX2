@@ -87,7 +87,7 @@ Canvas::Canvas(SDL_Renderer* renderer) : renderer_(renderer) {
 }
 
 Canvas::~Canvas() {
-    for (SDL_Texture* t : {atlas_, glow_, scene_})
+    for (SDL_Texture* t : {atlas_, glow_, scene_, frost_, half_[0], half_[1], half_[2], half_[3]})
         if (t) SDL_DestroyTexture(t);
 }
 
@@ -143,9 +143,11 @@ void Canvas::shift(float x) {
     SDL_RenderSetViewport(renderer_, &to);
 }
 
-void Canvas::beginScene(float quality) {
+void Canvas::beginScene(float quality, bool frost) {
     quality_ = 1;
-    if (quality > .99f || noScenes_ || !places_.empty()) return;
+    inScene_ = false, frostWanted_ = frost;
+    if (!frost) frostReady_ = false;
+    if ((quality > .99f && !frost) || noScenes_ || !places_.empty()) return;
     int w = 0, h = 0;
     SDL_GetRendererOutputSize(renderer_, &w, &h);
     if (!scene_ || sceneW_ != w || sceneH_ != h) {  // as big as the screen: another quality uses less of it, and makes nothing
@@ -156,22 +158,85 @@ void Canvas::beginScene(float quality) {
             return logf("canvas: no pictures to draw in: %s", SDL_GetError());
         }
         SDL_SetTextureScaleMode(scene_, SDL_ScaleModeLinear);
-        SDL_SetTextureBlendMode(scene_, SDL_BLENDMODE_NONE);
+        SDL_SetTextureBlendMode(scene_, SDL_BLENDMODE_NONE), frostReady_ = false;
         sceneW_ = w, sceneH_ = h;
     }
     if (!into(scene_, scale_ * quality)) return;
-    quality_ = quality;
+    quality_ = quality, inScene_ = true;
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
 }
 
 void Canvas::endScene() {
-    if (quality_ > .99f) return;
+    if (!inScene_) return;
+    inScene_ = false;
     back();
     const SDL_Rect from{0, 0, int(std::ceil(float(sceneW_) * quality_)), int(std::ceil(float(sceneH_) * quality_))};
     SDL_RenderCopy(renderer_, scene_, &from, nullptr);
     counts_.draws++, counts_.triangles += 2;
+    if (frostWanted_) blur();
     quality_ = 1;
+}
+
+// Down to a sixteenth, each time half of it, and up again with four looks at each step: a wide, smooth blur out of a few
+// small copies.
+void Canvas::blur() {
+    constexpr int kW = 640, kH = 360;
+    if (!frost_) {
+        auto make = [&](int w, int h) {
+            SDL_Texture* t = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, w, h);
+            if (t) SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear), SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+            return t;
+        };
+        for (int k = 0; k < 4; k++) half_[k] = make(kW >> k, kH >> k);
+        frost_ = make(kW >> 1, kH >> 1);
+        if (!frost_ || !half_[3]) return;
+    }
+    const SDL_Rect all{0, 0, int(std::ceil(float(sceneW_) * quality_)), int(std::ceil(float(sceneH_) * quality_))};
+    SDL_Texture* from = scene_;
+    const SDL_Rect* part = &all;
+    for (int k = 0; k < 4; k++) {
+        if (!into(half_[k], 1)) return;
+        SDL_RenderCopy(renderer_, from, part, nullptr);
+        back();
+        from = half_[k], part = nullptr;
+    }
+    auto up = [&](SDL_Texture* source, SDL_Texture* target, int w, int h, float reach) {
+        if (!into(target, 1)) return;
+        const float off[][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        for (int i = 0; i < 4; i++) {
+            const SDL_FRect to{off[i][0] * reach - reach, off[i][1] * reach - reach, float(w) + 2 * reach, float(h) + 2 * reach};
+            SDL_SetTextureBlendMode(source, i ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+            SDL_SetTextureAlphaMod(source, Uint8(255 / (i + 1)));  // the average of the four
+            SDL_RenderCopyF(renderer_, source, nullptr, &to);
+        }
+        SDL_SetTextureAlphaMod(source, 255), SDL_SetTextureBlendMode(source, SDL_BLENDMODE_NONE);
+        back();
+    };
+    up(half_[3], half_[2], kW >> 2, kH >> 2, 1.6f), up(half_[2], half_[1], kW >> 1, kH >> 1, 1.8f), up(half_[1], frost_, kW >> 1, kH >> 1, 2.2f);
+    counts_.draws += 16;
+    frostReady_ = true;
+}
+
+void Canvas::frosted(float light, float alpha) {
+    if (frostReady_) image(frost_, {0, 0, 1280, 720}, 0, {0, 0, 1, 1}, alpha, light);
+}
+
+void Canvas::glass(const Rect& r, float radius, float alpha, Color tint) {
+    if (alpha <= .01f) return;
+    if (!frostReady_) {
+        const Color dark{.055f, .085f, .155f, .82f * alpha};
+        round(r, radius, dark, dark);
+    } else {
+        int left = 0;
+        if (SDL_Rect v; places_.empty()) SDL_RenderGetViewport(renderer_, &v), left = v.x;  // a screen that comes from its side
+        const float x = (r.x + float(left) / scale_) / 1280;
+        image(frost_, r, radius, {clamp01(x), clamp01(r.y / 720), std::min(r.w / 1280, 1 - clamp01(x)), std::min(r.h / 720, 1 - clamp01(r.y / 720))}, alpha, .92f);
+        round(r, radius, tint.alpha(alpha * .86f), tint.alpha(alpha * 1.14f));
+    }
+    // Light from above: a line that is brighter at the top, and a breath of it inside.
+    outline({r.x + .6f, r.y + .6f, r.w - 1.2f, r.h - 1.2f}, std::max(0.f, radius - .6f), 1.3f, Color{1, 1, 1, .20f * alpha});
+    if (r.h > 60) round({r.x + 1, r.y + 1, r.w - 2, std::min(r.h * .5f, 110.f)}, std::max(0.f, radius - 1), Color{1, 1, 1, .055f * alpha}, Color{1, 1, 1, 0});
 }
 
 void Canvas::draw(SDL_Texture* texture, const std::vector<SDL_Vertex>& v, const std::vector<int>& i, SDL_BlendMode mode) {

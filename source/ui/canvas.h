@@ -26,7 +26,7 @@ Color mix(const Color& a, const Color& b, float v);
 float clamp01(float v);
 float ease(float v);  // smooth from 0 to 1
 
-enum class Font { Regular, Bold };
+enum class Font { Regular, Bold, Light };
 enum class Align { Left, Center, Right };
 
 // Draws in 1280 x 720 whatever the size of the screen. Everything is triangles through SDL_RenderGeometry, with edges
@@ -43,7 +43,12 @@ public:
     void end();
     // From here and until endScene() all goes to a picture with `quality` of the screen's pixels on each side, which
     // then fills the screen. At 1, or where the machine has no such pictures, nothing changes.
-    void beginScene(float quality);
+    void beginScene(float quality, bool frost = false);
+    // Frosted glass over the last scene that was begun with `frost`: what is behind, blurred and darker, with the light on its
+    // edge. Without such a scene, or where the machine has none, a dark plate.
+    void glass(const Rect& r, float radius, float alpha = 1, Color tint = {.05f, .07f, .11f, .46f});
+    void frosted(float light, float alpha);  // the whole screen, blurred
+    void clear() { frostReady_ = false; }    // what was behind is not there any more
     void endScene();
     // The same with a picture of the caller's: what is drawn goes to it, at `scale` of its pixels for each one of 1280.
     bool into(SDL_Texture* target, float scale);
@@ -101,11 +106,12 @@ private:
 
     SDL_Renderer* renderer_;
     float scale_ = 1.5f;
-    Face faces_[2];
-    SDL_Texture *atlas_ = nullptr, *glow_ = nullptr, *scene_ = nullptr;
+    Face faces_[3];
+    SDL_Texture *atlas_ = nullptr, *glow_ = nullptr, *scene_ = nullptr, *half_[4] = {}, *frost_ = nullptr;
     int sceneW_ = 0, sceneH_ = 0;
     float quality_ = 1;
-    bool noScenes_ = false;
+    bool noScenes_ = false, inScene_ = false, frostWanted_ = false, frostReady_ = false;
+    void blur();
     struct Place {
         SDL_Texture* target;
         float scale;

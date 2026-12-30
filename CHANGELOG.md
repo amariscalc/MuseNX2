@@ -25,6 +25,12 @@ None of these versions has been run on a Nintendo Switch 2 yet: all are previews
 - The full test tries to make a server without announcing it, and says at which step it stopped.
 - The report no longer says that libounce cannot notify.
 
+### Look
+- The room fills the home screen, with the hour in thin figures, and a card of **frosted glass** that blurs what is really behind it. The panels of the other sections are of the same glass. With the saving profile it is a plain dark pane.
+- **Winter Lounge** (day and night), **Rainy Attic** and **Glasshouse**: rooms modelled and rendered in 3D (Blender), with snow, rain or pollen composed behind or before the window, in loops with no cut, 1080p30.
+- **Candela in wool**: a character with joints whose 29 layers are rendered in 3D, strand by strand. It is who stands in until your Muse arrives; the drawn Candela and Lumi are still there.
+- The scripts that make all of it are in `tools/render`.
+
 ### Picture
 - Rooms at a lower resolution when the screen's pace is lost, only if it helps, with letters and controls always sharp. Profiles: automatic, quality and saving.
 - The hardware decoder lends its pictures to the texture without copying them; textures of video no longer keep a second copy in memory.

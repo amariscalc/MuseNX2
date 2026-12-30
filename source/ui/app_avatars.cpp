@@ -50,7 +50,7 @@ void App::loadCast() {
     previewsComing_.clear();
     // In the order in which they are shown: Muse's own look first, whether it is here yet or not.
     castOrder_ = {"muse"};
-    for (const char* id : {"candela", "lumi", "lumi-sol", "lumi-nube", "lumi-gota"})
+    for (const char* id : {"candela-plush", "candela", "lumi", "lumi-sol", "lumi-nube", "lumi-gota"})
         if (cast_.find(id) >= 0) castOrder_.push_back(id);
     for (const avatar::Pack& p : cast_.packs)
         if (std::find(castOrder_.begin(), castOrder_.end(), p.id) == castOrder_.end()) castOrder_.push_back(p.id);
@@ -67,7 +67,9 @@ std::string App::characterOf(int index) const {
     if (id == "none" || (id.empty() && !(draft ? draft_.drawnAvatar : room.drawnAvatar))) return "";
     if (id.empty()) id = config_.avatar;
     if (id == "none") return "";
-    return cast_.find(id) >= 0 ? id : cast_.find("lumi") >= 0 ? "lumi" : "";
+    for (const std::string& one : {id, std::string("candela-plush"), std::string("lumi")})
+        if (cast_.find(one) >= 0) return one;
+    return "";
 }
 
 AvatarView* App::castView(const std::string& id) {
@@ -184,8 +186,8 @@ void App::drawCharacter(int index, const Rect& r, float light, float alpha) {
 
 void App::chooseCharacter(const std::string& id) {
     if (id == "muse" && cast_.find("muse") < 0)
-        say(vault_.has() ? tr("Tu Muse aún se está descargando; mientras, estará Lumi", "Your Muse is still on its way; Lumi is there meanwhile")
-                         : tr("El Muse original llega al emparejar; mientras, estará Lumi", "The original Muse comes when you pair; Lumi is there meanwhile"));
+        say(vault_.has() ? tr("Tu Muse aún se está descargando; mientras, estará Candela", "Your Muse is still on its way; Candela is there meanwhile")
+                         : tr("El Muse original llega al emparejar; mientras, estará Candela", "The original Muse comes when you pair; Candela is there meanwhile"));
     if (onlyHere_) {
         Config::Room p = prefs(selected_);
         p.avatar = id;
@@ -414,7 +416,7 @@ void App::drawPreview(const std::string& id, const Rect& r, float a) {
 
 void App::drawAvatars(float a) {
     const Rect stage{40, 104, 560, 540}, panel{616, 104, 624, 540};
-    canvas_.round(stage, 28, kPanel.alpha(a), kPanel.alpha(a * .8f));
+    canvas_.glass(stage, 28, a);
     const std::string mine = characterOf(selected_), shown = mine.empty() && cast_.find(config_.avatar) >= 0 ? config_.avatar : mine;
     AvatarView* v = castView(shown);
     if (castPage_ == 3 && !views_.empty()) {  // in its room, where it will be
@@ -435,7 +437,7 @@ void App::drawAvatars(float a) {
         canvas_.text(stage.cx(), stage.cy(), tr("Nadie en esta habitación", "Nobody in this room"), Font::Bold, 22, kMuted.alpha(a), Align::Center);
     }
 
-    canvas_.round(panel, 28, kPanel.alpha(a), kPanel.alpha(a * .8f));
+    canvas_.glass(panel, 28, a);
     const char* const pages[] = {tr("Personajes", "Characters"), tr("Estados", "States"), tr("Personalidad", "Personality"), tr("Tamaño y sitio", "Size and place")};
     float x = panel.x + 18;
     for (int i = 0; i < 4; i++) {

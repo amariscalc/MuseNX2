@@ -332,8 +332,8 @@ void App::drawMuse(float a) {
     const muse::Secrets kept = vault_.get();
     const bool paired = vault_.has(), token = !kept.sdkToken.empty(), code = !kept.bridgeCode.empty();
     const Rect left{40, 104, 470, 552}, right{534, 104, 706, 552};
-    canvas_.round(left, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
-    canvas_.round(right, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
+    canvas_.glass(left, 28, a);
+    canvas_.glass(right, 28, a);
 
     if (AvatarView* v = castView(characterOf(selected_).empty() ? "lumi" : characterOf(selected_))) v->draw(canvas_, left.cx(), left.y + 212, 170 / v->pack().scale, a);
     const muse::LinkInfo link = link_ ? link_->info() : muse::LinkInfo{};

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/screens.jpg" width="100%" alt="MuseNX2: rooms, a conversation (with a mock server), avatar and settings"></p>
+<p align="center"><img src="docs/images/screens.jpg" width="100%" alt="MuseNX2: Winter Lounge, Rainy Attic, Glasshouse, and the lounge at night"></p>
 
 # MuseNX2
 
@@ -22,11 +22,13 @@ MuseNX2 brings the idea of [MuseRooms](https://github.com/muserooms/android), an
 - Looping H.264 rooms with sound. One grows to full screen, and slides to the next, without reopening its file.
 - **Talk to Muse** over any room: open conversation or push-to-talk, cutting in, captions, mute, and a call that comes back if the network drops. The avatar listens, thinks and speaks only when that really happens.
 - **Natural interruption**: speak over Muse and it lets you, with the echo of the speaker taken out. Noise reduction when there is noise. A conversation that you left a moment ago goes on.
-- **Characters apart from rooms**: any of them in any room, changed without stopping a conversation. Your own Muse's look comes from your account when you pair; Candela and Lumi are MuseNX2's own; and you can [bring in yours](docs/AVATARS.md) as videos, sheets, GIF, PNG or layers with joints.
+- **Characters apart from rooms**: any of them in any room, changed without stopping a conversation. Your own Muse's look comes from your account when you pair; the two Candelas and Lumi are MuseNX2's own; and you can [bring in yours](docs/AVATARS.md) as videos, sheets, GIF, PNG or layers with joints.
 - They blink, breathe, follow the voice, react to a finger on the head or the body, and sleep when nobody is there.
 - **Personality** apart from the look: four profiles, or your own text. Muse reads it in the device's guide, and in the chat if you send it.
 - **Library**: all the rooms at a glance; the one you are on comes alive.
 - **Characters with an engine**: joints, springs, keyed clips with priorities, bending, particles, depth, lips that read the sound, the room's light on them and their own shadow. All from [a JSON file](docs/AVATARS.md).
+- **Three rooms and a character made in 3D**: Winter Lounge, by day and at night, Rainy Attic and Glasshouse, and Candela in wool and felt. The [scripts](tools/render) that model and render them are here.
+- **A home that is the room itself**: it fills the screen, with the hour in thin figures and controls of frosted glass that blur what is really behind them.
 - **Seven rooms drawn picture by picture**, each with things to touch and its own sound: Valley Study, Hearth Room, Skyline Flat, Moon Garden, Far Orbit, Rain Shelter and Blank Hour. Their clocks, skies and lamps follow the real hour.
 - **[Editor](docs/ROOMS.md)**: things and your own pictures, moved, made bigger and turned with the fingers, in layers, that move and answer a touch; undo and redo, a draft that keeps itself, [ZIP in and out](docs/PACKAGES.md).
 - **Light and weather in the rooms**: night that a lamp breaks, shadows, rain, snow, fog, leaves, fireflies; the sky of your town if you want it.

@@ -32,7 +32,7 @@ void App::drawStats() {
     if (config_.monitor == 1 || !full_) {
         const float w = canvas_.textWidth(line[0], Font::Bold, 14) + 28;
         const Rect r{full_ ? 30.f : 1240 - w, full_ ? 88.f : 640.f, w, 28};
-        canvas_.round(r, 14, kPanel, kPanel);
+        canvas_.glass(r, 14);
         return canvas_.text(r.cx(), r.cy(), line[0], Font::Bold, 14, f.fps > 57 ? kMint : f.fps > 40 ? kWhite : Color{1, .72f, .42f, 1}, Align::Center);
     }
     const Canvas::Counts& c = canvas_.counts();
@@ -54,7 +54,7 @@ void App::drawStats() {
     add(tr("Memoria %.0f MB   imágenes %.0f MB", "Memory %.0f MB   pictures %.0f MB"), knows ? double(used) / 1048576 : 0, double(kept) / 1048576);
     add(tr("Altavoz %.0f ms   micrófono %.0f ms   Muse %s", "Speaker %.0f ms   microphone %.0f ms   Muse %s"), output_.latency() * 1000, microphone_.blockSeconds() * 1000, voice_.info().replyMs > 0 ? format("%.0f ms", voice_.info().replyMs).c_str() : "-");
     const Rect r{30, 88, 500, 26 + float(n) * 22 + 58};
-    canvas_.round(r, 18, kPanel, kPanel);
+    canvas_.glass(r, 18);
     for (int k = 0; k < n; k++) canvas_.text(r.x + 20, r.y + 22 + float(k) * 22, line[k], k ? Font::Regular : Font::Bold, 15, k ? kMuted : kWhite, Align::Left, r.w - 36);
     // The last two seconds: each bar is a picture, and the line is where 60 a second would be.
     const Rect g{r.x + 20, r.y + r.h - 56, r.w - 40, 42};

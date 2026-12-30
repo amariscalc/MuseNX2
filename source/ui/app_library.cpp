@@ -203,7 +203,8 @@ void App::drawLibrary(float a) {
     for (int i = 0; i < 3; i++) {
         const float w = canvas_.textWidth(names[i], Font::Bold, 17) + 38;
         const Rect r{x, 98, w, 38};
-        canvas_.round(r, 19, (i == shelf_ ? accent_ : kPanel).alpha(a), (i == shelf_ ? accent_ : kPanel).alpha(a));
+        if (i == shelf_) canvas_.round(r, 19, accent_.alpha(a), accent_.alpha(a));
+        else canvas_.glass(r, 19, a);
         canvas_.text(r.cx(), r.cy(), names[i], Font::Bold, 17, (i == shelf_ ? Color{.03f, .07f, .12f, 1} : kMuted).alpha(a), Align::Center);
         taps_.push_back({r, kShelf + i});
         x += w + 10;
