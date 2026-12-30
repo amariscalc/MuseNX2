@@ -101,9 +101,14 @@ void App::addCommands() {
     addAvatarCommands();
 }
 
+std::string App::radioKey() { return std::string(MUSENX2_VERSION) + "/" + platform::firmware(); }
+
 void App::updateMuse() {
     if (pairing_.state() != Pair::WaitingBridge) pairSince_ = now_;
     pairing_.update();
+    // Automatic remembers whether the console's own radio could, so that the next time does not wait for it.
+    const std::string refused = pairing_.nativeWhy().empty() ? pairing_.native() && pairing_.state() == Pair::Paired ? "" : config_.radioRefused : radioKey();
+    if (refused != config_.radioRefused) config_.radioRefused = refused, saveConfig();
     promptBefore_ = pairing_.promptShown();
     if (!touching_) promptPress_ = promptBefore_;
     session_.setPaired(vault_.has());
@@ -155,13 +160,18 @@ void App::startCheckup() {
     runChecks();
     checkup_.mark = [this](const std::string& what) { mark(what); };
     checkup_.partial = platform::dataPath("diagnostics.partial.txt");
+    checkup_.scratch = platform::dataPath("speed-test");
+    checkup_.radio = nullptr;
+    if (config_.radio != Config::Radio::Bridge && !safe_ && pairing_.canNative())
+        checkup_.radio = [this](std::string& how) { return muse::rehearseNative(muse::makeGattPort(), [this] { return clock_.now(); }, [] { SDL_Delay(5); }, [this](const std::string& w) { mark(w.empty() ? w : "radio: " + w); }, how); };
     if (!checkup_.start(views_.empty() ? "" : views_[size_t(selected_)]->room().clip("loop", false))) return;
     checking_ = true;
     // The microphone opens for two seconds and is measured: only then, and the header shows it.
     checkMic_ = microphone_.state() != audio::Microphone::State::Recording;
     checkMicAt_ = now_;
     if (checkMic_) microphone_.start();
-    say(tr("Prueba completa: unos 20 segundos", "Full test: about 20 seconds"));
+    checkRang_ = false, checkBefore_ = checkAfter_ = 0;
+    say(tr("Prueba completa: medio minuto. Sonará un aviso", "Full test: half a minute. A chime will sound"));
 }
 
 void App::announce() {
@@ -192,7 +202,18 @@ void App::updateCheckup() {
         saveReport();
     }
     if (!checking_) return;
+    // A chime from the speaker while the microphone listens: whether one hears the other.
+    if (checkMic_ && microphone_.state() == audio::Microphone::State::Recording) {
+        const double at = now_ - checkMicAt_;
+        if (at > .4 && !checkRang_) checkBefore_ = std::max(checkBefore_, microphone_.level());
+        if (at > 1 && !checkRang_) checkRang_ = true, output_.play(avatar::Cue::Connect);
+        if (checkRang_) checkAfter_ = std::max(checkAfter_, microphone_.level());
+    }
     if (checkMic_ && now_ - checkMicAt_ > 2) {
+        if (checkRang_ && output_.isOpen()) {
+            const bool heard = checkAfter_ > .004f && checkAfter_ > checkBefore_ * 1.8f;
+            report_.set("audio_loop", heard ? diag::Status::Available : diag::Status::Pending, format(tr("silencio %.4f, con el altavoz %.4f", "quiet %.4f, with the speaker %.4f"), double(checkBefore_), double(checkAfter_)));
+        }
         updateReport();  // with what it has measured
         microphone_.stop();
         checkMic_ = false;
@@ -301,26 +322,9 @@ void App::button(const Rect& r, const std::string& text, int id, bool strong, fl
     const float radius = r.h / 2;
     if (strong) canvas_.round(r, radius, mix(accent_, kWhite, .22f).alpha(a), accent_.alpha(a));
     else canvas_.round(r, radius, Color{1, 1, 1, .13f * a}, Color{1, 1, 1, .08f * a});
-    if (focus) canvas_.outline({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, radius + 3, 2, kWhite.alpha(.9f * a));
+    if (focus) this->focus(r, radius, a);
     canvas_.text(r.cx(), r.cy(), text, Font::Bold, 18, (strong ? Color{.03f, .07f, .12f, 1} : kWhite).alpha(a), Align::Center, r.w - 24);
     taps_.push_back({r, id});
-}
-
-void App::drawStats() {
-    const RoomView& v = *views_[size_t(fullRoom_)];
-    const media::Player* p = v.player();
-    if (!p) return;
-    const auto s = p->stats();
-    const auto i = p->info();
-    char line[4][120];
-    std::snprintf(line[0], sizeof line[0], "%.0f fps   %.1f ms", double(fps_), double(frameWorstShown_));
-    std::snprintf(line[1], sizeof line[1], "%s   %dx%d @ %.0f", i.decoder, i.width, i.height, i.fps);
-    std::snprintf(line[2], sizeof line[2], tr("Decodificar %.1f ms (peor %.0f)   cola %d", "Decode %.1f ms (worst %.0f)   queue %d"), s.decodeMs, s.worstMs, int(s.queued));
-    std::snprintf(line[3], sizeof line[3], tr("Saltadas %llu   vueltas %llu   %.1f MB", "Dropped %llu   loops %llu   %.1f MB"), (unsigned long long)s.dropped,
-                  (unsigned long long)s.loops, double(s.bytes) / 1048576);
-    const Rect r{30, 88, 400, 112};
-    canvas_.round(r, 18, kPanel, kPanel);
-    for (int k = 0; k < 4; k++) canvas_.text(r.x + 20, r.y + 22 + float(k) * 23, line[k], k ? Font::Regular : Font::Bold, 15, k ? kMuted : kWhite, Align::Left, r.w - 36);
 }
 
 void App::drawMuse(float a) {
@@ -357,10 +361,11 @@ void App::drawMuse(float a) {
     }
     const bool busy = state != Pair::Closed && state != Pair::Failed && state != Pair::Paired;
     const bool bridge = busy && state != Pair::WaitingBridge;
-    std::string bridgeLine = !code && !(busy && pairing_.native()) ? tr("Elige «Código del puente»", "Choose “Bridge code”") : !busy ? tr("Código guardado. Elige «Emparejar»", "Code saved. Choose “Pair”") :
+    const bool own = pairing_.canNative() && config_.radio != Config::Radio::Bridge && config_.radioRefused != radioKey();
+    std::string bridgeLine = !busy && own && !code ? tr("Elige «Emparejar»", "Choose “Pair”") : !code && !(busy && pairing_.native()) ? tr("Elige «Código del puente»", "Choose “Bridge code”") : !busy ? tr("Código guardado. Elige «Emparejar»", "Code saved. Choose “Pair”") :
                              pairing_.refused() && !bridge ? tr("Un puente tiene otro código: revisa el que has escrito", "A bridge has another code: check the one you typed") :
                              now_ - pairSince_ > 25 && !bridge ? tr("No aparece. ¿Está encendido y en esta misma red Wi-Fi?", "Not there. Is it on, and in this same Wi-Fi?") : tr("Buscando…", "Looking for it…");
-    if (busy && pairing_.native()) bridgeLine = tr("Con el Bluetooth de la consola (experimental)", "With the console's own Bluetooth (experimental)");
+    if (busy && pairing_.native()) bridgeLine = pairing_.alsoBridge() && bridge ? tr("Con el Bluetooth de la consola, y buscando también un puente", "With the console's own Bluetooth, and looking for a bridge too") : tr("Con el Bluetooth de la consola (experimental)", "With the console's own Bluetooth (experimental)");
     else if (busy && !pairing_.nativeWhy().empty() && !bridge) bridgeLine = tr("El de la consola no ha podido. Buscando un puente…", "The console's own could not. Looking for a bridge…");
     else if (bridge) {
         std::vector<std::string> said(1);
@@ -375,7 +380,8 @@ void App::drawMuse(float a) {
     const Step steps[] = {
         {token, !token, "SDK token", tr("Créalo en gadgets.muse.ai › Account › SDK tokens.", "Create it at gadgets.muse.ai › Account › SDK tokens."),
          tr("O deja sdk_token.txt en /switch/MuseNX2/: se guarda cifrado y se borra.", "Or leave sdk_token.txt in /switch/MuseNX2/: it is kept encrypted and deleted.")},
-        {bridge || paired, token && !paired && !bridge, tr("Puente Bluetooth", "Bluetooth bridge"),
+        {bridge || paired, token && !paired && !bridge, pairing_.canNative() && config_.radio != Config::Radio::Bridge ? tr("Bluetooth: la consola o un puente", "Bluetooth: the console or a bridge") : tr("Puente Bluetooth", "Bluetooth bridge"),
+         pairing_.canNative() && !code && config_.radio != Config::Radio::Bridge && config_.radioRefused != radioKey() ? tr("Primero prueba con la consola: ten los Joy-Con acoplados. Si no puede, un puente.", "It tries the console first: keep the Joy-Con attached. If it cannot, a bridge.") :
          code ? tr("Enciéndelo en la misma red: se encuentran solos. Solo para emparejar.", "Turn it on in the same network: they find each other. It is only for pairing.") :
                 tr("Otro móvil Android con la app puente, un Mac, un Linux o una placa ESP32-S3.", "Another Android phone with the bridge app, a Mac, a Linux or an ESP32-S3 board."),
          bridgeLine},

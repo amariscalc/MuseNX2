@@ -74,14 +74,14 @@ void AvatarView::setPlaying(bool playing) {
         if (c.player && (!playing || name == showing_)) playing ? c.player->play() : c.player->pause();
 }
 
-SDL_Texture* AvatarView::texture(SDL_Renderer* renderer, media::Picture p, const media::Matte& matte, int& w, int& h, Rect* box) {
-    if (!media::cutOut(matte, p.rgba, p.width, p.height)) error_ = "its background is not plain";
+SDL_Texture* AvatarView::texture(SDL_Renderer* renderer, const media::Picture& p, int& w, int& h, Rect* box) {
     if (box) *box = filled(p.rgba.data(), p.width, p.height, p.width * 4);
     SDL_Texture* t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, p.width, p.height);
     if (!t) return nullptr;
     SDL_UpdateTexture(t, nullptr, p.rgba.data(), p.width * 4);
     SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
     w = p.width, h = p.height;
+    Canvas::count(p.rgba.size());
     bytes_ += p.rgba.size();
     return t;
 }
@@ -91,7 +91,7 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
     if (a == pack_.animations.end()) return nullptr;
     auto [i, fresh] = clips_.try_emplace(name);
     Clip& c = i->second;
-    if (!fresh) return &c;
+    if (!fresh) return ready(name, c, renderer), &c;
     c.began = clock_.now();
     const avatar::Animation& an = a->second;
     std::string error;
@@ -101,21 +101,42 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
         c.player = std::make_unique<media::Player>(pack_.path + "/" + an.files[0], clock_, hardware_, 4, filter);
         return &c;
     }
+    const bool gif = an.kind == avatar::Animation::Kind::Gif;
+    for (size_t k = 0; k < (gif || an.kind == avatar::Animation::Kind::Sheet ? 1 : an.files.size()); k++) c.coming.push_back(media::PictureLoader::want(pack_.path + "/" + an.files[k], an.matte, gif));
+    ready(name, c, renderer);
+    return &c;
+}
+
+// Makes the textures of a clip once its pictures have come, if there is room for them in this picture of the screen.
+void AvatarView::ready(const std::string& name, Clip& c, SDL_Renderer* renderer) {
+    if (c.coming.empty()) return;
+    const avatar::Animation& an = pack_.animations.at(name);
+    size_t bytes = 0;
+    for (const auto& job : c.coming) {
+        if (!job->done) return;
+        for (const media::Picture& p : job->pictures) bytes += p.rgba.size();
+    }
+    if (!media::PictureLoader::may(bytes)) return;
     std::vector<media::Picture> pictures;
-    if (an.kind == avatar::Animation::Kind::Gif) media::loadGif(pack_.path + "/" + an.files[0], pictures, error);
-    else
-        for (const std::string& f : an.files) {
-            media::Picture p;
-            p.seconds = 1 / an.fps;
-            if (!media::loadPicture(pack_.path + "/" + f, p, error)) break;
-            pictures.push_back(std::move(p));
-            if (an.kind == avatar::Animation::Kind::Sheet) break;
+    std::string error;
+    for (const auto& job : c.coming) {
+        if (job->pictures.empty()) {
+            error = job->error;
+            break;
         }
+        if (!job->plain) error_ = "its background is not plain";
+        for (media::Picture& p : job->pictures) {
+            if (!job->gif) p.seconds = 1 / an.fps;
+            pictures.push_back(std::move(p));
+        }
+    }
+    c.coming.clear();
+    c.began = clock_.now();
     double at = 0;
     for (media::Picture& p : pictures) {
         const double seconds = p.seconds;
         Rect box;
-        SDL_Texture* t = texture(renderer, std::move(p), an.matte, c.width, c.height, an.kind == avatar::Animation::Kind::Sheet ? nullptr : &box);
+        SDL_Texture* t = texture(renderer, p, c.width, c.height, an.kind == avatar::Animation::Kind::Sheet ? nullptr : &box);
         if (!t) break;
         if (an.kind != avatar::Animation::Kind::Sheet) {
             if (c.pictures.empty()) c.box = box;
@@ -134,7 +155,6 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
         error_ = name + ": " + error;
         logf("avatar %s: %s", pack_.id.c_str(), error_.c_str());
     }
-    return &c;
 }
 
 void AvatarView::nod() {
@@ -166,7 +186,20 @@ void AvatarView::update(SDL_Renderer* renderer) {
     rig.state = asleep_ || state_ == avatar::State::Idle ? "" : stateName(state_);
     rig.energy = look_.energy, rig.voice = voice_, rig.low = look_.low, rig.mid = look_.mid, rig.high = look_.high;
     rig.gazeX = asleep_ ? 0 : gazeX_, rig.gazeY = asleep_ ? 0 : gazeY_;
+    // A stress of the voice moves the head a little, and now and then the eyes go with it.
+    slow_ += (look_.voice - slow_) * (1 - std::exp(-dt * 3));
+    if (state_ == avatar::State::Speaking && !asleep_ && look_.voice > slow_ + .26f && now - beatAt_ > .85) {
+        beatAt_ = now;
+        squashSpeed_ -= 1.2f;
+        rig_.hit(22);
+        seed_ = seed_ * 1103515245u + 12345u;
+        if ((seed_ >> 16) % 3 == 0 && now > gazeUntil_) lookAt(float(int(seed_ >> 8) % 100 - 50) / 160, float(int(seed_ >> 18) % 60 - 40) / 200, .9);
+        rig.gazeX = gazeX_, rig.gazeY = gazeY_;
+    }
     face(rig.eyes, rig.mouth);
+    // A mouth is seen for three pictures at least, or it trembles; closing it does not wait.
+    if (rig.mouth != shape_ && (now - shapeAt_ > .05 || rig.mouth == "closed" || now < shapeAt_)) shape_ = rig.mouth, shapeAt_ = now;
+    rig.mouth = shape_;
     rig_.update(dt, rig);
     // A character of one piece: its weight goes up and down behind the voice, and it leans to where it looks.
     to(squash_, squashSpeed_, voice_, 260, 17, dt);
@@ -184,27 +217,33 @@ void AvatarView::update(SDL_Renderer* renderer) {
         blinks_ = blinks_ * 1103515245u + 12345u + uint32_t(now * 1000);
         blinkAt_ = now - born_ + ((blinks_ >> 16) % 6 == 0 ? .30 : 2.2 + double((blinks_ >> 16) % 300) / 100);
     }
-    if (bitPictures_.empty())
-        for (const avatar::Emitter& e : pack_.emitters) {
-            media::Picture p;
-            int w = 0, h = 0;
-            std::string error;
-            bitPictures_.push_back(!e.file.empty() && media::loadPicture(pack_.path + "/" + e.file, p, error) ? texture(renderer, std::move(p), {}, w, h) : nullptr);
-            bitSizes_.push_back({w, h});
+    if (bitPictures_.empty() && !pack_.emitters.empty()) {
+        bitPictures_.resize(pack_.emitters.size()), bitSizes_.resize(pack_.emitters.size());
+        for (const avatar::Emitter& e : pack_.emitters) bitsComing_.push_back(e.file.empty() ? nullptr : media::PictureLoader::want(pack_.path + "/" + e.file));
+    }
+    for (size_t i = 0; i < bitsComing_.size(); i++)
+        if (auto& job = bitsComing_[i]; job && job->done) {
+            if (!job->pictures.empty()) bitPictures_[i] = texture(renderer, job->pictures[0], bitSizes_[i].x, bitSizes_[i].y);
+            job = nullptr;
         }
     if (pack_.builtin >= 0) return;
     if (!pack_.layers.empty()) {
-        if (!loaded_) {
+        if (layers_.empty()) {
+            layers_.resize(pack_.layers.size()), sizes_.resize(pack_.layers.size());
+            for (const avatar::Layer& l : pack_.layers) layersComing_.push_back(l.file.empty() ? nullptr : media::PictureLoader::want(pack_.path + "/" + l.file));
+        }
+        if (!loaded_) {  // it comes in when it is whole
             loaded_ = true;
-            for (const avatar::Layer& l : pack_.layers) {
-                media::Picture p;
-                int w = 0, h = 0;
-                std::string error;
-                SDL_Texture* t = nullptr;
-                if (!l.file.empty() && media::loadPicture(pack_.path + "/" + l.file, p, error)) t = texture(renderer, std::move(p), {}, w, h);
-                if (!l.file.empty() && !t) error_ = l.file + ": " + error;
-                layers_.push_back(t);
-                sizes_.push_back({w, h});
+            for (size_t i = 0; i < layersComing_.size(); i++) {
+                auto& job = layersComing_[i];
+                if (!job) continue;
+                if (!job->done || (!job->pictures.empty() && !media::PictureLoader::may(job->pictures[0].rgba.size()))) {
+                    loaded_ = false;
+                    continue;
+                }
+                if (!job->pictures.empty()) layers_[i] = texture(renderer, job->pictures[0], sizes_[i].x, sizes_[i].y);
+                if (!layers_[i]) error_ = pack_.layers[i].file + ": " + job->error;
+                job = nullptr;
             }
         }
         if (pack_.animations.empty()) return;
@@ -217,10 +256,11 @@ void AvatarView::update(SDL_Renderer* renderer) {
             const media::VideoFrame& f = *c->player->current();
             const bool first = !c->video.get();
             if (c->video.upload(renderer, f) && first && f.format == media::PixelFormat::Rgba) c->box = filled(f.plane[0], f.width, f.height, f.stride[0]), c->sharp = !whole(c->box);
+            c->player->uploaded();
         }
         if (c->player->state() == media::Player::State::Failed && !c->failed) c->failed = true, error_ = name + ": " + c->player->error();
     }
-    const bool there = c && !c->failed && (!c->player || c->video.get());
+    const bool there = c && !c->failed && c->coming.empty() && (!c->player || c->video.get());
     if (name != showing_ && (there || showing_.empty())) {
         before_ = showing_;
         showing_ = name;

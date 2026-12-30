@@ -6,6 +6,7 @@
 #include "avatar/avatar.h"
 #include "media/player.h"
 #include "rooms/room.h"
+#include "ui/atmosphere.h"
 #include "ui/canvas.h"
 #include "ui/live_scene.h"
 #include "ui/props_view.h"
@@ -18,6 +19,7 @@ public:
     RoomView(const rooms::Room& room, const Clock& clock, media::Clip::DecoderFactory hardware);
 
     void setPlaying(bool playing);
+    bool playing() const { return playing_; }
     // Shows the video of a state, or the usual loop when the room has none. The one before stays, paused, so that
     // coming back goes on where it was.
     void setClip(const std::string& name, bool night);
@@ -44,8 +46,16 @@ public:
     PropsView& props() { return props_; }
     // What stands in the room before the character; draw() has drawn the rest.
     void drawFront(Canvas& canvas, const Rect& r, float light, float alpha);
+    // Over all of it: its light, and what is in the air. `room` may be a draft of it.
+    void drawAir(Canvas& canvas, const rooms::Room& room, const Rect& r, float effects, float alpha);
+    void setSky(const rooms::Sky& sky);  // before update(): what there is outside
+    const rooms::Sky& sky() const { return sky_; }
+    // The editor's: the light, the hour and the weather of a draft of this room, before they are its own.
+    void preview(const rooms::Room& draft, const rooms::Sky& sky, double hour);
+    void nextWeather();                  // a finger asks for another one
     Color light() const;  // that of the room, for what stands in it
-    void setHour(double hour) { hour_ = hour; }
+    void setHour(double hour) { hour_ = room_.hour(hour); }
+    double hour() const { return hour_; }
     bool visible() const { return live_ || (shown_ && shown_->texture.get()); }
 
 private:
@@ -61,6 +71,10 @@ private:
     const media::Clip::DecoderFactory hardware_;
     std::map<std::string, std::unique_ptr<Track>> tracks_;
     std::unique_ptr<LiveScene> live_;
+    Atmosphere air_;
+    rooms::Sky sky_, given_;
+    int asked_ = -1, told_ = -1;  // the weather that a finger has asked for, and the last one that the scene was told
+    bool scenic_ = false;         // the scene shows it by itself
     double hour_ = 12;
     PropsView props_;
     Rect all(const Rect& r) const;  // the whole room, when `r` is what is seen of it

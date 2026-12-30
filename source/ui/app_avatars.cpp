@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/json.h"
 #include "core/log.h"
+#include "core/version.h"
 #include "core/zip.h"
 #include "ui/app.h"
 #include "ui/app_ids.h"
@@ -16,6 +18,7 @@ namespace mnx::ui {
 namespace {
 constexpr int kColumns = 4, kShownRows = 2;
 constexpr double kHold = .6;
+constexpr int kPackage = 1;  // of docs/PACKAGES.md
 
 struct Persona {
     const char *id, *es, *en, *aboutEs, *aboutEn, *text;
@@ -44,6 +47,7 @@ void App::loadCast() {
     for (auto& [id, t] : previews_)
         if (t) SDL_DestroyTexture(t);
     previews_.clear();
+    previewsComing_.clear();
     // In the order in which they are shown: Muse's own look first, whether it is here yet or not.
     castOrder_ = {"muse"};
     for (const char* id : {"candela", "lumi", "lumi-sol", "lumi-nube", "lumi-gota"})
@@ -261,6 +265,12 @@ void App::startImport() {
             } else if (ok) {
                 ok = avatar::loadPack(temp, pack, error);
             }
+            // Who made it says for which MuseNX2: a later kind of package may have what this one does not know.
+            std::vector<uint8_t> label;
+            if (ok && readFile(temp + "/musenx2.json", label, 64 * 1024)) {
+                Json j = parseJson(std::string(label.begin(), label.end()));
+                if (num(j.get(), "package") > kPackage) ok = false, error = "it needs a later version of MuseNX2";
+            }
             const std::string shelf = platform::dataPath(isRoom ? "rooms" : "avatars");
             ::mkdir(shelf.c_str(), 0777);
             std::string id = base;
@@ -293,6 +303,22 @@ void App::exportFolder(const std::string& folder, const std::string& id) {
     std::string error;
     ::mkdir(platform::dataPath("export").c_str(), 0777);
     const std::string to = platform::dataPath("export/" + id + ".zip");
+    // What it is, for whoever gets it: docs/PACKAGES.md. Nothing of this console or of its owner goes in it.
+    const bool character = isFile(folder + "/avatar.json") || isFile(folder + "/manifest.json");
+    Json j = newObject();
+    cJSON_AddNumberToObject(j.get(), "package", kPackage);
+    cJSON_AddStringToObject(j.get(), "type", character ? "avatar" : "room");
+    cJSON_AddStringToObject(j.get(), "id", id.c_str());
+    cJSON_AddStringToObject(j.get(), "made_with", MUSENX2_NAME " " MUSENX2_VERSION);
+    cJSON* needs = cJSON_AddArrayToObject(j.get(), "needs");
+    if (const int i = catalog_.find(id); !character && i >= 0) {
+        const rooms::Room& room = catalog_.rooms[size_t(i)];
+        cJSON_AddStringToObject(j.get(), "title", room.titleEn.c_str());
+        if (!room.base.empty()) cJSON_AddItemToArray(needs, cJSON_CreateString(("room:" + room.base).c_str()));
+    }
+    const std::string label = text(j.get());
+    if (folder.rfind(platform::dataPath(""), 0) == 0)  // what comes with the program is read only, and goes as it is
+        if (FILE* f = std::fopen((folder + "/musenx2.json").c_str(), "wb")) std::fwrite(label.data(), 1, label.size(), f), std::fclose(f);
     say(zipFolder(folder, to, error) ? to : error);
 }
 
@@ -369,14 +395,15 @@ void App::drawPreview(const std::string& id, const Rect& r, float a) {
     const avatar::Pack& p = cast_.packs[size_t(i)];
     if (p.builtin >= 0) return drawLumi(canvas_, r.cx(), r.cy() + 6, r.h * .72f, {p.r, p.g, p.b, .2f, 1, 0}, avatar::State::Idle, now_ + i, a, p.builtin);
     auto [t, fresh] = previews_.try_emplace(id, nullptr);
-    if (fresh) {
-        media::Picture pic;
-        std::string error;
-        if (!p.preview.empty() && media::loadPicture(p.path + "/" + p.preview, pic, error)) {
-            media::cutOut({media::Matte::Kind::Border, 255, 255, 255}, pic.rgba, pic.width, pic.height);
+    if (fresh && !p.preview.empty()) previewsComing_[id] = media::PictureLoader::want(p.path + "/" + p.preview, {media::Matte::Kind::Border, 255, 255, 255});
+    if (auto job = previewsComing_.find(id); job != previewsComing_.end()) {
+        if (!job->second->done) return drawIndicator(canvas_, r.cx(), r.cy(), 9, {p.r, p.g, p.b, .5f, 1, 0}, avatar::State::Connecting, now_, a);
+        if (!job->second->pictures.empty()) {
+            const media::Picture& pic = job->second->pictures[0];
             t->second = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, pic.width, pic.height);
-            if (t->second) SDL_UpdateTexture(t->second, nullptr, pic.rgba.data(), pic.width * 4), SDL_SetTextureScaleMode(t->second, SDL_ScaleModeLinear);
+            if (t->second) SDL_UpdateTexture(t->second, nullptr, pic.rgba.data(), pic.width * 4), SDL_SetTextureScaleMode(t->second, SDL_ScaleModeLinear), Canvas::count(pic.rgba.size());
         }
+        previewsComing_.erase(job);
     }
     if (!t->second) return canvas_.text(r.cx(), r.cy(), p.nameEn.substr(0, 1), Font::Bold, 40, Color{p.r, p.g, p.b, a}, Align::Center);
     int w = 1, h = 1;
@@ -429,7 +456,7 @@ void App::drawAvatars(float a) {
             const Rect r{panel.x + 18 + float(k % kColumns) * 148, panel.y + 64 + float(k / kColumns) * 184, 140, 176};
             const bool on = id == now;
             canvas_.round(r, 20, Color{1, 1, 1, (on ? .17f : .06f) * a}, Color{1, 1, 1, (on ? .11f : .04f) * a});
-            if (i == castAt_) canvas_.outline(r, 20, 2.2f, accent_.alpha(a));
+            if (i == castAt_) focus(r, 20, a);
             drawPreview(id, {r.x + 14, r.y + 12, r.w - 28, 118}, a);
             const int at = cast_.find(id);
             canvas_.text(r.cx(), r.y + 150, at >= 0 ? tr(cast_.packs[size_t(at)].nameEs.c_str(), cast_.packs[size_t(at)].nameEn.c_str()) : id == "muse" ? tr("Muse original", "Original Muse") : tr("Nadie", "Nobody"), Font::Bold, 15, kWhite.alpha(a), Align::Center, r.w - 14);
@@ -453,7 +480,7 @@ void App::drawAvatars(float a) {
             const Rect r{panel.x + 18, panel.y + 64 + float(k) * 66, panel.w - 36, 60};
             const bool on = p.id == config_.personality;
             canvas_.round(r, 18, Color{1, 1, 1, (on ? .16f : .05f) * a}, Color{1, 1, 1, (on ? .11f : .04f) * a});
-            if (top + k == personaAt_) canvas_.outline(r, 18, 2, accent_.alpha(a));
+            if (top + k == personaAt_) focus(r, 18, a);
             canvas_.text(r.x + 22, r.y + 21, p.name, Font::Bold, 19, kWhite.alpha(a), Align::Left, 420);
             canvas_.text(r.x + 22, r.y + 43, p.about, Font::Regular, 15, kMuted.alpha(a), Align::Left, 500);
             if (on) canvas_.ellipse(r.x + r.w - 26, r.cy(), 7, 7, kMint.alpha(a), kMint.alpha(a));
@@ -472,7 +499,7 @@ void App::drawAvatars(float a) {
     for (int i = 0; i < 6; i++) {
         const Rect r{panel.x + 18, panel.y + 66 + float(i) * 77, panel.w - 36, 69};
         canvas_.round(r, 20, Color{1, 1, 1, .06f * a}, Color{1, 1, 1, .05f * a});
-        if (i == placeRow_) canvas_.outline(r, 20, 2, accent_.alpha(a));
+        if (i == placeRow_) focus(r, 20, a);
         canvas_.text(r.x + 24, r.cy(), rows[i].name, Font::Bold, 19, kWhite.alpha(a));
         canvas_.text(r.x + r.w - 24, r.cy(), rows[i].value, Font::Bold, 19, kMuted.alpha(a), Align::Right);
         if (rows[i].at >= 0) {

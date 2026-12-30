@@ -13,7 +13,7 @@ class GattPort {
 public:
     enum class Attribute { Service, Rx, Tx, Descriptor };
     struct Event {
-        enum class Kind { Registered, Added, Connected, Disconnected, Written } kind;
+        enum class Kind { Registered, Added, Connected, Disconnected, Written, Subscribed } kind;
         uint32_t result = 0;
         uint32_t server = 0, connection = 0;
         uint16_t attribute = 0;
@@ -37,7 +37,13 @@ std::unique_ptr<GattPort> makeGattPort();  // null: this machine has none
 
 // EXPERIMENTAL. Pairing with the console's own radio. libounce documents all that it needs, and also says that adding
 // services and characteristics has "broken behaviour due to internal bugs": only a console can tell whether it works.
-// It goes step by step, says each one before it takes it, and undoes all when it ends. It gives up (Kind::Gone) if a step
-// has no answer, and Pairing goes on with a bridge.
+// It goes step by step, says each one before it takes it, and undoes all when it ends. A step with no answer makes it
+// begin again, once; then it gives up (Kind::Gone), and Pairing goes on with a bridge. With a phone, it does not let one
+// that says nothing, or takes nothing, keep the place.
 std::unique_ptr<SetupRadio> makeNativeRadio(std::unique_ptr<GattPort> port, std::function<double()> now, std::function<void(const std::string&)> mark = {});
+
+// The same steps with no name changed, nothing announced and no phone: whether this console lets a server be made. It
+// blocks for some seconds, `rest` between one look and the next.
+bool rehearseNative(std::unique_ptr<GattPort> port, const std::function<double()>& now, const std::function<void()>& rest,
+                    std::function<void(const std::string&)> mark, std::string& detail);
 }  // namespace mnx::muse

@@ -18,6 +18,14 @@ struct Room {
     std::string scene;                         // drawn by the program (ui/live_scene) in place of a video
     std::string base;                          // the id of the room whose videos or scene it uses, when it has none
     std::string ambience;                      // a soft sound made by the program: garden, rain, night, or none
+    std::string light;                         // "": as it is; clock, warm, cool, dusk, night, accent
+    float lightPower = .7f;                    // how much of it, 0 to 1
+    std::string hours;                         // "": the clock's; day, dusk or night: always that time
+    std::string weather;                       // "": none; sky (what there is outside), rain, snow, fog, leaves, petals, fireflies, dust, stars
+    bool shadows = false;                      // its things throw one on the floor
+    double hour(double now) const { return hours == "day" ? 13 : hours == "dusk" ? 19.2 : hours == "night" ? 22.5 : now; }
+    static const std::vector<std::string>& lights();
+    static const std::vector<std::string>& weathers();
     bool drawnAvatar = false;                  // the video has no avatar: MuseNX2 draws its own
     float avatarX = .5f, avatarY = .6f, avatarSize = .3f;  // in the video, 0 to 1; the size is of its height
     bool fromUser = false;

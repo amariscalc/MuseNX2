@@ -106,6 +106,12 @@ bool memory(uint64_t& used, uint64_t& total) {
            R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0));
 }
 
+int64_t freeSpace() {
+    s64 bytes = 0;
+    FsFileSystem* card = fsdevGetDeviceFileSystem("sdmc");
+    return card && R_SUCCEEDED(fsFsGetFreeSpace(card, "/", &bytes)) ? int64_t(bytes) : -1;
+}
+
 std::string deviceSecret() {
     SetSysSerialNumber serial{};
     Result rc = setsysInitialize();
@@ -203,11 +209,11 @@ void probeBluetooth(diag::Report& report) {
         }
         btmuExit();
     }
-    // The other role, which pairing needs. The service is asked whether it opens and no more: what libounce documents of
-    // it is not enough for a GATT server that notifies (muse/setup_radio.cpp), whatever the service answers here.
+    // The other role, which pairing needs. Here the service is only asked whether it opens: muse/native_radio tells, step
+    // by step, whether a server can be made with it (ble_server in the report).
     rc = btdrvInitialize();
     if (R_SUCCEEDED(rc)) btdrvExit();
-    report.set("ble_peripheral", Status::Unsupported, "btdrv " + code(rc) + "; libounce: no GATT notify");
+    report.set("ble_peripheral", R_SUCCEEDED(rc) ? Status::Available : Status::Error, "btdrv " + code(rc) + (R_SUCCEEDED(rc) ? ", open" : ""));
 }
 
 void probeAnnounce(diag::Report& report, double seconds) {

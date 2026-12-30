@@ -40,7 +40,21 @@ uint32_t nextCode(const std::string& s, size_t& i) {
     }
     return c;
 }
+// The points of a circle, worked out once.
+constexpr int kTurn = 72;
+struct Circle {
+    float c[kTurn], s[kTurn];
+    Circle() {
+        for (int k = 0; k < kTurn; k++) c[k] = std::cos(2 * kPi * float(k) / kTurn), s[k] = std::sin(2 * kPi * float(k) / kTurn);
+    }
+};
+const Circle& circle() {
+    static const Circle one;
+    return one;
+}
 }  // namespace
+size_t Canvas::uploaded_ = 0;
+void Canvas::count(size_t bytes) { uploaded_ += bytes; }
 
 float clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
 float ease(float v) {
@@ -59,10 +73,23 @@ Canvas::Canvas(SDL_Renderer* renderer) : renderer_(renderer) {
     std::vector<Uint32> clear(size_t(kAtlas) * kAtlas, 0x00ffffffu);
     SDL_UpdateTexture(atlas_, nullptr, clear.data(), kAtlas * 4);
     SDL_SetTextureScaleMode(atlas_, SDL_ScaleModeLinear);
+    // A light that fades to its edge: every glow is this picture, so they all go to the GPU together.
+    constexpr int kGlow = 128;
+    std::vector<Uint32> light(size_t(kGlow) * kGlow);
+    for (int y = 0; y < kGlow; y++)
+        for (int x = 0; x < kGlow; x++) {
+            const float t = std::min(1.f, std::hypot(float(x) + .5f - kGlow / 2, float(y) + .5f - kGlow / 2) / (kGlow / 2 - 1));
+            light[size_t(y * kGlow + x)] = 0x00ffffffu | Uint32((1 - t) * (1 - t) * (1 + .6f * t) * 255 + .5f) << 24;
+        }
+    glow_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, kGlow, kGlow);
+    if (glow_) SDL_UpdateTexture(glow_, nullptr, light.data(), kGlow * 4), SDL_SetTextureScaleMode(glow_, SDL_ScaleModeLinear);
     begin();
 }
 
-Canvas::~Canvas() { SDL_DestroyTexture(atlas_); }
+Canvas::~Canvas() {
+    for (SDL_Texture* t : {atlas_, glow_, scene_})
+        if (t) SDL_DestroyTexture(t);
+}
 
 bool Canvas::loadFont(Font font, const std::string& path) {
     Face& face = faces_[size_t(font)];
@@ -84,10 +111,72 @@ void Canvas::begin() {
     scale_ = float(w) / 1280;
 }
 
-void Canvas::end() { SDL_RenderPresent(renderer_); }
+void Canvas::end() {
+    while (!places_.empty()) back();
+    counts_.uploaded = uploaded_;
+    shown_ = counts_;
+    counts_ = {};
+    uploaded_ = 0;
+    SDL_RenderPresent(renderer_);
+}
+
+bool Canvas::into(SDL_Texture* target, float scale) {
+    SDL_Texture* before = SDL_GetRenderTarget(renderer_);
+    if (!target || SDL_SetRenderTarget(renderer_, target) != 0) return false;
+    places_.push_back({before, scale_});
+    scale_ = scale;
+    return true;
+}
+
+void Canvas::back() {
+    if (places_.empty()) return;
+    SDL_SetRenderTarget(renderer_, places_.back().target);
+    scale_ = places_.back().scale;
+    places_.pop_back();
+}
+
+void Canvas::shift(float x) {
+    if (std::fabs(x) < .25f) return void(SDL_RenderSetViewport(renderer_, nullptr));
+    int w = 0, h = 0;
+    SDL_GetRendererOutputSize(renderer_, &w, &h);
+    const SDL_Rect to{int(x * scale_), 0, w + int(std::fabs(x) * scale_) + 1, h};
+    SDL_RenderSetViewport(renderer_, &to);
+}
+
+void Canvas::beginScene(float quality) {
+    quality_ = 1;
+    if (quality > .99f || noScenes_ || !places_.empty()) return;
+    int w = 0, h = 0;
+    SDL_GetRendererOutputSize(renderer_, &w, &h);
+    if (!scene_ || sceneW_ != w || sceneH_ != h) {  // as big as the screen: another quality uses less of it, and makes nothing
+        if (scene_) SDL_DestroyTexture(scene_);
+        scene_ = SDL_RenderTargetSupported(renderer_) ? SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, w, h) : nullptr;
+        if (!scene_) {
+            noScenes_ = true;
+            return logf("canvas: no pictures to draw in: %s", SDL_GetError());
+        }
+        SDL_SetTextureScaleMode(scene_, SDL_ScaleModeLinear);
+        SDL_SetTextureBlendMode(scene_, SDL_BLENDMODE_NONE);
+        sceneW_ = w, sceneH_ = h;
+    }
+    if (!into(scene_, scale_ * quality)) return;
+    quality_ = quality;
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+    SDL_RenderClear(renderer_);
+}
+
+void Canvas::endScene() {
+    if (quality_ > .99f) return;
+    back();
+    const SDL_Rect from{0, 0, int(std::ceil(float(sceneW_) * quality_)), int(std::ceil(float(sceneH_) * quality_))};
+    SDL_RenderCopy(renderer_, scene_, &from, nullptr);
+    counts_.draws++, counts_.triangles += 2;
+    quality_ = 1;
+}
 
 void Canvas::draw(SDL_Texture* texture, const std::vector<SDL_Vertex>& v, const std::vector<int>& i, SDL_BlendMode mode) {
     if (i.empty()) return;
+    counts_.draws++, counts_.triangles += int(i.size() / 3);
     if (texture) SDL_SetTextureBlendMode(texture, mode);
     else SDL_SetRenderDrawBlendMode(renderer_, mode);
     SDL_RenderGeometry(renderer_, texture, v.data(), int(v.size()), i.data(), int(i.size()));
@@ -96,23 +185,24 @@ void Canvas::draw(SDL_Texture* texture, const std::vector<SDL_Vertex>& v, const 
 void Canvas::fill(const Rect& r, Color top, Color bottom) {
     const float s = scale_;
     const SDL_Color a = pack(top), b = pack(bottom);
-    draw(nullptr,
-         {{{r.x * s, r.y * s}, a, {}}, {{(r.x + r.w) * s, r.y * s}, a, {}},
-          {{(r.x + r.w) * s, (r.y + r.h) * s}, b, {}}, {{r.x * s, (r.y + r.h) * s}, b, {}}},
-         {0, 1, 2, 0, 2, 3}, SDL_BLENDMODE_BLEND);
+    v_.assign({{{r.x * s, r.y * s}, a, {}}, {{(r.x + r.w) * s, r.y * s}, a, {}}, {{(r.x + r.w) * s, (r.y + r.h) * s}, b, {}}, {{r.x * s, (r.y + r.h) * s}, b, {}}});
+    i_.assign({0, 1, 2, 0, 2, 3});
+    draw(nullptr, v_, i_, SDL_BLENDMODE_BLEND);
 }
 
 // The outline of a round rectangle in pixels, clockwise.
 std::vector<SDL_FPoint> Canvas::corners(const Rect& r, float radius) const {
     const float s = scale_, x = r.x * s, y = r.y * s, w = r.w * s, h = r.h * s;
     const float q = std::clamp(radius * s, 0.f, std::min(w, h) / 2);
-    const int n = q < .5f ? 0 : std::clamp(int(q / 3), 4, 24);
+    const int n = q < .5f ? 0 : q < 12 ? 3 : q < 24 ? 6 : q < 48 ? 9 : 18;
+    const Circle& o = circle();
     std::vector<SDL_FPoint> out;
+    out.reserve(size_t(n + 1) * 4);
     const float cx[] = {x + w - q, x + w - q, x + q, x + q}, cy[] = {y + q, y + h - q, y + h - q, y + q};
     for (int c = 0; c < 4; c++)
         for (int k = 0; k <= n; k++) {
-            float a = kPi / 2 * (float(c) - 1 + (n ? float(k) / float(n) : 0));
-            out.push_back({cx[c] + q * std::cos(a), cy[c] + q * std::sin(a)});
+            const int a = (c * 18 + 54 + (n ? k * 18 / n : 0)) % kTurn;  // degrees by five, from the top
+            out.push_back({cx[c] + q * o.c[a], cy[c] + q * o.s[a]});
         }
     return out;
 }
@@ -131,6 +221,7 @@ void Canvas::image(SDL_Texture* texture, const Rect& r, float radius, const Rect
         SDL_SetTextureColorMod(texture, c.r, c.g, c.b);
         SDL_SetTextureAlphaMod(texture, c.a);
         SDL_RenderCopyF(renderer_, texture, &from, &to);
+        counts_.draws++, counts_.triangles += 2;
         SDL_SetTextureColorMod(texture, 255, 255, 255);
         SDL_SetTextureAlphaMod(texture, 255);
         return;
@@ -204,39 +295,30 @@ void Canvas::outline(const Rect& r, float radius, float width, Color color) {
 }
 
 void Canvas::ellipse(float cx, float cy, float rx, float ry, Color inside, Color edge) {
-    const float s = scale_;
+    const float s = scale_, big = std::max(rx, ry) * s;
     if (rx <= 0 || ry <= 0) return;
-    const int n = std::clamp(int(std::max(rx, ry) * s / 2), 16, 72);
-    std::vector<SDL_Vertex> v{{{cx * s, cy * s}, pack(inside), {}}};
-    std::vector<int> i;
+    const int each = big < 9 ? 6 : big < 40 ? 3 : big < 90 ? 2 : 1, n = kTurn / each;
+    const Circle& o = circle();
+    const SDL_Color out = pack(edge), none = pack(edge.alpha(0));
+    v_.clear(), i_.clear();
+    v_.push_back({{cx * s, cy * s}, pack(inside), {}});
     for (int k = 0; k < n; k++) {
-        const float a = 2 * kPi * float(k) / float(n), c = std::cos(a), d = std::sin(a);
-        v.push_back({{cx * s + c * (rx * s - .7f), cy * s + d * (ry * s - .7f)}, pack(edge), {}});
-        v.push_back({{cx * s + c * (rx * s + .7f), cy * s + d * (ry * s + .7f)}, pack(edge.alpha(0)), {}});
+        const float c = o.c[k * each], d = o.s[k * each];
+        v_.push_back({{cx * s + c * (rx * s - .7f), cy * s + d * (ry * s - .7f)}, out, {}});
+        v_.push_back({{cx * s + c * (rx * s + .7f), cy * s + d * (ry * s + .7f)}, none, {}});
         const int p = 1 + 2 * k, q = 1 + 2 * ((k + 1) % n);
-        i.insert(i.end(), {0, p, q, p, p + 1, q + 1, p, q + 1, q});
+        for (int j : {0, p, q, p, p + 1, q + 1, p, q + 1, q}) i_.push_back(j);
     }
-    draw(nullptr, v, i, SDL_BLENDMODE_BLEND);
+    draw(nullptr, v_, i_, SDL_BLENDMODE_BLEND);
 }
 
 void Canvas::glow(float cx, float cy, float rx, float ry, Color color) {
-    constexpr int kRings = 7, kSides = 36;
-    const float s = scale_;
-    std::vector<SDL_Vertex> v{{{cx * s, cy * s}, pack(color), {}}};
-    std::vector<int> i;
-    for (int ring = 1; ring <= kRings; ring++) {
-        const float t = float(ring) / kRings, a = (1 - t) * (1 - t) * (1 + .6f * t);
-        for (int k = 0; k < kSides; k++) {
-            const float w = 2 * kPi * float(k) / kSides;
-            v.push_back({{(cx + std::cos(w) * rx * t) * s, (cy + std::sin(w) * ry * t) * s}, pack(color.alpha(a)), {}});
-            const int here = 1 + (ring - 1) * kSides + k, next = 1 + (ring - 1) * kSides + (k + 1) % kSides;
-            if (ring == 1)
-                i.insert(i.end(), {0, here, next});
-            else
-                i.insert(i.end(), {here - kSides, here, next, here - kSides, next, next - kSides});
-        }
-    }
-    draw(nullptr, v, i, SDL_BLENDMODE_ADD);
+    if (color.a <= .002f || !glow_) return;
+    const float s = scale_, x0 = (cx - rx) * s, y0 = (cy - ry) * s, x1 = (cx + rx) * s, y1 = (cy + ry) * s;
+    const SDL_Color c = pack(color);
+    v_.assign({{{x0, y0}, c, {0, 0}}, {{x1, y0}, c, {1, 0}}, {{x1, y1}, c, {1, 1}}, {{x0, y1}, c, {0, 1}}});
+    i_.assign({0, 1, 2, 0, 2, 3});
+    draw(glow_, v_, i_, SDL_BLENDMODE_ADD);
 }
 
 void Canvas::stroke(const std::vector<SDL_FPoint>& p, float width, Color from, Color to, float progress) {
@@ -333,6 +415,7 @@ void Canvas::sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& s, Co
         const SDL_Vertex v[] = {at(0, 0, 0, 0), at(w, 0, w, 0), at(w, h, w, h), at(0, h, 0, h)};
         const int i[] = {0, 1, 2, 0, 2, 3};
         SDL_RenderGeometry(renderer_, texture, v, 4, i, 6);
+        counts_.draws++, counts_.triangles += 2;
         return;
     }
     // Strips along an arc: straight before `from`, and then each one a little more turned than the last.
@@ -357,6 +440,7 @@ void Canvas::sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& s, Co
     for (int j = 0; j + 3 < n; j += 2)
         for (int q : {j, j + 1, j + 3, j, j + 3, j + 2}) i[k++] = q;
     SDL_RenderGeometry(renderer_, texture, v, n, i, k);
+    counts_.draws++, counts_.triangles += k / 3;
 }
 
 float Canvas::textWidth(const std::string& text, Font font, float size) {
@@ -408,7 +492,7 @@ bool VideoTexture::upload(SDL_Renderer* renderer, const media::VideoFrame& f) {
     if (!texture_ || width_ != f.width || height_ != f.height || format_ != f.format) {
         release();
         texture_ = SDL_CreateTexture(renderer, f.format == media::PixelFormat::Rgba ? SDL_PIXELFORMAT_RGBA32 : f.format == media::PixelFormat::Nv12 ? SDL_PIXELFORMAT_NV12 : SDL_PIXELFORMAT_IYUV,
-                                     SDL_TEXTUREACCESS_STREAMING, f.width, f.height);
+                                     SDL_TEXTUREACCESS_STATIC, f.width, f.height);  // a streaming one keeps a copy of its own in memory
         if (!texture_) {
             logf("video texture %dx%d: %s", f.width, f.height, SDL_GetError());
             return false;
@@ -419,6 +503,7 @@ bool VideoTexture::upload(SDL_Renderer* renderer, const media::VideoFrame& f) {
         format_ = f.format;
         created_++;
     }
+    Canvas::count(f.bytes());
     if (f.format == media::PixelFormat::Rgba) return SDL_UpdateTexture(texture_, nullptr, f.plane[0], f.stride[0]) == 0;
     if (f.format == media::PixelFormat::Nv12)
         return SDL_UpdateNVTexture(texture_, nullptr, f.plane[0], f.stride[0], f.plane[1], f.stride[1]) == 0;

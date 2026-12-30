@@ -10,7 +10,7 @@
 
 namespace mnx::rooms {
 const std::vector<std::string>& propKinds() {
-    static const std::vector<std::string> all{"plant", "lamp", "clock", "picture", "candle", "cushion", "rug", "shelf", "lights", "mobile", "vase", "table"};
+    static const std::vector<std::string> all{"plant", "lamp", "clock", "picture", "candle", "cushion", "rug", "shelf", "lights", "mobile", "vase", "table", "window", "lantern", "neon", "aquarium", "radio", "fountain"};
     return all;
 }
 const std::vector<std::string>& propMoves() {
@@ -18,7 +18,7 @@ const std::vector<std::string>& propMoves() {
     return all;
 }
 const std::vector<std::string>& propTouches() {
-    static const std::vector<std::string> all{"none", "switch", "jump", "spin", "talk", "wave"};
+    static const std::vector<std::string> all{"none", "switch", "jump", "spin", "talk", "wave", "weather", "sound"};
     return all;
 }
 static bool known(const std::vector<std::string>& list, const std::string& v) { return std::find(list.begin(), list.end(), v) != list.end(); }

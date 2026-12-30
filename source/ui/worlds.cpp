@@ -17,6 +17,11 @@ class Hearth final : public Stage {
 
 public:
     Hearth() { own(fire_).on = true, own(light_), own(rain_).speed = 1.4f, own(books_).speed = 3, own(chime_).speed = 1.2f; }
+    bool setSky(const rooms::Sky& s) override {
+        falls_ = s.falls() ? s.kind == rooms::Sky::Kind::Snow ? Snow : Rain : falls_;
+        rain_.on = s.falls(), weather_ = rain_.on ? falls_ : 0;
+        return true;
+    }
     Light ambient() const override { return {mix(day_, rgb(0xFFD6A4), (.35f + .55f * night()) * std::max(fire_.v, light_.v)), -.7f}; }
     void step(float) override {
         if (!asked_) light_.on = night() > .4f;
@@ -115,7 +120,8 @@ private:
 
 // A flat over a city of the future. Touch: the lights (three colours), the panel in the air, the city, the door.
 class Skyline final : public Stage {
-    Switch panel_, door_, pulse_;
+    Switch panel_, door_, pulse_, wet_;
+    Weather falls_ = Rain;
     int tone_ = 0;
     float hue_ = 0;
     Color neon() const {
@@ -125,7 +131,11 @@ class Skyline final : public Stage {
     }
 
 public:
-    Skyline() { own(panel_).on = true, own(door_).speed = 4, own(pulse_).speed = 2; }
+    Skyline() { own(panel_).on = true, own(door_).speed = 4, own(pulse_).speed = 2, own(wet_).speed = 1.4f; }
+    bool setSky(const rooms::Sky& s) override {
+        falls_ = s.kind == rooms::Sky::Kind::Snow ? Snow : Rain;
+        return wet_.on = s.falls(), true;
+    }
     Color daylight() const override { return mix(mix(rgb(0xF4F8FF), rgb(0xFFC0A0), std::min(1.f, dusk()) * .6f), rgb(0x6470B0), night() * .8f); }
     Light ambient() const override { return {mix(day_, mix(neon(), kWhite, .55f), .25f + .35f * night()), 0}; }
     void step(float dt) override {
@@ -171,6 +181,7 @@ public:
                 const float a = float(i) / 24 * 2 * kPi, q = 30 + 190 * (1 - pulse_.v);
                 oval(620 + std::cos(a) * q, 210 + std::sin(a) * q * .8f, 5, 5, glow.alpha(pulse_.v), glow.alpha(0));
             }
+        weather(0, 60, 1112, 420, wet_.v, falls_);
         inside();
         for (int i = 0; i < 4; i++) box(float(i) * 370 - 5, 60, 10, 420, lit(0x59657F), lit(0x3E4860));
         box(0, 54, 1280, 12, lit(0x59657F)), box(0, 474, 1280, 16, lit(0x59657F), lit(0x323B52));
@@ -323,6 +334,7 @@ class FarOrbit final : public Stage {
     float change_ = 1, spin_ = 0;
 
 public:
+    bool setSky(const rooms::Sky&) override { return true; }  // there is none out there
     FarOrbit() { own(hatch_).speed = 3, own(alert_).speed = 4, own(push_).speed = 1; }
     Color daylight() const override { return mix(rgb(0xD8E2F4), rgb(0x8A9AC8), night() * .5f); }
     Light ambient() const override { return {mix(day_, tone(), .3f), .2f}; }
@@ -432,6 +444,11 @@ class RainShelter final : public Stage {
 public:
     RainShelter() { own(light_).on = true, own(bolt_).speed = 3.5f, own(bowl_).speed = 2, own(less_).speed = .8f; }
     Color daylight() const override { return mix(mix(rgb(0xBFD2CC), rgb(0xE0B8A0), std::min(1.f, dusk()) * .5f), rgb(0x46587C), night() * .85f); }
+    bool setSky(const rooms::Sky& s) override {  // here it always rains: more, or less
+        less_.on = !s.falls();
+        if (s.kind == rooms::Sky::Kind::Storm) bolt_.on = true;
+        return true;
+    }
     Light ambient() const override { return {mix(day_, rgb(0xFFDDAE), light_.v * (.3f + .4f * night())), .8f}; }
     void step(float dt) override {
         lamp_ = light_.v;

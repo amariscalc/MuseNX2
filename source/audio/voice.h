@@ -30,6 +30,8 @@ public:
     double wait() const;     // seconds that it keeps now before it starts
     float level() const;     // RMS of what sounds now, 0 to 1
     Mouth mouth() const;     // and the mouth that says it
+    // The mouth of what is heard in the room now: what was mixed `latency` seconds ago, and not what has just been mixed.
+    Mouth mouthHeard(double latency) const;
     uint64_t gaps() const;
 
 private:
@@ -42,6 +44,15 @@ private:
     float level_ = 0;
     MouthReader reader_;
     Mouth mouth_;
+    struct Said {
+        int64_t at = 0;  // in samples that have gone out since clear(), at its end
+        Mouth mouth;
+    };
+    static constexpr size_t kSaid = 64;  // 10 ms each
+    Said said_[kSaid];
+    size_t saidAt_ = 0;
+    int64_t out_ = 0;       // samples that have gone to the speaker, with voice or without it
+    uint64_t mixedAt_ = 0;  // when the last ones went
     uint64_t gaps_ = 0;
     bool sounding_ = false, ended_ = false, dry_ = false;  // dry: it stopped in the middle of a reply
 };

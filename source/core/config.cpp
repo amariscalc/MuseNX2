@@ -19,7 +19,7 @@ Config Config::load(const std::string& path) {
     c.intro = ini.getBool("intro", c.intro);
     c.movingSky = ini.getBool("moving_sky", c.movingSky);
     c.sound = ini.getBool("sound", c.sound);
-    c.stats = ini.getBool("stats", c.stats);
+    c.monitor = ini.getInt("monitor", ini.getBool("stats", false) ? 2 : 0, 0, 2);
     c.setupDone = ini.getBool("setup_done", c.setupDone);
     c.volume = ini.getInt("volume", c.volume, 0, 100);
     c.voiceVolume = ini.getInt("voice_volume", c.voiceVolume, 0, 100);
@@ -35,7 +35,18 @@ Config Config::load(const std::string& path) {
     c.museSeen = ini.getBool("muse_seen", false);
     c.companion = ini.getBool("companion", false);
     c.companionListens = ini.getBool("companion_listens", false);
-    c.consoleRadio = ini.getBool("console_radio", false);
+    // Until 0.6.0 there was only a yes or a no, and no was the usual one: it says nothing of what its owner wants.
+    const std::string radio = ini.get("radio");
+    c.radio = radio == "console" ? Radio::Console : radio == "bridge" ? Radio::Bridge : Radio::Automatic;
+    c.radioRefused = ini.get("radio_refused");
+    c.bargeIn = ini.getBool("barge_in", true);
+    const std::string quiet = ini.get("quiet"), pace = ini.get("pace");
+    c.quiet = quiet == "on" ? Quiet::On : quiet == "off" ? Quiet::Off : Quiet::Automatic;
+    c.pace = pace == "quality" ? Pace::Quality : pace == "saver" ? Pace::Saver : Pace::Automatic;
+    c.place = ini.get("place");
+    c.latitude = std::strtof(ini.get("latitude").c_str(), nullptr), c.longitude = std::strtof(ini.get("longitude").c_str(), nullptr);
+    if (!(c.latitude >= -90 && c.latitude <= 90 && c.longitude >= -180 && c.longitude <= 180)) c.place.clear();
+    c.weather = ini.getBool("weather", false) && !c.place.empty();
     c.demo = ini.getBool("demo", false);
     c.hush = ini.getInt("hush", c.hush, 20, 600);
     c.longest = ini.getInt("longest", c.longest, 5, 60);
@@ -85,7 +96,7 @@ bool Config::save(const std::string& path) const {
     ini.set("intro", intro ? "1" : "0");
     ini.set("moving_sky", movingSky ? "1" : "0");
     ini.set("sound", sound ? "1" : "0");
-    ini.set("stats", stats ? "1" : "0");
+    ini.set("monitor", std::to_string(monitor));
     ini.set("setup_done", setupDone ? "1" : "0");
     ini.set("volume", std::to_string(volume));
     ini.set("voice_volume", std::to_string(voiceVolume));
@@ -101,7 +112,18 @@ bool Config::save(const std::string& path) const {
     ini.set("muse_seen", museSeen ? "1" : "0");
     ini.set("companion", companion ? "1" : "0");
     ini.set("companion_listens", companionListens ? "1" : "0");
-    ini.set("console_radio", consoleRadio ? "1" : "0");
+    ini.set("radio", radio == Radio::Console ? "console" : radio == Radio::Bridge ? "bridge" : "auto");
+    ini.set("radio_refused", radioRefused);
+    ini.set("barge_in", bargeIn ? "1" : "0");
+    ini.set("quiet", quiet == Quiet::On ? "on" : quiet == Quiet::Off ? "off" : "auto");
+    ini.set("pace", pace == Pace::Quality ? "quality" : pace == Pace::Saver ? "saver" : "auto");
+    ini.set("weather", weather ? "1" : "0");
+    if (!place.empty()) {
+        char at[32];
+        ini.set("place", place);
+        std::snprintf(at, sizeof at, "%.2f", double(latitude)), ini.set("latitude", at);
+        std::snprintf(at, sizeof at, "%.2f", double(longitude)), ini.set("longitude", at);
+    }
     ini.set("demo", demo ? "1" : "0");
     ini.set("hush", std::to_string(hush));
     ini.set("longest", std::to_string(longest));

@@ -14,7 +14,7 @@ struct Prop {
     float alpha = 1;
     bool front = false;          // before the character
     std::string moves = "still"; // still, sway, float, spin, pulse
-    std::string touch = "none";  // none, switch, jump, spin, talk, wave
+    std::string touch = "none";  // none, switch, jump, spin, talk, wave, weather (the next one), sound (the room's, on and off)
 };
 constexpr size_t kMostProps = 40;
 const std::vector<std::string>& propKinds();

@@ -60,6 +60,8 @@ bool Pairing::open(std::string& error) {
     bridgeRadio_->setCode(vault_.get().bridgeCode);
     radio_ = bridgeRadio_.get();
     nativeWhy_.clear();
+    second_ = false;
+    readyAt_ = -1;
     if (nativeWanted_ && nativeRadio_) {
         std::string why;
         if (nativeRadio_->open(name(), why)) radio_ = nativeRadio_.get();
@@ -71,10 +73,25 @@ bool Pairing::open(std::string& error) {
         enter(State::Failed, error);
         return false;
     }
-    port_ = radio_->port();
+    if (native() && !nativeOnly_ && !vault_.get().bridgeCode.empty()) second_ = bridgeRadio_->open(name(), error), error.clear();
+    port_ = bridgeRadio_->port();
     open_ = true;
     enter(State::WaitingBridge);
     return true;
+}
+
+// The bridge's radio is the one from here: the console's could not, or a bridge is there and no phone is yet.
+void Pairing::useBridge(const std::string& why) {
+    nativeWhy_ = why;
+    nativeRadio_->close();
+    radio_ = bridgeRadio_.get();
+    readyAt_ = -1;
+    std::string error;
+    if (!second_ && !radio_->open(name(), error)) return enter(State::Failed, error);
+    second_ = false;
+    port_ = radio_->port();
+    state_ = State::Closed;  // so that it is told again
+    enter(State::WaitingBridge);
 }
 
 void Pairing::close() {
@@ -85,6 +102,8 @@ void Pairing::close() {
     if (phone_) setup_->disconnected();
     phone_ = open_ = false;
     radio_->close();
+    if (second_) bridgeRadio_->close();
+    second_ = false;
     enter(State::Closed);
 }
 
@@ -94,10 +113,15 @@ void Pairing::disconnect() { radio_->disconnect(); }
 void Pairing::handle(const SetupRadio::Event& e) {
     using K = SetupRadio::Event::Kind;
     switch (e.kind) {
-        case K::Ready: enter(State::WaitingPhone); break;
+        case K::Ready:
+            if (native()) readyAt_ = clock_.now();
+            enter(State::WaitingPhone);
+            break;
         case K::Connected:
             if (phone_) setup_->disconnected();
             phone_ = true;
+            readyAt_ = -1;
+            if (second_) bridgeRadio_->close(), second_ = false;  // the phone has found the console: no other is needed
             setup_->connected(uint32_t(clock_.now() * 1000));
             setup_->mtu(e.mtu);
             break;
@@ -114,16 +138,8 @@ void Pairing::handle(const SetupRadio::Event& e) {
         case K::Gone:
             if (phone_) setup_->disconnected();
             phone_ = false;
-            if (e.kind == K::Gone && radio_ == nativeRadio_.get()) {  // the console's radio cannot: a bridge, then
-                nativeWhy_.assign(e.data.begin(), e.data.end());
-                std::string error;
-                radio_ = bridgeRadio_.get();
-                if (!radio_->open(name(), error)) return enter(State::Failed, error);
-                port_ = radio_->port();
-                state_ = State::Closed;  // so that it is told again
-                enter(State::WaitingBridge);
-                return;
-            }
+            if (native()) readyAt_ = clock_.now();
+            if (e.kind == K::Gone && native()) return useBridge(std::string(e.data.begin(), e.data.end()));  // it cannot
             if (e.kind == K::Gone && state_ != State::Paired && state_ != State::Failed) enter(State::WaitingBridge, "the bridge went away");
             break;
     }
@@ -161,6 +177,20 @@ void Pairing::update() {
         setup_->verified(r == 1);
     }
     SetupRadio::Event e;
+    if (native() && !nativeOnly_ && !second_ && !phone_ && readyAt_ >= 0 && clock_.now() - readyAt_ > kAlone && state_ == State::WaitingPhone) {
+        std::string error;
+        logf("pairing: nobody finds the console: it also looks for a bridge");
+        second_ = bridgeRadio_->open(name(), error);
+        readyAt_ = second_ ? -1 : clock_.now();
+        port_ = bridgeRadio_->port();
+    }
+    while (second_ && state_ != State::WaitingBridge && bridgeRadio_->next(e)) {  // the console's own has its chance first
+        if (e.kind == SetupRadio::Event::Kind::Refused) refused_++;
+        if (e.kind != SetupRadio::Event::Kind::Ready || phone_ || state_ == State::Paired) continue;
+        logf("pairing: there is a bridge: it takes over");
+        useBridge("");
+        handle(e);
+    }
     while (open_ && radio_->next(e)) handle(e);
     setup_->poll(uint32_t(clock_.now() * 1000));
     radio_->flush();

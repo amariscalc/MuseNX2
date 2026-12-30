@@ -344,7 +344,7 @@ async def main():
         s, _ = await post_server(lambda line, auth: (200, {"vm_list": [{"vm_id": "v", "vm_url": "wss://x", "vm_auth_token": "t"}]}))
         fake = kind[7:] if kind.startswith("native-") else ""; result = {"states": []}
         async with s:
-            p = await asyncio.create_subprocess_exec(PROBE, "pair", str(TMP / "ca.pem"), str(s.sockets[0].getsockname()[1]), "14" if fake == "broken" else "9", CODE, str(FINDS), *([fake] if fake else []), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, MUSENX2_DATA=str(TMP / "data")))
+            p = await asyncio.create_subprocess_exec(PROBE, "pair", str(TMP / "ca.pem"), str(s.sockets[0].getsockname()[1]), "22" if fake else "9", CODE, str(FINDS), *([fake] if fake else []), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, MUSENX2_DATA=str(TMP / "data")))
             port = 0
             while not port:
                 w = (await p.stdout.readline()).split()

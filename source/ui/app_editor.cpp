@@ -14,7 +14,9 @@
 
 namespace mnx::ui {
 namespace {
-constexpr int kEditRows = 10, kSounds = 7, kThingRows = 9;
+constexpr int kEditRows = 15, kSounds = 7, kThingRows = 9, kSeenRows = 10;
+// In which order the rows of a room are seen; the numbers are changeDraft()'s.
+constexpr int kOrder[kEditRows] = {0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 7, 8, 9};
 constexpr size_t kMostSteps = 60;
 constexpr unsigned kAccents[] = {0x40D6C6, 0x68B8FF, 0x967AFF, 0xFF7FB2, 0xFF9E6B, 0xFFD166, 0x8BD96B, 0xE8EDF5};
 const char* const kAmbiences[] = {"", "garden", "rain", "night", "fire", "city", "space"};
@@ -78,6 +80,7 @@ bool App::resumeDraft() {
     startEditor(at);
     const rooms::Room was = draft_;
     draft_.titleEs = r.titleEs, draft_.titleEn = r.titleEn, draft_.r = r.r, draft_.g = r.g, draft_.b = r.b, draft_.props = r.props, draft_.ambience = r.ambience;
+    draft_.light = r.light, draft_.lightPower = r.lightPower, draft_.hours = r.hours, draft_.weather = r.weather, draft_.shadows = r.shadows;
     draft_.drawnAvatar = r.drawnAvatar, draft_.avatarX = r.avatarX, draft_.avatarY = r.avatarY, draft_.avatarSize = r.avatarSize;
     draft_.id = l[0] == "-" ? "" : l[0], draft_.base = r.base;
     draftAvatar_ = l[1] == "-" ? "" : l[1];
@@ -90,6 +93,8 @@ std::string App::whereIs(const std::string& picture) const {
         if (const std::string own = platform::dataPath("rooms/" + draft_.id + "/" + picture); isFile(own)) return own;
     return platform::dataPath("props/" + picture);
 }
+
+std::vector<int> App::editRows() const { return {std::begin(kOrder), std::end(kOrder)}; }
 
 // ---- The room ------------------------------------------------------------------------------------------------------
 
@@ -107,6 +112,7 @@ void App::startEditor(int index) {
         draft_.base = from.id;
         draft_.titleEs += tr(" (mía)", " (mine)"), draft_.titleEn += " (mine)";
         draft_.fromUser = true;
+        draft_.shadows = true;
     }
     undo_.clear(), redo_.clear();
     propAt_ = -1;
@@ -118,7 +124,7 @@ void App::startEditor(int index) {
 
 void App::changeDraft(int row, int step) {
     if (row != 9) eraseAsked_ = false;
-    if (row < 8) remember();
+    if (row < 8 || row > 9) remember();
     draftChanged_ = true;
     switch (row) {
         case 0: {
@@ -166,6 +172,11 @@ void App::changeDraft(int row, int step) {
             draft_.ambience = kAmbiences[(at + step + kSounds) % kSounds];
             break;
         }
+        case 10: draft_.light = turn(rooms::Room::lights(), draft_.light, step); break;
+        case 11: draft_.lightPower = std::clamp(draft_.lightPower + .1f * float(step), 0.f, 1.f); break;
+        case 12: draft_.hours = turn(std::vector<std::string>{"", "day", "dusk", "night"}, draft_.hours, step); break;
+        case 13: draft_.weather = turn(rooms::Room::weathers(), draft_.weather, step); break;
+        case 14: draft_.shadows = !draft_.shadows; break;
         case 8: {
             const std::string shelf = platform::dataPath("rooms");
             ::mkdir(shelf.c_str(), 0777);
@@ -331,8 +342,9 @@ void App::handleEditor(Button b) {
         if (b == Button::Y && !draft_.props.empty()) propAt_ = (propAt_ + 1) % int(draft_.props.size());
         return;
     }
-    if (side && editRow_ < 8 && editRow_ != 1) changeDraft(editRow_, side);
-    if (b == Button::A) changeDraft(editRow_, 1);
+    const int row = kOrder[size_t(std::clamp(editRow_, 0, kEditRows - 1))];
+    if (side && row != 8 && row != 9 && row != 1) changeDraft(row, side);
+    if (b == Button::A) changeDraft(row, 1);
     if (b == Button::Y && !draft_.id.empty()) exportFolder(platform::dataPath("rooms/" + draft_.id), draft_.id);
 }
 
@@ -348,15 +360,17 @@ void App::drawEditor(float a) {
         drawThumb(draftAt_, kEditStage, 0, a);
     } else {
         drawThumb(draftAt_, kEditStage, 0, a);
-        v.props().update(now_, hourNow_);
-        v.props().draw(canvas_, kEditStage, false, v.light(), a);
+        v.props().update(now_, v.hour(), v.sky());
+        v.props().draw(canvas_, kEditStage, false, v.light(), a, draft_.shadows, 0);
     }
     if (v.live() || v.visible()) drawCharacter(draftAt_, kEditStage, 1, a);
     else if (AvatarView* c = castView(characterOf(draftAt_))) {  // the video is not open: the picture has its shape
         const float h = kEditStage.h * draft_.avatarSize;
         c->draw(canvas_, kEditStage.x + kEditStage.w * draft_.avatarX, kEditStage.y + kEditStage.h * draft_.avatarY + h / 2, h, a);
     }
-    v.props().draw(canvas_, kEditStage, true, v.light(), a);
+    v.props().draw(canvas_, kEditStage, true, v.light(), a, draft_.shadows, v.live() ? v.live()->ambient().side : 0);
+    v.preview(draft_, outside(), hourNow_);
+    v.drawAir(canvas_, draft_, kEditStage, effects(), a);
     if (onThings_ && propAt_ >= 0 && propAt_ < int(draft_.props.size())) {
         const rooms::Prop& p = draft_.props[size_t(propAt_)];
         const float x = kEditStage.x + p.x * kEditStage.w, y = kEditStage.y + p.y * kEditStage.h, h = p.size * kEditStage.h / 2 + 8, r = p.turn * 3.14159f / 180, beat = .65f + .25f * float(std::sin(now_ * 4));
@@ -379,7 +393,7 @@ void App::drawEditor(float a) {
     if (onThings_) {
         const bool some = propAt_ >= 0 && propAt_ < int(draft_.props.size());
         const rooms::Prop p = some ? draft_.props[size_t(propAt_)] : rooms::Prop();
-        static const std::map<std::string, std::pair<const char*, const char*>> names{{"plant", {"Planta", "Plant"}}, {"lamp", {"Lámpara", "Lamp"}}, {"clock", {"Reloj", "Clock"}}, {"picture", {"Cuadro", "Picture"}}, {"candle", {"Vela", "Candle"}}, {"cushion", {"Cojín", "Cushion"}}, {"rug", {"Alfombra", "Rug"}}, {"shelf", {"Estante", "Shelf"}}, {"lights", {"Guirnalda", "Lights"}}, {"mobile", {"Móvil", "Mobile"}}, {"vase", {"Jarrón", "Vase"}}, {"table", {"Mesa", "Table"}},
+        static const std::map<std::string, std::pair<const char*, const char*>> names{{"plant", {"Planta", "Plant"}}, {"lamp", {"Lámpara", "Lamp"}}, {"clock", {"Reloj", "Clock"}}, {"picture", {"Cuadro", "Picture"}}, {"candle", {"Vela", "Candle"}}, {"cushion", {"Cojín", "Cushion"}}, {"rug", {"Alfombra", "Rug"}}, {"shelf", {"Estante", "Shelf"}}, {"lights", {"Guirnalda", "Lights"}}, {"mobile", {"Móvil", "Mobile"}}, {"vase", {"Jarrón", "Vase"}}, {"table", {"Mesa", "Table"}}, {"window", {"Ventana al cielo", "Window to the sky"}}, {"lantern", {"Farolillo", "Lantern"}}, {"neon", {"Neón", "Neon"}}, {"aquarium", {"Acuario", "Aquarium"}}, {"radio", {"Radio", "Radio"}}, {"fountain", {"Fuente", "Fountain"}}, {"weather", {"Cambia el tiempo", "The next weather"}}, {"sound", {"Sonido sí o no", "Sound on or off"}},
             {"still", {"Quieto", "Still"}}, {"sway", {"Se mece", "It sways"}}, {"float", {"Flota", "It floats"}}, {"spin", {"Gira", "It spins"}}, {"pulse", {"Late", "It beats"}}, {"none", {"Nada", "Nothing"}}, {"switch", {"Se enciende", "On and off"}}, {"jump", {"Salta", "It jumps"}}, {"talk", {"Conversar", "Talk"}}, {"wave", {"Saluda", "A greeting"}}};
         auto name = [&](const std::string& k) { auto i = names.find(k); return i == names.end() ? k : std::string(tr(i->second.first, i->second.second)); };
         rows = {{tr("Qué es", "What it is"), p.kind == "image" ? p.file : name(p.kind)}, {tr("Tamaño", "Size"), format("%.0f %%", double(p.size) * 100)}, {tr("Giro", "Turn"), format("%.0f°", double(p.turn))}, {tr("Opacidad", "Opacity"), format("%.0f %%", double(p.alpha) * 100)},
@@ -396,17 +410,31 @@ void App::drawEditor(float a) {
                 {tr("Personaje", "Character"), draftAvatar_.empty() ? draft_.drawnAvatar ? tr("El de siempre", "The usual one") : tr("El del vídeo", "The video's") : c >= 0 ? tr(cast_.packs[size_t(c)].nameEs.c_str(), cast_.packs[size_t(c)].nameEn.c_str()) : draftAvatar_ == "none" ? tr("Nadie", "Nobody") : "Muse"},
                 {tr("Tamaño", "Size"), format("%.0f %%", double(draft_.avatarSize) * 100)}, {tr("Izquierda y derecha", "Left and right"), format("%.0f", double(draft_.avatarX) * 100)}, {tr("Abajo y arriba", "Down and up"), format("%.0f", 100 - double(draft_.avatarY) * 100)},
                 {tr("Ambiente", "Ambience"), sounds[sound]}, {tr("Guardar", "Save"), ""}, {draft_.id.empty() ? tr("Descartar", "Discard") : eraseAsked_ ? tr("¿Borrar de verdad?", "Really delete it?") : tr("Borrar", "Delete"), ""}};
+        static const std::map<std::string, std::pair<const char*, const char*>> says{{"clock", {"La de la hora", "That of the hour"}}, {"warm", {"Cálida", "Warm"}}, {"cool", {"Fría", "Cool"}}, {"dusk", {"Atardecer", "Dusk"}}, {"night", {"Noche", "Night"}}, {"accent", {"Del color de la sala", "The room's colour"}}, {"day", {"Siempre de día", "Always day"}},
+            {"sky", {"El de fuera", "What there is outside"}}, {"rain", {"Lluvia", "Rain"}}, {"snow", {"Nieve", "Snow"}}, {"fog", {"Niebla", "Fog"}}, {"leaves", {"Hojas", "Leaves"}}, {"petals", {"Pétalos", "Petals"}}, {"fireflies", {"Luciérnagas", "Fireflies"}}, {"dust", {"Motas de luz", "Motes of light"}}, {"stars", {"Destellos", "Sparks"}}};
+        auto say1 = [&](const std::string& k, const char* none) { auto i = says.find(k); return i == says.end() ? std::string(none) : std::string(tr(i->second.first, i->second.second)); };
+        rows.push_back({tr("Luz", "Light"), say1(draft_.light, tr("Tal como es", "As it is"))});
+        rows.push_back({tr("Fuerza de la luz", "How much of it"), draft_.light.empty() ? "-" : format("%.0f %%", double(draft_.lightPower) * 100)});
+        rows.push_back({tr("Hora", "Time"), draft_.hours.empty() ? tr("La real", "The real one") : draft_.hours == "dusk" ? tr("Siempre al atardecer", "Always dusk") : draft_.hours == "night" ? tr("Siempre de noche", "Always night") : tr("Siempre de día", "Always day")});
+        rows.push_back({tr("En el aire", "In the air"), say1(draft_.weather, tr("Nada", "Nothing"))});
+        rows.push_back({tr("Sombras de los objetos", "Shadows of the things"), draft_.shadows ? tr("Sí", "On") : "No"});
     }
-    for (int i = 0; i < int(rows.size()); i++) {
+    const int count = int(rows.size()), top = onThings_ ? 0 : std::clamp(editRow_ - kSeenRows + 2, 0, std::max(0, count - kSeenRows));
+    for (int k = 0; k < std::min(kSeenRows, count); k++) {
+        const int at = top + k, i = onThings_ ? at : kOrder[size_t(at)];
         const bool save = !onThings_ && i == 8;
-        const Rect r{846, 96 + float(i) * 56, 394, 50};
+        const Rect r{846, 96 + float(k) * 56, 394, 50};
         canvas_.round(r, 17, (save ? accent_.alpha(.85f) : kPanel).alpha(a), (save ? accent_.alpha(.85f) : kPanel).alpha(a));
-        if (i == editRow_) canvas_.outline(r, 17, 2.2f, kWhite.alpha(.8f * a));
+        if (at == editRow_) focus(r, 17, a);
         const Color ink = save ? Color{.03f, .07f, .12f, a} : !onThings_ && i == 9 ? Color{1, .55f, .58f, a} : kWhite.alpha(a);
         canvas_.text(r.x + 20, r.cy(), rows[size_t(i)].name, Font::Bold, 17, ink);
         if (!onThings_ && i == 2) canvas_.ellipse(r.x + r.w - 34, r.cy(), 13, 13, Color{draft_.r, draft_.g, draft_.b, a}, Color{draft_.r, draft_.g, draft_.b, a});
         else canvas_.text(r.x + r.w - 20, r.cy(), rows[size_t(i)].value, Font::Regular, 16, kMuted.alpha(a), Align::Right, 200);
         taps_.push_back({r, (onThings_ ? kThing : kEdit) + i});
+    }
+    if (count > kSeenRows) {
+        const float track = 10 * 56 - 8, h = track * kSeenRows / float(count);
+        canvas_.round({1246, 97 + (track - h) * float(top) / float(count - kSeenRows), 4, h}, 2, Color{1, 1, 1, .3f * a}, Color{1, 1, 1, .3f * a});
     }
     if (onThings_) {
         button({846, 606, 192, 46}, tr("Añadir", "Add"), kAddThing, true, a);

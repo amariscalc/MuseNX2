@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/lips.h"
 #include "audio/microphone.h"
 #include "audio/output.h"
 #include "audio/vad.h"
@@ -13,14 +14,17 @@
 #include "core/config.h"
 #include "core/events.h"
 #include "core/guard.h"
+#include "core/pace.h"
 #include "diagnostics/checkup.h"
 #include "diagnostics/report.h"
+#include "media/loader.h"
 #include "muse/avatar_sync.h"
 #include "muse/commands.h"
 #include "muse/pairing.h"
 #include "muse/session.h"
 #include "muse/voice_client.h"
 #include "muse/wifi_transport.h"
+#include "network/weather.h"
 #include "platform/platform.h"
 #include "rooms/room.h"
 #include "ui/avatar_view.h"
@@ -70,7 +74,13 @@ public:
     void setCompanion(bool on);
     bool safe() const { return safe_; }
     // How long the main loop may rest after a picture: nobody is there, and nothing moves fast.
-    double rest() const { return config_.sleepFps && !touching_ && !talking_ && !demo_ && (suspended_ || asleep_) ? 1. / config_.sleepFps : 0; }
+    double rest() const;
+    float quality() const;  // of the pixels of a room at full screen: Pace
+    const Pace& pace() const { return pace_; }
+    void setSettingGroup(int group);
+    net::Weather& weather() { return weather_; }
+    void setStarted(double seconds) { startedIn_ = seconds; }  // what it took to get here, before the App
+    std::string doing() const;                                 // in a word or two, for the watchdog and the guard
     muse::VoiceClient& voice() { return voice_; }
     muse::Vault& vault() { return vault_; }
     net::Trust& trust() { return trust_; }
@@ -130,6 +140,8 @@ private:
     float talkLevel() const;
     void updateCompanion(float dt);
     void drawCompanion();
+    void drawThread(float in);
+    static std::string radioKey();  // this version on this firmware: what one could not, another may
     Rect cameraRect() const;
     void mark(const std::string& what);
     void learnFromLastStart();
@@ -210,6 +222,15 @@ private:
     void drawMuse(float alpha);
     void drawWizard();
     void drawStats();
+    void focus(const Rect& r, float radius, float alpha);
+    float effects() const;
+    rooms::Sky outside() const;
+    void updateWeather();
+    void askPlace();
+    void drawAreas(float alpha);
+    void drawLiveThumb(int index, const Rect& r, float alpha);
+    void fling(float speed);
+    std::vector<int> editRows() const;
     void button(const Rect& r, const std::string& text, int id, bool strong, float alpha, bool focus = false);
     void drawDiagnostics(float alpha);
     void drawSettings(float alpha);
@@ -225,6 +246,7 @@ private:
     const Clock& clock_;
     Guard* guard_;
     bool safe_;
+    media::PictureLoader loader_;  // before whatever asks it for a picture
     Canvas canvas_;
     Sky sky_;
     Config config_;
@@ -260,6 +282,8 @@ private:
     diag::Report report_;
     diag::DecoderTest decoderTest_;
     diag::Checkup checkup_;
+    net::Weather weather_;
+    Pace pace_;
 
     Screen screen_ = Screen::Rooms;
     bool intro_ = true, full_ = false, running_ = true, suspended_ = false;
@@ -277,6 +301,19 @@ private:
     int wizard_ = -1, museRow_ = 0, slideFrom_ = -1, slideSide_ = 1;
     double slideAt_ = -10, wizardAt_ = 0, checkMicAt_ = -10, frameWorst_ = 0, frameWindow_ = 0;
     float frameWorstShown_ = 0;
+    Rect focus_;
+    double focusAt_ = -10, startedIn_ = 0, dragTime_ = 0, shelfSince_ = 0;
+    int focusScreen_ = -1, slideDir_ = 1, settingGroup_ = 0, diagPage_ = 0, areaAt_ = 0, shelfWas_ = -1;
+    float dragSpeed_ = 0, lastDragY_ = 0, checkBefore_ = 0, checkAfter_ = 0;
+    bool checkRang_ = false, firstSeen_ = false;
+    std::vector<int> settingRows_;  // of the group that shows, by their numbers in changeSetting()
+    struct Live {
+        SDL_Texture* texture = nullptr;
+        double at = -100;
+    };
+    std::map<std::string, Live> liveThumbs_;  // the drawn rooms, small: one is painted again in each picture, not all
+    double liveThumbAt_ = -1;
+    std::map<std::string, media::PictureLoader::Ticket> previewsComing_;
     bool checking_ = false, checkMic_ = false, forgetAsked_ = false;
     uint32_t promptBefore_ = 0, promptPress_ = 0;
     float fullAt_ = 0, scroll_ = 0, fps_ = 60;
@@ -292,6 +329,13 @@ private:
     double systemAt_ = -10, reportAt_ = -10;
     // Talking.
     static constexpr size_t kBars = 28;
+    std::vector<int16_t> before_;  // the last that the microphone has heard, clean
+    std::string lastThread_;       // the last conversation, which goes on if it is soon
+    double lastTalkAt_ = -1e9, heldAt_ = -10, noisyFor_ = 0, bargedAt_ = -10, moodShown_ = -10;
+    size_t moodAt_ = 0;
+    float likely_ = 0, threadAt_ = 0, threadLevel_ = 0;
+    bool talkedBefore_ = false;
+    audio::Lips lips_;
     bool talking_ = false, muted_ = false, micFailed_ = false, replying_ = false, holdButton_ = false, holdTouch_ = false;
     std::vector<int16_t> heard_, clean_;
     std::string caption_, wrapped_;

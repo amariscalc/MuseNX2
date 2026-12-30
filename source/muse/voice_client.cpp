@@ -47,6 +47,7 @@ bool VoiceClient::start(const Options& options) {
         info_ = Info();
         info_.state = State::Connecting;
         mic_.clear();
+        said_.clear();
         news_.clear();
     }
     voice_.clear();
@@ -65,6 +66,13 @@ bool VoiceClient::start(const Options& options) {
 
 void VoiceClient::hangUp() { hang_ = true; }
 void VoiceClient::interrupt() { interrupt_ = true; }
+void VoiceClient::interrupt(const int16_t* said, size_t count) {
+    {
+        Lock lock(mutex_);
+        said_.assign(said, said + std::min(count, kMostMic));
+    }
+    interrupt_ = true;
+}
 
 void VoiceClient::hear(const int16_t* samples, size_t count) {
     Lock lock(mutex_);
@@ -108,8 +116,9 @@ bool VoiceClient::wait(double seconds) {
 
 void VoiceClient::run() {
     began_ = net::monotonic();
-    std::string thread, next;
+    std::string thread = options_.thread, next;
     for (int failed = 0;;) {
+        if (failed && !info().calls) thread.clear();  // Muse may not have that conversation any more: a new one
         const double at = net::monotonic();
         note([](Info& i) { i.state = State::Connecting; });
         const Outcome o = call(thread, next);
@@ -314,7 +323,12 @@ VoiceClient::Outcome VoiceClient::call(const std::string& thread, std::string& n
                         answered = true;
                     }
                     note([&](Info& i) { i.received += e.pcm.size(); });
-                    if (!voice_.push(e.pcm.data(), e.pcm.size())) return goodbyeAnd(End::Lost, "more sound than it can keep");
+                    // After a stop of the network a long reply comes all at once: it waits for its place.
+                    for (const double most = now + audio::Voice::kRoom; !voice_.push(e.pcm.data(), e.pcm.size());) {
+                        if (hang_ || interrupt_) break;
+                        if (net::monotonic() > most) return goodbyeAnd(End::Lost, "more sound than it can keep");
+                        SDL_Delay(20);
+                    }
                     break;
                 case Kind::Flush: voice_.clear(); break;
                 case Kind::Done: voice_.finish(); [[fallthrough]];
@@ -344,7 +358,12 @@ VoiceClient::Outcome VoiceClient::call(const std::string& thread, std::string& n
             voice_.clear();
             gateUntil = 0;
             activity_ = now;
-            note([](Info& i) { i.gated = false; });
+            {
+                Lock lock(mutex_);
+                info_.gated = false;
+                mic_.insert(mic_.begin(), said_.begin(), said_.end());
+                said_.clear();
+            }
             if (!cancel.empty() && !send(cancel)) return step("the call was cut"), Outcome::Again;
         }
         if (!protocol.ready() || !taken) continue;

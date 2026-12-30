@@ -27,6 +27,7 @@ public:
         double outputLatency = .05, inputLatency = .03;  // of the devices
         double ready = 35, endCall = 5;
         double offline = 60;                            // seconds that it waits for a network that went away
+        std::string thread;                             // goes on with this conversation, if Muse still has it
         int tries = 3;                                  // calls again, one after another, before it gives up
     };
     struct Info {
@@ -49,6 +50,8 @@ public:
     bool start(const Options& options);  // false while there is another
     void hangUp();                       // says goodbye to Muse in the background; State::Off tells when it is done
     void interrupt();                    // cuts Muse off
+    // The user speaks over Muse: it is cut off, and what they had already said goes first.
+    void interrupt(const int16_t* said, size_t count);
     void setOnline(bool online) { online_ = online; }  // whether there is a network: with none, it waits to call again
     void setSilent(bool silent) { silent_ = silent; }  // sends silence and not the microphone: muted, or push-to-talk
     void hear(const int16_t* samples, size_t count);   // 24 kHz, mono
@@ -79,7 +82,7 @@ private:
     SDL_Thread* thread_ = nullptr;
     std::atomic<bool> running_{false}, hang_{false}, silent_{false}, interrupt_{false}, online_{true};
     mutable Mutex mutex_;
-    std::vector<int16_t> mic_;       // under mutex_
+    std::vector<int16_t> mic_, said_;  // under mutex_
     std::deque<VoiceEvent> news_;    // under mutex_
     Info info_;                      // under mutex_
     NoiseLink link_;                 // the thread's, with all below

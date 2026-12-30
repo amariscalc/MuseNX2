@@ -15,7 +15,7 @@ struct Config {
     bool intro = true;
     bool movingSky = true;
     bool sound = true;
-    bool stats = false;      // the player's figures over the full screen
+    int monitor = 0;         // over the full screen: 0 nothing, 1 the pace, 2 everything
     bool setupDone = false;  // the first-run assistant
     int volume = 80;         // 0 to 100
     int voiceVolume = 100;   // of Muse alone
@@ -31,7 +31,14 @@ struct Config {
     bool museSeen = false;           // the account's Muse has come once, and was put in its place
     bool companion = false;          // it opens in it
     bool companionListens = false;   // in it, a voice may begin a conversation: the microphone is open meanwhile
-    bool consoleRadio = false;       // pairing tries the console's own Bluetooth first (experimental)
+    enum class Radio { Automatic, Console, Bridge } radio = Radio::Automatic;  // who lends the Bluetooth to pair
+    std::string radioRefused;        // the version and firmware whose own radio could not: Automatic does not insist
+    bool bargeIn = true;             // speaking over Muse stops it
+    enum class Quiet { Automatic, On, Off } quiet = Quiet::Automatic;  // lowers the steady noise of the microphone
+    enum class Pace { Automatic, Quality, Saver } pace = Pace::Automatic;
+    bool weather = false;            // the sky of the rooms is that of `place`
+    std::string place;               // a town, and where Open-Meteo says that it is
+    float latitude = 0, longitude = 0;
     bool demo = false;               // without an account, X plays a demonstration that says that it is one
     int hush = 45;                   // seconds with nobody speaking before it hangs up
     int longest = 15;                // minutes of a conversation without a pause

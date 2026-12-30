@@ -4,6 +4,7 @@
 #include "core/guard.h"
 #include "core/log.h"
 #include "core/version.h"
+#include "core/watchdog.h"
 #include "platform/platform.h"
 #include "ui/app.h"
 
@@ -20,6 +21,7 @@ int fail(const char* what) {
 
 int main(int, char**) {
     using namespace mnx;
+    const Uint64 born = SDL_GetPerformanceCounter();
     const bool assets = platform::init();
     Guard guard;
     guard.begin(platform::dataPath(""), platform::dataPath("musenx2.log"), MUSENX2_VERSION);  // before the log begins again
@@ -37,10 +39,18 @@ int main(int, char**) {
     {
         SystemClock clock;
         ui::InputReader reader;
+        const double before = double(SDL_GetPerformanceCounter() - born) / double(SDL_GetPerformanceFrequency());
         ui::App app(renderer, clock, nullptr, guard.safe() ? nullptr : audio::makeCaptureDevice(), true, &guard);
+        app.setStarted(before);
+        Watchdog watch;
         for (int n = 0;; n++) {
             const double began = clock.now();
-            if (!app.frame(reader.read(1920, 1080))) break;
+            const ui::Input input = reader.read(1920, 1080);
+            if (input.hidden) watch.rest(true);
+            if (input.shown) watch.rest(false);
+            if (!app.frame(input)) break;
+            watch.beat();
+            if (n % 30 == 0) watch.doing(app.doing());
             if (n % 120 == 0) app.setPads(reader.pads());
             // Asleep, it draws less often: the battery lasts longer. A finger or a button is seen within one of these.
             const double left = app.rest() - (clock.now() - began);

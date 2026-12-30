@@ -14,6 +14,10 @@ public:
     void begin(const std::string& folder, const std::string& log, const std::string& version);
     void step(const std::string& what);  // before it: "decoder", "radio: service"... From any thread
     void passed();                       // it is over, and it went well
+    // What the user is doing, once it is steady: it is told if the program did not close by itself. It is no accusation:
+    // turning the console off leaves the same.
+    void doing(const std::string& what);
+    const std::string& lastDoing() const { return lastDoing_; }
     void steady();                       // it has worked for a while: what comes after is not a bad start
     void end();                          // it closes as it should
     void nextSafe();                     // the user asks for it
@@ -28,7 +32,7 @@ public:
 private:
     void write(const std::string& state, const std::string& what);
     std::string path_, version_, lastStep_, lastVersion_;
-    std::string state_ = "starting";
+    std::string state_ = "starting", doing_, lastDoing_;
     int bad_ = 0;
     bool safe_ = false, asked_ = false;
     Mutex mutex_;

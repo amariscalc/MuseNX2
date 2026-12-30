@@ -146,6 +146,17 @@ void App::handleLibrary(Button b) {
 
 void App::drawThumb(int i, const Rect& r, float radius, float a) {
     RoomView& v = *views_[size_t(i)];
+    if (screen_ == Screen::Library && !editing_) {
+        const auto list = shelf();
+        const bool chosen = shelfAt_ < int(list.size()) && list[size_t(shelfAt_)] == i;
+        if (chosen && now_ - shelfSince_ > .45 && v.visible()) {  // the one under the mark is the room itself, small
+            v.draw(canvas_, r, v.live() ? 0 : radius, 1, a);
+            drawCharacter(i, r, 1, a);
+            v.drawFront(canvas_, r, 1, a);
+            return v.drawAir(canvas_, v.room(), r, effects() * .5f, a);
+        }
+        if (v.live()) return drawLiveThumb(i, r, a);
+    }
     if (v.live()) {
         v.setPlaying(true);
         v.update(renderer_);
@@ -156,6 +167,34 @@ void App::drawThumb(int i, const Rect& r, float radius, float a) {
     if (!t) return drawIndicator(canvas_, r.cx(), r.cy(), 9, {v.room().r, v.room().g, v.room().b, .5f, 1, 0}, avatar::State::Connecting, now_, a);
     const float video = float(t->width()) / float(t->height()), place = r.w / r.h;
     canvas_.image(t->get(), r, radius, video > place ? Rect{(1 - place / video) / 2, 0, place / video, 1} : Rect{0, (1 - video / place) / 2, 1, video / place}, a);
+}
+
+// A drawn room has a thousand shapes: small and not chosen, it is a picture of itself, painted again now and then.
+void App::drawLiveThumb(int i, const Rect& r, float a) {
+    RoomView& v = *views_[size_t(i)];
+    Live& t = liveThumbs_[v.room().id];
+    if (now_ - t.at > (t.texture ? 4 : 0) && liveThumbAt_ != now_) {
+        liveThumbAt_ = now_;
+        if (!t.texture && SDL_RenderTargetSupported(renderer_)) {
+            t.texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, 480, 270);
+            if (t.texture) SDL_SetTextureScaleMode(t.texture, SDL_ScaleModeLinear);
+        }
+        const bool was = v.playing();
+        v.setPlaying(true);
+        v.update(renderer_);
+        v.setPlaying(was);
+        if (!t.texture) return v.draw(canvas_, r, 0, 1, a);
+        if (canvas_.into(t.texture, 480.f / 1280)) {
+            const Rect whole{0, 0, 1280, 720};
+            v.draw(canvas_, whole, 0, 1, 1);
+            drawCharacter(i, whole, 1, 1);
+            v.drawFront(canvas_, whole, 1, 1);
+            v.drawAir(canvas_, v.room(), whole, .5f, 1);
+            canvas_.back();
+            t.at = now_;
+        }
+    }
+    if (t.texture && t.at > 0) canvas_.image(t.texture, r, 14, {0, 0, 1, 1}, a);
 }
 
 void App::drawLibrary(float a) {
@@ -181,7 +220,8 @@ void App::drawLibrary(float a) {
         const Rect r{44 + float(k % kAcross) * 300, 156 + float(k / kAcross) * 246, 290, 163};
         canvas_.round(r, 0, Color{.05f, .08f, .15f, a}, Color{.04f, .06f, .12f, a});
         drawThumb(i, r, views_[size_t(i)]->live() ? 0 : 14, a);
-        canvas_.outline({r.x - 2, r.y - 2, r.w + 4, r.h + 4}, 14, at == shelfAt_ ? 3 : 1.2f, at == shelfAt_ ? Color{room.r, room.g, room.b, a} : Color{1, 1, 1, .16f * a});
+        canvas_.outline({r.x - 1, r.y - 1, r.w + 2, r.h + 2}, 14, 1.2f, Color{1, 1, 1, .16f * a});
+        if (at == shelfAt_) focus(r, 14, a);
         canvas_.text(r.x + 4, r.y + r.h + 22, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 18, kWhite.alpha(a), Align::Left, 250);
         const std::string who = characterOf(i);
         const int c = cast_.find(who);

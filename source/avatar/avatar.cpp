@@ -5,7 +5,8 @@
 
 namespace mnx::avatar {
 namespace {
-constexpr double kBlend = 0.45;
+// How long each state takes to come in: attention is quick, and calm and parting are slow.
+constexpr double kBlend[kStates] = {.80, .32, .60, .26, .50, 1.6, .40};
 
 // The clips' names are MuseRooms' (its docs/rooms.md): loop, connect, listen, think, speak and sleep.
 const std::array<Behaviour, kStates> kDefaults = {{
@@ -115,11 +116,11 @@ void Machine::endPreview() {
 
 Look Machine::look() const {
     const Behaviour& b = behaviour(state_);
-    float v = float(std::clamp(secondsInState() / kBlend, 0., 1.));
+    float v = float(std::clamp(secondsInState() / kBlend[size_t(state_)], 0., 1.));
     v = v * v * (3 - 2 * v);
     return {mix(from_.r, b.r, v),           mix(from_.g, b.g, v),
             mix(from_.b, b.b, v),           mix(from_.energy, b.energy, v),
             mix(from_.openness, b.openness, v), mix(from_.voice, b.followsVoice ? level_ : 0.f, v),
-            b.followsVoice ? bands_[0] : 0, b.followsVoice ? bands_[1] : 0, b.followsVoice ? bands_[2] : 0};
+            mix(from_.low, b.followsVoice ? bands_[0] : 0.f, v), mix(from_.mid, b.followsVoice ? bands_[1] : 0.f, v), mix(from_.high, b.followsVoice ? bands_[2] : 0.f, v)};
 }
 }  // namespace mnx::avatar

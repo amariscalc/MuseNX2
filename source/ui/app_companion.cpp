@@ -29,6 +29,7 @@ void App::setCompanion(bool on) {
     if (on) {
         if (!full_) openRoom(selected_);
         hudAt_ = -10;
+        talkedBefore_ = talking_;
         // Coming in is asking to talk, if there is somebody to talk to.
         if (!talking_ && vault_.has() && network_.up) toggleTalk();
         else if (!vault_.has() && config_.demo && !demo_) toggleDemo();
@@ -36,7 +37,8 @@ void App::setCompanion(bool on) {
     } else {
         if (listening_) microphone_.stop();
         listening_ = false;
-        if (talking_) voice_.hangUp();
+        if (talking_ && !talkedBefore_) voice_.hangUp();  // the one that was going on goes on
+        hudAt_ = now_;
         if (demo_) toggleDemo();
     }
 }
@@ -75,6 +77,8 @@ void App::updateCompanion(float dt) {
         listening_ = microphone_.start() == Mic::Recording;
         listenFailed_ = !listening_;
         vad_.reset();
+        echo_.reset();
+        likely_ = 0;
         saidAt_ = -1;
     } else if (!may && listening_) {
         if (!talking_) microphone_.stop();
@@ -87,7 +91,11 @@ void App::updateCompanion(float dt) {
         vad_.add(heard_.data(), heard_.size(), audio::Microphone::kRate);
     }
     // Its own room's sound and Muse's last words are not somebody calling.
-    if (!vad_.voice() || output_.voice().speaking()) saidAt_ = -1;
+    // A knock or a fan is loud and is not a voice: what SpeexDSP hears in it says so.
+    clean_.clear();
+    if (!heard_.empty()) echo_.clean(heard_.data(), heard_.size(), clean_);
+    likely_ += (echo_.voiceChance() - likely_) * (1 - std::exp(-dt * 9));
+    if (!vad_.voice() || likely_ < .32f || output_.voice().speaking()) saidAt_ = -1;
     else if (saidAt_ < 0) saidAt_ = now_;
     else if (now_ - saidAt_ > kSaid) {
         logf("companion: a voice calls");
@@ -122,14 +130,36 @@ void App::drawCompanion() {
         canvas_.round(r, 15, Color{1, .78f, .30f, .92f}, Color{1, .68f, .26f, .92f});
         canvas_.text(r.cx(), r.cy(), tr("DEMOSTRACIÓN, no es Muse", "DEMONSTRATION, not Muse"), Font::Bold, 13, Color{.10f, .06f, .02f, 1}, Align::Center);
     }
-    // What goes wrong is said with a small light and not with a panel.
-    const avatar::State s = avatar_.state();
-    if (talking_ && voice_.info().state == muse::VoiceClient::State::Connecting) drawIndicator(canvas_, 640, 690, 9, avatar_.look(), s, now_, .8f * in);
+    drawThread(in);
     const float a = clamp01(float(kChip - (now_ - chipAt_)) / .4f);
     if (a <= 0) return;
     const Rect out{30, 26, 156, 46}, talk{200, 26, 176, 46};
     button(out, tr("B  Salir", "B  Leave"), kCompanionOut, false, a);
     if (vault_.has() || config_.demo) button(talk, talking_ || demo_ ? tr("X  Terminar", "X  End") : tr("X  Hablar", "X  Talk"), kTalk, true, a);
+}
+
+// What the conversation is doing, in a thread of light at the foot of the screen: it opens with the voice of who speaks,
+// a light goes along it while Muse thinks or the call is on its way, and it is not there when nobody talks.
+void App::drawThread(float in) {
+    const avatar::State s = avatar_.state();
+    const bool waits = talking_ && voice_.info().state == muse::VoiceClient::State::Connecting, talks = talking_ || demo_;
+    threadAt_ += ((talks || listening_ ? 1.f : 0.f) - threadAt_) * .12f;
+    const float a = threadAt_ * in;
+    if (a < .02f) return;
+    const avatar::Look look = avatar_.look();
+    const Color tone{look.r, look.g, look.b, 1};
+    const float level = demo_ ? clamp01(output_.voice().level() * 3) : talkLevel(), y = 706;
+    threadLevel_ += (level - threadLevel_) * (level > threadLevel_ ? .4f : .12f);
+    const float half = talks ? 70 + 190 * threadLevel_ : 26;
+    std::vector<SDL_FPoint> left{{640, y}, {640 - half, y}}, right{{640, y}, {640 + half, y}};
+    const float w = 3 + 2.5f * threadLevel_, calm = talks ? .85f : .35f;
+    canvas_.glow(640, y, half * 1.1f, 16 + 22 * threadLevel_, tone.alpha(.38f * a * calm));
+    for (const auto& side : {left, right}) canvas_.stroke(side, w, mix(tone, kWhite, .35f).alpha(a * calm), tone.alpha(0));
+    if (waits || s == avatar::State::Thinking) {
+        const float go = float(std::fmod(now_ * .55, 2.)), x = 640 + (go < 1 ? ease(go) * 2 - 1 : 1 - ease(go - 1) * 2) * 66;
+        canvas_.glow(x, y, 20, 12, tone.alpha(.9f * a));
+        canvas_.ellipse(x, y, 4, 4, kWhite.alpha(a), kWhite.alpha(a));
+    }
 }
 
 // ---- A start that went wrong ---------------------------------------------------------------------------------------
@@ -145,8 +175,8 @@ void App::learnFromLastStart() {
     if (guard_->crashed()) {
         logf("the last time it ended in the middle of: %s", where.c_str());
         report_.set("last_run", diag::Status::Error, "stopped at \"" + where + "\", version " + guard_->lastVersion() + ", " + std::to_string(guard_->badStarts()) + " bad starts in a row; see musenx2.log.previous");
-        if (where.rfind("radio: ", 0) == 0 && config_.consoleRadio) {
-            config_.consoleRadio = false;
+        if (where.rfind("radio: ", 0) == 0 && config_.radio != Config::Radio::Bridge) {
+            config_.radio = Config::Radio::Bridge;
             saveConfig();
             say(tr("La radio de la consola se quedó parada: queda apagada", "The console's radio got stuck: it is now off"));
         } else if (where.rfind("decoder", 0) == 0 && (config_.decoder == DecoderChoice::Hardware || !config_.hardwareProved.empty())) {
@@ -158,7 +188,9 @@ void App::learnFromLastStart() {
             say(tr("La última vez se cerró de golpe. Mira Diagnóstico", "It closed suddenly the last time. See Diagnostics"));
         }
     } else {
-        report_.set("last_run", diag::Status::Available, "it closed as it should");
+        // Closed from HOME, by turning the console off, or by itself without a word: it is not known which.
+        const std::string& was = guard_->lastDoing();
+        report_.set("last_run", diag::Status::Available, was.empty() ? "it closed as it should" : "it was closed from outside, in: " + was);
     }
     report_.set("safe_mode", safe_ ? diag::Status::Pending : diag::Status::Available, safe_ ? "on: FFmpeg, one video, no microphone, no files of the user, no radio" : "off");
     if (safe_) say(tr("Modo seguro: solo lo esencial", "Safe mode: only the essential"));

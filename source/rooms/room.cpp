@@ -27,6 +27,15 @@ float number(const Ini& ini, const char* key, float fallback, float low, float h
 std::string where(const std::string& path, const std::string& file) { return file[0] == '=' ? file.substr(1) : path + "/" + file; }
 }  // namespace
 
+const std::vector<std::string>& Room::lights() {
+    static const std::vector<std::string> all{"", "clock", "warm", "cool", "dusk", "night", "accent"};
+    return all;
+}
+const std::vector<std::string>& Room::weathers() {
+    static const std::vector<std::string> all{"", "sky", "rain", "snow", "fog", "leaves", "petals", "fireflies", "dust", "stars"};
+    return all;
+}
+
 bool isNight(int hour) { return hour >= 18 || hour < 6; }
 
 std::string Room::clip(const std::string& name, bool night) const {
@@ -97,6 +106,13 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
         out.b = float(b) / 255;
     }
     out.props = loadProps(folder);
+    auto one = [&](const char* key, const std::vector<std::string>& known) {
+        const std::string v = ini.get(key);
+        return std::find(known.begin(), known.end(), v) != known.end() ? v : "";
+    };
+    out.light = one("light", Room::lights()), out.weather = one("weather", Room::weathers()), out.hours = one("hours", {"day", "dusk", "night"});
+    out.lightPower = number(ini, "light_power", out.lightPower, 0, 1);
+    out.shadows = ini.getBool("shadows", false);
     out.drawnAvatar = ini.get("avatar") == "drawn";
     out.avatarX = number(ini, "avatar_x", out.avatarX, 0, 1);
     out.avatarY = number(ini, "avatar_y", out.avatarY, 0, 1);
@@ -115,6 +131,8 @@ bool saveRoom(const std::string& folder, const Room& r) {
     ini.set("ambience", r.ambience);
     std::snprintf(text, sizeof text, "#%02X%02X%02X", int(r.r * 255 + .5f), int(r.g * 255 + .5f), int(r.b * 255 + .5f));
     ini.set("accent", text);
+    ini.set("light", r.light), ini.set("weather", r.weather), ini.set("hours", r.hours), ini.set("shadows", r.shadows ? "1" : "0");
+    real("light_power", r.lightPower);
     ini.set("avatar", r.drawnAvatar ? "drawn" : "");
     real("avatar_x", r.avatarX), real("avatar_y", r.avatarY), real("avatar_size", r.avatarSize);
     return ini.save(folder + "/room.ini") && saveProps(folder, r.props);

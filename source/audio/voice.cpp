@@ -1,6 +1,8 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "audio/voice.h"
 
+#include <SDL2/SDL_timer.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -53,11 +55,14 @@ void Voice::clear() {
     level_ = 0;
     mouth_ = {};
     reader_.clear();
+    for (Said& s : said_) s = {};
     sounding_ = ended_ = dry_ = false;
 }
 
 size_t Voice::mix(int16_t* out, size_t frames) {
     Lock lock(mutex_);
+    out_ += int64_t(frames);
+    mixedAt_ = SDL_GetPerformanceCounter();
     const size_t ready = ring_.available();
     if (!sounding_) {
         level_ = 0;
@@ -88,7 +93,12 @@ size_t Voice::mix(int16_t* out, size_t frames) {
         sum += double(block_[i]) * block_[i];
         for (size_t c = 0; c < 2; c++) out[i * 2 + c] = int16_t(std::clamp(int(out[i * 2 + c]) + block_[i], -32768, 32767));
     }
-    mouth_ = reader_.read(block_.data(), n);
+    for (size_t at = 0; at < n; at += 480) {
+        const size_t part = std::min<size_t>(480, n - at);
+        mouth_ = reader_.read(&block_[at], part);
+        said_[saidAt_++ % kSaid] = {out_ - int64_t(frames) + int64_t(at + part), mouth_};
+    }
+    if (!n) mouth_ = {};
     level_ = n ? float(std::sqrt(sum / double(n)) / 32768) : 0;
     return n;
 }
@@ -97,6 +107,15 @@ bool Voice::speaking() const { Lock lock(mutex_); return sounding_; }
 bool Voice::audible() const { Lock lock(mutex_); return heard_ < loudUntil_; }
 double Voice::waiting() const { Lock lock(mutex_); return double(ring_.available()) / kOut; }
 double Voice::wait() const { Lock lock(mutex_); return wait_; }
+Mouth Voice::mouthHeard(double latency) const {
+    Lock lock(mutex_);
+    const double since = double(SDL_GetPerformanceCounter() - mixedAt_) / double(SDL_GetPerformanceFrequency());
+    const int64_t now = out_ - int64_t((latency - std::min(since, .1)) * kOut);
+    const Said* best = nullptr;
+    for (const Said& s : said_)
+        if (s.at && s.at <= now + 480 && s.at > now - 960 && (!best || s.at > best->at)) best = &s;
+    return best ? best->mouth : Mouth{};
+}
 Mouth Voice::mouth() const { Lock lock(mutex_); return mouth_; }
 float Voice::level() const { Lock lock(mutex_); return level_; }
 uint64_t Voice::gaps() const { Lock lock(mutex_); return gaps_; }

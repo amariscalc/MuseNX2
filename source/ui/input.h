@@ -40,7 +40,9 @@ private:
     void addPads();
     std::vector<SDL_Joystick*> pads_;
     int stick_[2] = {};
-    Uint64 repeatAt_ = 0;
+    void hold(Button b, bool down);
+    Uint64 repeatAt_ = 0, padAt_ = 0;
+    int repeats_ = 0, held_ = -1;  // the arrow of the cross that is down
     SDL_FingerID finger_ = -1, second_ = -1;
     SDL_FPoint at_[2] = {};
 };

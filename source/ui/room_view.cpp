@@ -83,10 +83,10 @@ void RoomView::setPlaying(bool playing) {
 }
 
 void RoomView::update(SDL_Renderer* renderer) {
-    if (playing_) props_.update(clock_.now(), hour_);
+    if (playing_) props_.update(clock_.now(), hour_, sky_), air_.update(clock_.now(), hour_, sky_);
     if (live_) return playing_ ? live_->update(clock_.now(), hour_) : void();
     for (auto& [file, t] : tracks_)
-        if (t->player->update()) t->texture.upload(renderer, *t->player->current());
+        if (t->player->update()) t->texture.upload(renderer, *t->player->current()), t->player->uploaded();
     // The next video comes in only when its first picture is there. One that fails leaves the room as it was.
     if (wanted_ && wanted_ != shown_ && wanted_->texture.get()) {
         before_ = shown_;
@@ -130,10 +130,52 @@ struct Inside {  // nothing of a room is seen out of its place
 Color dim(Color c, float l) { return {c.r * l, c.g * l, c.b * l, 1}; }
 }  // namespace
 
+void RoomView::setSky(const rooms::Sky& sky) {
+    using K = rooms::Sky::Kind;
+    given_ = sky;
+    sky_ = {};
+    if (room_.weather == "sky") sky_ = sky;
+    else if (room_.weather == "rain" || room_.weather == "snow" || room_.weather == "fog") sky_.kind = room_.weather == "rain" ? K::Rain : room_.weather == "snow" ? K::Snow : K::Fog, sky_.much = .7f;
+    if (asked_ >= 0) sky_.kind = K(asked_), sky_.much = asked_ ? .8f : 0;
+    // A scene hears of a change, and not of each picture: a finger on its window has the last word.
+    if (live_ && (!room_.weather.empty() || asked_ >= 0) && told_ != int(sky_.kind)) told_ = int(sky_.kind), scenic_ = live_->setSky(sky_);
+}
+
+void RoomView::preview(const rooms::Room& draft, const rooms::Sky& sky, double hour) {
+    using K = rooms::Sky::Kind;
+    hour_ = draft.hour(hour);
+    sky_ = draft.weather == "sky" ? sky : rooms::Sky();
+    if (draft.weather == "rain" || draft.weather == "snow" || draft.weather == "fog") sky_.kind = draft.weather == "rain" ? K::Rain : draft.weather == "snow" ? K::Snow : K::Fog, sky_.much = .7f;
+    if (live_) {
+        live_->update(clock_.now(), hour_);
+        if (told_ != int(sky_.kind)) told_ = int(sky_.kind), scenic_ = live_->setSky(sky_);
+    }
+    air_.update(clock_.now(), hour_, sky_);
+}
+
+void RoomView::nextWeather() {
+    using K = rooms::Sky::Kind;
+    const K all[] = {K::Clear, K::Rain, K::Storm, K::Snow, K::Fog};
+    int at = 0;
+    for (int i = 0; i < 5; i++)
+        if (sky_.kind == all[i]) at = i;
+    asked_ = int(all[(at + 1) % 5]);
+    setSky(given_);
+}
+
+void RoomView::drawAir(Canvas& canvas, const rooms::Room& room, const Rect& r, float effects, float alpha) {
+    if (!Atmosphere::wanted(room) && asked_ < 0) return;
+    rooms::Room as = room;
+    if (live_ && as.light == "clock") as.light.clear();  // a drawn room has that light already
+    if (asked_ >= 0) as.weather = "sky";
+    const Rect whole = all(r);
+    air_.draw(canvas, as, whole, r, as.light.empty() ? std::vector<Atmosphere::Lamp>() : props_.lamps(whole), !scenic_ && !props_.window(), effects, alpha);
+}
+
 void RoomView::drawFront(Canvas& canvas, const Rect& r, float l, float alpha) {
     if (props_.props().empty()) return;
     Inside inside(canvas, r);
-    props_.draw(canvas, all(r), true, dim(light(), l), alpha);
+    props_.draw(canvas, all(r), true, dim(light(), l), alpha, room_.shadows, live_ ? live_->ambient().side : 0);
 }
 
 void RoomView::draw(Canvas& canvas, const Rect& r, float radius, float light, float alpha) {
@@ -145,7 +187,7 @@ void RoomView::draw(Canvas& canvas, const Rect& r, float radius, float light, fl
         ~Behind() {
             if (v.props_.props().empty() || !v.visible()) return;
             Inside inside(c, r);
-            v.props_.draw(c, v.all(r), false, dim(v.light(), l), a);
+            v.props_.draw(c, v.all(r), false, dim(v.light(), l), a, v.room_.shadows, v.live_ ? v.live_->ambient().side : 0);
         }
     } behind{*this, canvas, r, light, alpha};
     if (live_) return live_->draw(canvas, r, radius, light, alpha);

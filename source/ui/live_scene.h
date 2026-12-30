@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "rooms/sky.h"
 #include "ui/canvas.h"
 
 namespace mnx::ui {
@@ -21,6 +22,8 @@ public:
         float side = 0;
     };
     virtual Light ambient() const { return {}; }
+    // The weather outside: rooms::Sky. True when it has a window, or is out of doors, and shows it by itself.
+    virtual bool setSky(const rooms::Sky&) { return false; }
     virtual void setAccent(Color) {}  // the room's own colour, for the scenes that are painted with it
     // A finger at (u, v), 0 to 1. The name of what it touched, or empty.
     virtual std::string touch(float u, float v) = 0;

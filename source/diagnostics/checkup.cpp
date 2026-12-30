@@ -1,7 +1,9 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "diagnostics/checkup.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 
 #include "core/log.h"
 #include "muse/api.h"
@@ -46,6 +48,30 @@ void Checkup::stop() {
     thread_ = nullptr;
 }
 
+// Writes four megabytes that cannot be guessed, reads them again and compares.
+void Checkup::card() {
+    constexpr size_t kBlock = 256 * 1024, kBlocks = 16;
+    std::vector<uint32_t> out(kBlock / 4), in(kBlock / 4);
+    auto fill = [&](uint32_t seed) { for (uint32_t& v : out) v = seed = seed * 1664525u + 1013904223u; };
+    const double t0 = clock_.now();
+    bool ok = true;
+    FILE* f = std::fopen(scratch.c_str(), "wb");
+    for (uint32_t k = 0; f && ok && k < kBlocks && !stop_; k++) fill(k + 1), ok = std::fwrite(out.data(), 1, kBlock, f) == kBlock;
+    ok = f && std::fclose(f) == 0 && ok;
+    const double t1 = clock_.now();
+    f = ok ? std::fopen(scratch.c_str(), "rb") : nullptr;
+    for (uint32_t k = 0; f && ok && k < kBlocks && !stop_; k++) fill(k + 1), ok = std::fread(in.data(), 1, kBlock, f) == kBlock && in == out;
+    if (f) std::fclose(f);
+    const double t2 = clock_.now();
+    std::remove(scratch.c_str());
+    const int64_t left = platform::freeSpace();
+    const bool room = left < 0 || left > 64ll << 20;
+    char text[160];
+    if (ok) std::snprintf(text, sizeof text, "writes %.0f MB/s, reads %.0f MB/s, %.1f GB free", 4 / std::max(.001, t1 - t0), 4 / std::max(.001, t2 - t1), double(std::max<int64_t>(0, left)) / 1073741824);
+    else std::snprintf(text, sizeof text, "what was written is not what was read");
+    if (!stop_) add("card_speed", ok && room ? Status::Available : Status::Error, text);
+}
+
 void Checkup::run() {
     char text[256];
     if (!partial.empty()) std::remove(partial.c_str());
@@ -86,6 +112,15 @@ void Checkup::run() {
         for (const Item& i : bluetooth.items()) add(i.id, i.status, i.detail);
         done_++;
     }
+    if (!stop_ && radio) {
+        step("radio: rehearsal");
+        std::string how;
+        const bool ok = radio(how);
+        add("ble_server", ok ? Status::Available : Status::Error, how);
+    }
+    done_++;
+    if (!stop_ && !scratch.empty()) step("check: card"), card();
+    done_++;
     for (int hardware = 0; hardware < 2 && !stop_; hardware++, done_++) {
         const char* id = hardware ? "decoder_hw" : "decoder_sw";
         media::Clip::DecoderFactory factory;

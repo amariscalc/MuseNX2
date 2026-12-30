@@ -8,6 +8,7 @@
 #include "avatar/pack.h"
 #include "avatar/rig.h"
 #include "core/clock.h"
+#include "media/loader.h"
 #include "media/player.h"
 #include "ui/canvas.h"
 
@@ -60,11 +61,13 @@ private:
         bool failed = false, sharp = false;  // sharp: it has an edge of its own, and can throw its shape as a shadow
         Rect box{0, 0, 1, 1};                // what is not empty, 0 to 1
         size_t bytes = 0;
+        std::vector<media::PictureLoader::Ticket> coming;
     };
     Clip* clip(const std::string& name, SDL_Renderer* renderer);
     bool drawClip(Canvas& canvas, const std::string& name, float x, float y, float height, float alpha, float light);
     void drawLayers(Canvas& canvas, float x, float y, float height, float alpha, float light);
-    SDL_Texture* texture(SDL_Renderer* renderer, media::Picture picture, const media::Matte& matte, int& w, int& h, Rect* box = nullptr);
+    void ready(const std::string& name, Clip& c, SDL_Renderer* renderer);
+    SDL_Texture* texture(SDL_Renderer* renderer, const media::Picture& picture, int& w, int& h, Rect* box = nullptr);
     void face(std::string& eyes, std::string& mouth) const;
     void updateBits(float dt);
     void drawBits(Canvas& canvas, float alpha);
@@ -86,6 +89,7 @@ private:
     std::vector<float> due_;
     std::vector<SDL_Texture*> bitPictures_;
     std::vector<SDL_Point> bitSizes_;
+    std::vector<media::PictureLoader::Ticket> layersComing_, bitsComing_;
     Color tint_{1, 1, 1, 1};
     float side_ = 0, gazeX_ = 0, gazeY_ = 0, squash_ = 0, squashSpeed_ = 0, lean_ = 0, leanSpeed_ = 0;
     float aura_ = 0, rise_ = 0;
@@ -100,6 +104,9 @@ private:
     double reactAt_ = -10, reactEnd_ = -10, changedAt_ = -10, last_ = 0, blinkAt_ = 2, born_;
     float voice_ = 0;
     unsigned blinks_ = 0;
+    std::string shape_ = "closed";  // the mouth that shows, and since when
+    double shapeAt_ = -1, beatAt_ = -1;
+    float slow_ = 0;                // the voice's usual height, to know its stresses
     size_t bytes_ = 0;
     Rect bounds_;
 };

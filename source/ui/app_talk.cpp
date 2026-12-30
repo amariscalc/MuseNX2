@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "avatar/mood.h"
 #include "core/log.h"
 #include "ui/app.h"
 #include "ui/app_ids.h"
@@ -12,6 +13,9 @@ namespace mnx::ui {
 namespace {
 using Client = muse::VoiceClient;
 constexpr size_t kMostCaption = 2000;
+constexpr size_t kBefore = 24000 * 6 / 10;  // of what the user says, kept in case that they are speaking over Muse
+constexpr double kSameTalk = 600;           // a conversation that ended less than this ago goes on
+constexpr double kKeyTail = .8;             // the microphone stays a moment after the button, for the last word
 }  // namespace
 
 std::string App::talkEnd(Client::End end) const {
@@ -44,6 +48,7 @@ void App::toggleTalk() {
     o.halfDuplex = !config_.talkOver;
     o.outputLatency = output_.latency();
     o.idle = config_.hush, o.longest = config_.longest * 60;
+    if (now_ - lastTalkAt_ < kSameTalk) o.thread = lastThread_;
     if (!voice_.start(o)) return say(tr("No se ha podido empezar", "It could not start"));
     talking_ = true;
     muted_ = micFailed_ = replying_ = holdButton_ = holdTouch_ = false;
@@ -51,7 +56,9 @@ void App::toggleTalk() {
     captionAt_ = -10;
     vad_.reset();
     echo_.reset();
-    output_.setEcho(config_.talkOver ? &echo_ : nullptr);
+    before_.clear();
+    moodAt_ = 0;
+    output_.setEcho(&echo_);  // it learns the room whatever the settings say: they may change in the middle
     voice_.setSilent(config_.talk == TalkMode::PushToTalk);
     if (!companion_) hudAt_ = now_;
     avatar_.apply(avatar::Trigger::Reset);
@@ -62,6 +69,7 @@ void App::stopTalking() {
     const Client::Info i = voice_.info();
     talking_ = false;
     calledAt_ = now_;
+    if (!i.threadId.empty()) lastThread_ = i.threadId, lastTalkAt_ = now_;
     microphone_.stop();
     output_.setEcho(nullptr);
     avatar_.apply(avatar::Trigger::Reset);
@@ -81,7 +89,9 @@ void App::updateTalk() {
     const bool live = i.state == Client::State::Live;
     // The microphone is open only in a call that has been taken, and with it muted the device itself closes.
     using Mic = audio::Microphone::State;
-    const bool wanted = live && !muted_ && !micFailed_ && !suspended_;
+    const bool push = config_.talk == TalkMode::PushToTalk, held = holdButton_ || holdTouch_;
+    if (held) heldAt_ = now_;
+    const bool wanted = live && !muted_ && !micFailed_ && !suspended_ && (!push || now_ - heldAt_ < kKeyTail);
     if (wanted && microphone_.state() != Mic::Recording) {
         if (microphone_.start() != Mic::Recording) {
             micFailed_ = true;  // Muse can still be heard
@@ -91,20 +101,31 @@ void App::updateTalk() {
     } else if (!wanted && microphone_.state() == Mic::Recording) {
         microphone_.stop();
     }
-    const bool push = config_.talk == TalkMode::PushToTalk, held = holdButton_ || holdTouch_;
     voice_.setSilent(muted_ || micFailed_ || suspended_ || (push && !held));
     if (microphone_.state() == Mic::Recording) {
         heard_.resize(microphone_.pcm().available());
         if (!heard_.empty()) {
             heard_.resize(microphone_.pcm().read(heard_.data(), heard_.size()));
             vad_.add(heard_.data(), heard_.size(), audio::Microphone::kRate);
-            if (config_.talkOver) {
-                clean_.clear();
-                echo_.clean(heard_.data(), heard_.size(), clean_);
-                voice_.hear(clean_.data(), clean_.size());
-            } else {
-                voice_.hear(heard_.data(), heard_.size());
+            // Automatic: only where there is a noise to take away. Otherwise Muse gets the voice as it is.
+            if (vad_.noise() > 260) noisyFor_ = std::min(4., noisyFor_ + double(heard_.size()) / audio::Microphone::kRate);
+            else if (vad_.noise() < 160) noisyFor_ = 0;
+            echo_.setQuiet(config_.quiet == Config::Quiet::On || (config_.quiet == Config::Quiet::Automatic && (noisyFor_ >= 2 || echo_.quiet())));
+            clean_.clear();
+            echo_.clean(heard_.data(), heard_.size(), clean_);
+            const bool treated = config_.talkOver || echo_.quiet();
+            before_.insert(before_.end(), clean_.begin(), clean_.end());
+            if (before_.size() > kBefore) before_.erase(before_.begin(), before_.end() - long(kBefore));
+            if (echo_.over()) {
+                echo_.heardOver();
+                if (config_.bargeIn && !push && output_.voice().speaking()) {  // the user speaks over Muse: it lets them
+                    logf("voice: the user speaks over Muse");
+                    voice_.interrupt(before_.data(), before_.size());
+                    bargedAt_ = now_;
+                    if (AvatarView* v = castView(characterOf(full_ ? fullRoom_ : selected_))) v->react("surprised", .5);
+                }
             }
+            voice_.hear(treated ? clean_.data() : heard_.data(), treated ? clean_.size() : heard_.size());
         }
     }
 
@@ -210,7 +231,7 @@ std::vector<std::string> App::wrap(const std::string& s, Font font, float size, 
 
 // The words arrive long before their sound: they come out at the pace of what is left to be heard.
 void App::newCaption(const std::string& text) {
-    if (text.compare(0, std::min(text.size(), size_t(captionShown_)), caption_, 0, std::min(text.size(), size_t(captionShown_))) != 0 || text.empty()) captionShown_ = 0;
+    if (text.compare(0, std::min(text.size(), size_t(captionShown_)), caption_, 0, std::min(text.size(), size_t(captionShown_))) != 0 || text.empty()) captionShown_ = 0, moodAt_ = 0;
     caption_ = text;
     captionAt_ = now_;
 }
@@ -221,6 +242,13 @@ void App::updateCaption(float dt) {
     if (output_.voice().speaking()) captionShown_ += std::max(4., std::min(60., left / std::max(.25, sound))) * dt;
     else if (sound < .01 && now_ - captionAt_ > 1.2) captionShown_ = double(caption_.size());  // there was no sound to follow
     captionShown_ = std::min(captionShown_, double(caption_.size()));
+    // Each sentence that has been said may have its face.
+    for (size_t i = moodAt_; i < std::min(caption_.size(), size_t(captionShown_)); i++)
+        if (caption_[i] == '.' || caption_[i] == '!' || caption_[i] == '?' || caption_[i] == '\n') {
+            const std::string mood = talking_ ? avatar::moodOf(caption_.substr(moodAt_, i + 1 - moodAt_)) : "";
+            moodAt_ = i + 1;
+            if (!mood.empty() && now_ - moodShown_ > 3) moodShown_ = now_, express(mood, 1.5);
+        }
 }
 
 void App::drawCaption(float low) {

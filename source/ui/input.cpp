@@ -8,7 +8,9 @@
 namespace mnx::ui {
 namespace {
 constexpr int kPush = 18000, kRelease = 11000;
-constexpr Uint64 kFirstRepeat = 420, kRepeat = 170;
+constexpr Uint64 kFirstRepeat = 420, kRepeat = 170, kQuick = 85;
+constexpr int kSlowOnes = 5;  // then it goes faster
+bool arrow(Button b) { return b == Button::Left || b == Button::Right || b == Button::Up || b == Button::Down; }
 
 // The order of the console's SDL joystick (SDL_sysjoystick.c, pad_mapping_default). The sticks also come as buttons
 // 16 to 23: they are read as axes, for their repetition.
@@ -82,7 +84,14 @@ void InputReader::stick(int axis, int value, Input& input) {
         held = side;
         input.pressed.push_back(axis ? (side < 0 ? Button::Up : Button::Down) : (side < 0 ? Button::Left : Button::Right));
         repeatAt_ = SDL_GetTicks64() + kFirstRepeat;
+        repeats_ = 0;
     }
+}
+
+void InputReader::hold(Button b, bool down) {
+    if (!arrow(b)) return;
+    if (down) held_ = int(b), padAt_ = SDL_GetTicks64() + kFirstRepeat, repeats_ = 0;
+    else if (held_ == int(b)) held_ = -1;
 }
 
 Input InputReader::read(float width, float height) {
@@ -97,10 +106,10 @@ Input InputReader::read(float width, float height) {
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) input.shown = true;
                 break;
             case SDL_JOYBUTTONDOWN:
-                if (fromPad(e.jbutton.button, b)) input.pressed.push_back(b);
+                if (fromPad(e.jbutton.button, b)) input.pressed.push_back(b), hold(b, true);
                 break;
             case SDL_JOYBUTTONUP:
-                if (fromPad(e.jbutton.button, b)) input.released.push_back(b);
+                if (fromPad(e.jbutton.button, b)) input.released.push_back(b), hold(b, false);
                 break;
             case SDL_JOYDEVICEADDED: addPads(); break;
             case SDL_JOYDEVICEREMOVED:
@@ -110,6 +119,7 @@ Input InputReader::read(float width, float height) {
                         pads_.erase(pads_.begin() + long(i));
                     }
                 input.lost = true;
+                held_ = -1, stick_[0] = stick_[1] = 0;
                 break;
             case SDL_JOYAXISMOTION: stick(e.jaxis.axis, e.jaxis.value, input); break;
             case SDL_KEYDOWN:
@@ -160,9 +170,14 @@ Input InputReader::read(float width, float height) {
             default: break;
         }
     if ((stick_[0] || stick_[1]) && SDL_GetTicks64() >= repeatAt_) {
-        repeatAt_ = SDL_GetTicks64() + kRepeat;
+        repeatAt_ = SDL_GetTicks64() + (++repeats_ > kSlowOnes ? kQuick : kRepeat);
         if (stick_[0]) input.pressed.push_back(stick_[0] < 0 ? Button::Left : Button::Right);
         if (stick_[1]) input.pressed.push_back(stick_[1] < 0 ? Button::Up : Button::Down);
+    }
+    if (input.hidden) held_ = -1;
+    if (held_ >= 0 && SDL_GetTicks64() >= padAt_) {
+        padAt_ = SDL_GetTicks64() + (++repeats_ > kSlowOnes ? kQuick : kRepeat);
+        input.pressed.push_back(Button(held_));
     }
     return input;
 }

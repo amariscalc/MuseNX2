@@ -31,6 +31,7 @@ std::string deviceSecret();                   // what tells this console from an
 std::string localAddress();                   // in the local network, "" without one
 bool askText(const std::string& title, size_t most, std::string& out);  // the console's keyboard
 bool memory(uint64_t& used, uint64_t& total);
+int64_t freeSpace();  // on the card, in bytes; -1: it does not say
 
 // What the system says about itself.
 void describe(diag::Report& report);

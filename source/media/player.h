@@ -41,6 +41,11 @@ public:
     bool update();
     const VideoFrame* current() const { return hasFrame_ ? &current_ : nullptr; }
     uint64_t serial() const { return serial_; }
+    // It is in a texture: its memory goes back to the decoder now, and not with the next picture.
+    void uploaded() {
+        current_.owner.reset();
+        for (int k = 0; k < 3; k++) current_.plane[k] = nullptr, current_.stride[k] = 0;
+    }
 
     double timeline() const;  // seconds played, across loops
     double position() const;  // seconds in the clip of the picture that shows

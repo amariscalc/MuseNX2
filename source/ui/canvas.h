@@ -41,6 +41,20 @@ public:
     bool loadFont(Font font, const std::string& path);
     void begin();  // measures the screen
     void end();
+    // From here and until endScene() all goes to a picture with `quality` of the screen's pixels on each side, which
+    // then fills the screen. At 1, or where the machine has no such pictures, nothing changes.
+    void beginScene(float quality);
+    void endScene();
+    // The same with a picture of the caller's: what is drawn goes to it, at `scale` of its pixels for each one of 1280.
+    bool into(SDL_Texture* target, float scale);
+    void back();
+    void shift(float x);  // what comes next goes that much to the right; 0: as usual
+    struct Counts {
+        int draws = 0, triangles = 0;
+        size_t uploaded = 0;  // bytes of pictures that went to the GPU
+    };
+    const Counts& counts() const { return shown_; }  // of the last picture
+    static void count(size_t uploaded);
 
     void fill(const Rect& r, Color top, Color bottom);
     void round(const Rect& r, float radius, Color top, Color bottom);
@@ -87,10 +101,23 @@ private:
     SDL_Renderer* renderer_;
     float scale_ = 1.5f;
     Face faces_[2];
-    SDL_Texture* atlas_ = nullptr;
+    SDL_Texture *atlas_ = nullptr, *glow_ = nullptr, *scene_ = nullptr;
+    int sceneW_ = 0, sceneH_ = 0;
+    float quality_ = 1;
+    bool noScenes_ = false;
+    struct Place {
+        SDL_Texture* target;
+        float scale;
+    };
+    std::vector<Place> places_;  // where it was drawing before each into()
+    Counts counts_, shown_;
+    static size_t uploaded_;
     int penX_ = 1, penY_ = 1, row_ = 0;
     std::vector<SDL_Vertex> vertices_;
     std::vector<int> indices_;
+    // They keep their memory from one shape to the next: a picture has hundreds.
+    std::vector<SDL_Vertex> v_;
+    std::vector<int> i_;
 };
 
 // The picture of a player on the GPU. The texture is made once for each size and format, and only a new picture is

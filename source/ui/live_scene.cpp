@@ -86,6 +86,11 @@ class Study final : public Stage {
 
 public:
     Study() { own(rain_).speed = 1.4f; }
+    bool setSky(const rooms::Sky& s) override {
+        falls_ = s.falls() ? s.kind == rooms::Sky::Kind::Snow ? Snow : Rain : falls_;
+        rain_.on = s.falls(), weather_ = rain_.on ? falls_ : 0;
+        return true;
+    }
     Light ambient() const override { return {mix(day_, rgb(0xFFE0B0), lamp_ * night() * .75f), .75f}; }
 
     void step(float dt) override {

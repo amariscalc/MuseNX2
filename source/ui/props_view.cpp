@@ -44,7 +44,7 @@ struct Pen {
     }
 };
 
-void drawKind(const Pen& p, const std::string& kind, float t, double hour, float on) {
+void drawKind(const Pen& p, const std::string& kind, float t, double hour, float on, const rooms::Sky& sky) {
     if (kind == "plant") {
         for (int i = 0; i < 9; i++) {
             const float lean = (float(i) - 4) * .2f + std::sin(t * .9f + float(i)) * .04f, top = 1.0f + .5f * chance(i, 42) - std::fabs(float(i) - 4) * .08f;
@@ -113,6 +113,71 @@ void drawKind(const Pen& p, const std::string& kind, float t, double hour, float
     } else if (kind == "table") {
         p.plate(-1.5f, -.35f, 3, .24f, p.c(0xC08A5E), p.c(0x966440));
         for (float u : {-1.3f, 1.14f}) p.plate(u, -.11f, .16f, 1.05f, p.c(0x966440), p.c(0x6A4530));
+    } else if (kind == "window") {
+        using K = rooms::Sky::Kind;
+        const float h = float(hour), n = h < 12 ? 1 - ease((h - 5.2f) / 2.2f) : ease((h - 18.2f) / 2.4f), d = std::min(1.f, std::max(0.f, 1 - std::fabs(h - 6.6f) / 1.4f) + std::max(0.f, 1 - std::fabs(h - 19.1f) / 1.6f));
+        const float grey = sky.kind == K::Clear ? 0 : .35f + .4f * sky.much;
+        p.plate(-.86f, -1, 1.72f, 2, p.c(0xF4EADB), p.c(0xCDBFA8));
+        const Color high = mix(mix(p.own(0x5AB2E8), p.own(0x6A5FA8), d * .8f), p.own(0x0B1230), n), low = mix(mix(p.own(0xCDEBF5), p.own(0xFFB27A), d), p.own(0x27325E), n), dull = mix(p.own(0xA8B4C2), p.own(0x1C2438), n);
+        p.plate(-.76f, -.9f, 1.52f, 1.8f, mix(high, dull, grey), mix(low, dull, grey));
+        if (n > .4f && grey < .3f)
+            for (int i = 0; i < 12; i++) p.oval(-.7f + 1.4f * chance(i, 21), -.85f + 1.1f * chance(i, 22), .016f, .016f, p.own(0xFFFFFF, (n - .4f) * 1.5f * (.5f + .5f * std::sin(t * 2 + float(i)))), p.own(0xFFFFFF, 0));
+        if (grey < .5f) n > .5f ? p.oval(.36f, -.5f, .13f, .13f, p.own(0xFFFDF0), p.own(0xDDE6FF)) : p.oval(.36f, -.45f + .5f * d, .15f, .15f, p.own(0xFFF7DC), p.own(0xFFDD88));
+        p.plate4(p.at(-.76f, .5f), p.at(-.1f, .22f), p.at(.76f, .55f), p.at(.76f, .9f), mix(p.own(0x7FB0A0), p.own(0x1C2A48), n), mix(p.own(0x4C8A5C), p.own(0x121E30), n));
+        p.plate4(p.at(-.76f, .5f), p.at(.0f, .6f), p.at(.76f, .9f), p.at(-.76f, .9f), mix(p.own(0x5E9C6C), p.own(0x16243A), n), mix(p.own(0x3F7F5C), p.own(0x0E1828), n));
+        if (sky.falls())
+            for (int i = 0; i < int(26 * sky.much); i++) {
+                const bool snow = sky.kind == K::Snow;
+                const float go = part(t * (snow ? .12f : 1.6f) * (.7f + .6f * chance(i, 23)) + chance(i, 24)), u = -.74f + 1.46f * chance(i, 25), v = -.9f + 1.62f * go;
+                snow ? p.oval(u + .03f * std::sin(t + float(i)), v, .026f, .026f, p.own(0xFFFFFF, .9f), p.own(0xFFFFFF, .2f)) : p.line({{u, v}, {u - .02f, v + .16f}}, .014f, p.own(0xDCEBFF, .1f), p.own(0xDCEBFF, .7f));
+            }
+        if (sky.kind == K::Fog) p.plate(-.76f, -.9f, 1.52f, 1.8f, p.own(0xD8E0EA, .2f), p.own(0xD8E0EA, .75f));
+        p.plate(-.04f, -.9f, .08f, 1.8f, p.c(0xF4EADB), p.c(0xCDBFA8)), p.plate(-.76f, -.06f, 1.52f, .08f, p.c(0xF4EADB), p.c(0xDCCFB8));
+        p.plate(-.96f, .94f, 1.92f, .12f, p.c(0xE8DCC8), p.c(0xB8AA92));
+    } else if (kind == "lantern") {
+        const float w = std::sin(t * .8f) * .03f;
+        p.line({{0, -1}, {w, -.62f}}, .03f, p.c(0x4A3A34));
+        if (on > .02f) p.glow(w, .1f, 1.8f, p.own(0xFFB060, .42f * on));
+        p.oval(w, .1f, .56f, .70f, mix(p.c(0xE8604A), p.own(0xFFD890), .75f * on), mix(p.c(0xB03A30), p.own(0xF07038), on));
+        for (int i = -2; i < 3; i++) { const float v = .1f + float(i) * .24f, k = .56f * std::sqrt(std::max(0.f, 1 - std::pow((v - .1f) / .7f, 2.f))); p.line({{w - k, v}, {w + k, v}}, .018f, p.c(0x8A2E28, .55f)); }
+        p.plate(w - .22f, -.66f, .44f, .1f, p.c(0x3A2A28), p.c(0x2A1E1C)), p.plate(w - .22f, .74f, .44f, .1f, p.c(0x3A2A28), p.c(0x2A1E1C)), p.line({{w, .84f}, {w * 2, 1}}, .05f, p.c(0xE0A24A));
+    } else if (kind == "neon") {
+        const float beat = on * (.90f + .10f * std::sin(t * 23) * std::sin(t * 1.7f));
+        const std::vector<SDL_FPoint> house{{-.7f, .7f}, {-.7f, -.15f}, {0, -.72f}, {.7f, -.15f}, {.7f, .7f}}, heart{{0, .56f}, {-.34f, .18f}, {-.22f, -.08f}, {0, .08f}, {.22f, -.08f}, {.34f, .18f}, {0, .56f}};
+        for (const auto& [q, c] : {std::pair{&house, 0x46E0D0}, {&heart, 0xFF6FA8}}) {
+            if (beat > .02f)
+                for (const SDL_FPoint& o : *q) p.glow(o.x, o.y, .62f, p.own(c, .30f * beat));
+            p.line(*q, .13f, mix(p.c(0x4A4658), p.own(c), beat)), p.line(*q, .05f, mix(p.c(0x6A6478), p.own(0xFFFFFF), beat));
+        }
+    } else if (kind == "aquarium") {
+        if (on > .02f) p.glow(0, .1f, 2.1f, p.own(0x60D8FF, .22f * on));
+        p.plate(-1.35f, .76f, 2.7f, .24f, p.c(0x5A4638), p.c(0x3E3028));
+        p.plate(-1.25f, -.62f, 2.5f, 1.4f, mix(p.c(0x5AA8C8, .85f), p.own(0x7CE4FF, .85f), on * .7f), mix(p.c(0x2A6A94, .9f), p.own(0x2A86C0, .9f), on * .7f));
+        p.plate(-1.25f, .62f, 2.5f, .16f, p.c(0xE8D2A0), p.c(0xC8A870));
+        for (int i = 0; i < 5; i++) { const float u = -1 + .5f * float(i) + .1f * chance(i, 31), w = .06f * std::sin(t * 1.2f + float(i)); p.line({{u, .64f}, {u + w, .30f}, {u - w, -.02f + .3f * chance(i, 32)}}, .07f, p.c(0x2F7A52), p.c(0x7AD08A)); }
+        const int fish[] = {0xFF9A4A, 0xFFD85A, 0xF06A8A};
+        for (int i = 0; i < 3; i++) {
+            const float a = t * (.32f + .12f * float(i)) + float(i) * 2.1f, u = std::sin(a) * .95f, v = -.25f + .28f * float(i) + .08f * std::sin(a * 2.3f), way = std::cos(a) > 0 ? 1.f : -1.f;
+            p.oval(u, v, .15f, .085f, mix(p.c(fish[i]), p.own(fish[i]), on * .6f), p.c(fish[i]));
+            p.line({{u - way * .13f, v}, {u - way * .25f, v - .08f}}, .05f, p.c(fish[i])), p.line({{u - way * .13f, v}, {u - way * .25f, v + .08f}}, .05f, p.c(fish[i])), p.oval(u + way * .08f, v - .02f, .018f, .018f, p.c(0x201820), p.c(0x201820));
+        }
+        for (int i = 0; i < 7; i++) { const float go = part(t * .25f + chance(i, 33)); p.oval(.9f + .08f * std::sin(go * 9 + float(i)), .58f - go * 1.16f, .03f, .03f, p.own(0xFFFFFF, .5f), p.own(0xFFFFFF, .15f)); }
+        p.plate(-1.3f, -.72f, 2.6f, .12f, p.c(0x5A4638), p.c(0x4A3A30));
+    } else if (kind == "radio") {
+        p.line({{.7f, -.5f}, {1.1f, -1}}, .04f, p.c(0xB8B8C0));
+        p.plate(-1.2f, -.5f, 2.4f, 1.3f, p.c(0xD8704A), p.c(0xA84E34)), p.plate(-1.05f, -.36f, 1.25f, 1.0f, p.c(0xF0DCB4), p.c(0xD8BE90));
+        for (int i = 0; i < 6; i++) p.line({{-.98f, -.24f + float(i) * .15f}, {.12f, -.24f + float(i) * .15f}}, .03f, p.c(0xA8804E));
+        p.oval(.72f, .3f, .27f, .27f, p.c(0xFFF4DC), p.c(0xD8C6A0)), p.line({{.72f, .3f}, {.72f + .2f * std::sin(t * .2f), .3f - .2f * std::cos(t * .2f)}}, .05f, p.c(0xA84E34));
+        p.plate(.36f, -.34f, .72f, .26f, mix(p.c(0x4A3A2E), p.own(0xFFD890), on), mix(p.c(0x3A2C22), p.own(0xFFB050), on));
+        if (on > .3f)
+            for (int i = 0; i < 2; i++) { const float go = part(t * .35f + .5f * float(i)); const SDL_FPoint q = p.at(-.9f + .5f * float(i) + .12f * std::sin(go * 8), -.6f - go * .7f); drawBit(p.canvas, "note", q.x, q.y, .34f * p.s, 12 * std::sin(go * 7), p.own(0xFFE2A8, std::sin(go * 3.14159f) * on)); }
+    } else if (kind == "fountain") {
+        p.oval(0, .78f, 1.2f, .22f, p.c(0xB8BEC8), p.c(0x8A92A0)), p.oval(0, .72f, 1.04f, .16f, p.c(0x8AD0E8), p.c(0x4A94B8));
+        p.plate(-.12f, -.1f, .24f, .84f, p.c(0xC8CED8), p.c(0x969EAC)), p.oval(0, -.1f, .56f, .12f, p.c(0xC8CED8), p.c(0x9AA2B0)), p.oval(0, -.13f, .46f, .08f, p.c(0x9ADCF0), p.c(0x5AA4C8));
+        for (int i = 0; i < int(26 * on); i++) {
+            const float go = part(t * .9f + chance(i, 35)), side = i % 2 ? 1.f : -1.f, u = side * go * (.35f + .5f * chance(i, 36)), v = -.2f - 1.5f * go * (.75f - go) - .1f * (1 - go) + go * go * .72f;
+            p.oval(u, std::min(v, .72f), .03f, .045f, p.own(0xE8FAFF, .85f), p.own(0x8AD0F0, .3f));
+        }
     }
 }
 }  // namespace
@@ -124,28 +189,35 @@ PropsView::~PropsView() {
 
 PropsView::Picture& PropsView::picture(SDL_Renderer* renderer, const std::string& file) {
     auto [i, fresh] = pictures_.try_emplace(file);
-    if (!fresh) return i->second;
-    for (const std::string& f : folders_) {
-        media::Picture p;
-        std::string error;
-        if (!isFile(f + "/" + file)) continue;
-        if (!media::loadPicture(f + "/" + file, p, error)) {
-            logf("room: %s: %s", file.c_str(), error.c_str());
-            break;
-        }
-        Picture& q = i->second;
-        q.texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, p.width, p.height);
-        if (!q.texture) break;
+    Picture& q = i->second;
+    if (fresh)
+        for (const std::string& f : folders_)
+            if (isFile(f + "/" + file)) {
+                q.coming = media::PictureLoader::want(f + "/" + file);
+                break;
+            }
+    if (!q.coming || !q.coming->done) return q;
+    if (q.coming->pictures.empty()) {
+        logf("room: %s: %s", file.c_str(), q.coming->error.c_str());
+        q.coming = nullptr;
+        return q;
+    }
+    const media::Picture& p = q.coming->pictures[0];
+    if (!media::PictureLoader::may(p.rgba.size())) return q;
+    q.texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, p.width, p.height);
+    if (q.texture) {
         SDL_UpdateTexture(q.texture, nullptr, p.rgba.data(), p.width * 4);
         SDL_SetTextureScaleMode(q.texture, SDL_ScaleModeLinear);
         q.w = p.width, q.h = p.height;
+        Canvas::count(p.rgba.size());
         bytes_ += p.rgba.size();
-        break;
     }
-    return i->second;
+    q.coming = nullptr;
+    return q;
 }
 
-void PropsView::update(double time, double hour) {
+void PropsView::update(double time, double hour, const rooms::Sky& sky) {
+    sky_ = sky;
     const float dt = std::clamp(float(time - last_), 0.f, .1f);
     last_ = time_ = time, hour_ = hour;
     for (Feel& f : feels_) {
@@ -154,7 +226,38 @@ void PropsView::update(double time, double hour) {
     }
 }
 
-void PropsView::draw(Canvas& canvas, const Rect& r, bool front, Color light, float alpha) {
+namespace {
+struct Lit {  // the things that give light: how far, where in their own measures, and which colour
+    const char* kind;
+    float v, far;
+    int color;
+    float bright;
+};
+constexpr Lit kLit[] = {{"lamp", -.45f, 3.4f, 0xFFC27A, .95f}, {"candle", -.42f, 2.6f, 0xFFA850, .75f}, {"lights", .1f, 3.2f, 0xFFD8A0, .6f}, {"lantern", .1f, 3.4f, 0xFF9E5C, .9f}, {"neon", 0, 3.6f, 0x8FD8E8, .8f}, {"aquarium", .1f, 3, 0x78D4FF, .65f}, {"radio", -.2f, 1.2f, 0xFFC880, .35f}};
+constexpr const char* kStanding[] = {"plant", "lamp", "candle", "cushion", "vase", "table", "aquarium", "radio", "fountain", "image"};
+}  // namespace
+
+std::vector<Atmosphere::Lamp> PropsView::lamps(const Rect& r) const {
+    std::vector<Atmosphere::Lamp> out;
+    const float t = float(std::fmod(time_, 3600.));
+    for (size_t i = 0; i < props_.size(); i++) {
+        const rooms::Prop& p = props_[i];
+        const float h = p.size * r.h, on = feels_[i].glow * p.alpha;
+        for (const Lit& l : kLit)
+            if (p.kind == l.kind && on > .02f) out.push_back({r.x + p.x * r.w, r.y + p.y * r.h + l.v * h / 2, l.far * h * .75f, rgb(l.color, l.bright * on * (p.kind == "candle" ? .9f + .1f * std::sin(t * 9 + float(i)) : 1))});
+        if (p.kind == "window") {  // what comes in, by day
+            const float hour = float(hour_), day = hour < 12 ? ease((hour - 5.2f) / 2.2f) : 1 - ease((hour - 18.2f) / 2.4f);
+            if (day > .05f) out.push_back({r.x + p.x * r.w, r.y + p.y * r.h, h * 1.9f, rgb(0xDCEBFF, .7f * day * p.alpha * (sky_.kind == rooms::Sky::Kind::Clear ? 1 : .6f))});
+        }
+    }
+    return out;
+}
+
+bool PropsView::window() const {
+    return std::any_of(props_.begin(), props_.end(), [](const rooms::Prop& p) { return p.kind == "window"; });
+}
+
+void PropsView::draw(Canvas& canvas, const Rect& r, bool front, Color light, float alpha, bool shadows, float side) {
     const float t = float(std::fmod(time_, 3600.));
     for (size_t i = 0; i < props_.size(); i++) {
         const rooms::Prop& p = props_[i];
@@ -167,11 +270,17 @@ void PropsView::draw(Canvas& canvas, const Rect& r, bool front, Color light, flo
         if (p.moves == "pulse") h *= 1 + .05f * std::sin(t * 2.4f + k);
         y -= h * .35f * std::fabs(std::sin(f.jump * 6.2831853f)) * f.jump, turn += 360 * ease(f.spin);
         const float a = turn * 3.14159265f / 180, cs = std::cos(a), sn = std::sin(a);
+        if (shadows && std::any_of(std::begin(kStanding), std::end(kStanding), [&](const char* k) { return p.kind == k; })) {
+            const float ground = r.y + p.y * r.h + p.size * r.h * .47f, up = std::max(0.f, (r.y + p.y * r.h - y) / std::max(1.f, h)), w = h / 2 * wide(int(i)), dark = .42f * alpha * p.alpha * (1 - std::min(.6f, up));
+            canvas.ellipse(x - side * h * .16f, ground, w * 1.25f, h * .070f, Color{0, 0, 0, dark}, Color{0, 0, 0, 0});
+            canvas.ellipse(x - side * h * .42f, ground - h * .012f, w * 1.5f, h * .050f, Color{0, 0, 0, dark * .45f}, Color{0, 0, 0, 0});
+        }
         if (p.kind != "image") {
-            drawKind({canvas, x, y, h / 2, cs, sn, alpha * p.alpha, light}, p.kind, t + k, hour_, f.glow);
+            drawKind({canvas, x, y, h / 2, cs, sn, alpha * p.alpha, light}, p.kind, t + k, hour_, f.glow, sky_);
             continue;
         }
         const Picture& q = picture(canvas.renderer(), p.file);
+        if (q.coming) continue;  // on its way
         if (!q.texture) {
             canvas.outline({x - h / 2, y - h / 2, h, h}, 6, 2, Color{1, .5f, .5f, .7f * alpha});
             continue;
@@ -184,7 +293,7 @@ void PropsView::draw(Canvas& canvas, const Rect& r, bool front, Color light, flo
 float PropsView::wide(int i) const {
     const rooms::Prop& p = props_[size_t(i)];
     if (auto q = pictures_.find(p.file); p.kind == "image" && q != pictures_.end() && q->second.h) return float(q->second.w) / float(q->second.h);
-    return p.kind == "rug" ? 1.9f : p.kind == "shelf" || p.kind == "table" ? 1.5f : p.kind == "lights" ? 3 : 1;
+    return p.kind == "rug" ? 1.9f : p.kind == "shelf" || p.kind == "table" || p.kind == "aquarium" ? 1.4f : p.kind == "radio" || p.kind == "fountain" ? 1.2f : p.kind == "lights" ? 3 : 1;
 }
 
 bool PropsView::over(int i, float u, float v) const {

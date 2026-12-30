@@ -121,7 +121,8 @@ public:
             e.kind = c.status == 0 ? K::Connected : K::Disconnected, e.result = c.result, e.server = c.server_if, e.connection = c.conn_id;
         } else if (type == BtdrvBleEventType_ServerAttributeOperation) {
             const auto& o = info.server_attribute_operation;
-            if (o.operation != 1 || o.size > sizeof o.data) return false;
+            if (o.operation == BtdrvGattOperationType_DescriptorWrite) return e.kind = K::Subscribed, e.connection = o.conn_id, true;
+            if (o.operation != BtdrvGattOperationType_CharacteristicWrite || o.size > sizeof o.data) return false;
             e.kind = K::Written, e.result = o.result, e.connection = o.conn_id, e.attribute = o.attr_id;
             e.data.assign(o.data, o.data + o.size);
         } else {

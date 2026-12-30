@@ -4,6 +4,7 @@
 
 #include <SDL2/SDL.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -48,7 +49,19 @@ std::string deviceSecret() { return variable("MUSENX2_DEVICE", "a computer"); }
 std::string localAddress() { return "127.0.0.1"; }
 bool askText(const std::string&, size_t, std::string&) { return false; }
 
-bool memory(uint64_t&, uint64_t&) { return false; }
+bool memory(uint64_t& used, uint64_t& total) {
+    long pages = 0, x = 0;
+    FILE* f = std::fopen("/proc/self/statm", "r");
+    if (!f) return false;
+    const bool ok = std::fscanf(f, "%ld %ld", &x, &pages) == 2;
+    std::fclose(f);
+    used = uint64_t(pages) * 4096, total = 4ull << 30;
+    return ok;
+}
+int64_t freeSpace() {
+    struct statvfs s;
+    return ::statvfs(dataPath("").c_str(), &s) == 0 ? int64_t(s.f_bavail) * int64_t(s.f_frsize) : -1;
+}
 
 void describe(diag::Report& report) {
     report.set("system", diag::Status::Available, SDL_GetPlatform());
