@@ -9,7 +9,7 @@ size = struct.unpack_from("<I", data, 0x18)[0]
 assert data[0x10:0x14] == b"NRO0" and data[size:size + 4] == b"ASET", "MuseNX2.nro is not whole"
 icon, icon_size, nacp, nacp_size, romfs, romfs_size = struct.unpack_from("<6Q", data, size + 8)
 assert icon_size and nacp_size and size + romfs + romfs_size == len(data) and version.encode() in data[size + nacp:size + nacp + nacp_size], "an asset is missing"
-for name in (b"valley-study", b"candela", b"ca.pem", b"Figtree-Bold.ttf"): assert name in data[size + romfs:], f"{name.decode()} is not in the NRO"
+for name in (b"valley-study", b"far-orbit", b"candela", b"ca.pem", b"Figtree-Bold.ttf"): assert name in data[size + romfs:], f"{name.decode()} is not in the NRO"
 dist.mkdir(exist_ok=True); out = dist / f"MuseNX2-{version}-SD.zip"
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.write(nro, "switch/MuseNX2/MuseNX2.nro")
@@ -19,5 +19,12 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("switch/MuseNX2/avatars/README.txt", "Your characters: avatars/NAME/idle.mp4 and the rest. See docs/AVATARS.md.\n")
     z.writestr("switch/MuseNX2/rooms/README.txt", "Your rooms: rooms/NAME/loop.mp4 (H.264), and room.ini if you want a title.\n")
 sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root)}\n" for p in (nro, out))
+def folder_zip(folder, to):  # stored: what MuseNX2 brings in with "Bring in a ZIP"
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_STORED) as z:
+        for f in sorted(folder.rglob("*")):
+            if f.is_file(): z.write(f, f"{folder.name}/{f.relative_to(folder)}")
+packs = dist / "packages"; packs.mkdir(exist_ok=True)
+for f in sorted((root / "assets/rooms").iterdir()): folder_zip(f, packs / f"room-{f.name}.zip")
+folder_zip(root / "assets/avatars/candela", packs / "avatar-candela.zip")  # Lumi is drawn by the program
 (dist / "SHA256SUMS").write_text(sums)
 print(f"MuseNX2 {version}: MuseNX2.nro ({len(data) / 1e6:.1f} MB) and {out.relative_to(root)}\n{sums}", end="")

@@ -33,8 +33,14 @@ int main(int, char**) {
         SystemClock clock;
         ui::InputReader reader;
         ui::App app(renderer, clock, nullptr, audio::makeCaptureDevice(), true);
-        for (int n = 0; app.frame(reader.read(1920, 1080)); n++)
+        for (int n = 0;; n++) {
+            const double began = clock.now();
+            if (!app.frame(reader.read(1920, 1080))) break;
             if (n % 120 == 0) app.setPads(reader.pads());
+            // Asleep, it draws less often: the battery lasts longer. A finger or a button is seen within one of these.
+            const double left = app.rest() - (clock.now() - began);
+            if (left > .002) SDL_Delay(Uint32(left * 1000));
+        }
     }
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

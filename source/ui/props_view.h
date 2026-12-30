@@ -24,6 +24,7 @@ public:
     void draw(Canvas& canvas, const Rect& r, bool front, Color light, float alpha);
     float wide(int index) const;         // its width against its height
     int hit(float u, float v) const;     // the one on top at a point of the room, or -1
+    bool over(int index, float u, float v) const;
     std::string touch(int index);        // what its owner asked for it: talk, wave, or that it was touched
     size_t bytes() const { return bytes_; }
 

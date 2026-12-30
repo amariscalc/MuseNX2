@@ -187,16 +187,17 @@ float PropsView::wide(int i) const {
     return p.kind == "rug" ? 1.9f : p.kind == "shelf" || p.kind == "table" ? 1.5f : p.kind == "lights" ? 3 : 1;
 }
 
+bool PropsView::over(int i, float u, float v) const {
+    if (i < 0 || i >= int(props_.size())) return false;
+    const rooms::Prop& p = props_[size_t(i)];
+    const float a = -p.turn * 3.14159265f / 180, dx = (u - p.x) * 16 / 9, dy = v - p.y, x = std::cos(a) * dx - std::sin(a) * dy, y = std::sin(a) * dx + std::cos(a) * dy;
+    return std::fabs(x) < std::max(.025f, p.size / 2 * wide(i)) && std::fabs(y) < std::max(.025f, p.size / 2 * (p.kind == "rug" ? .5f : 1));
+}
+
 int PropsView::hit(float u, float v) const {
-    for (int pass = 0; pass < 2; pass++)
-        for (size_t i = props_.size(); i-- > 0;) {
-            const rooms::Prop& p = props_[i];
-            if (p.front != (pass == 0)) continue;
-            const float wide = this->wide(int(i));
-            const float a = -p.turn * 3.14159265f / 180, dx = (u - p.x) * 16 / 9, dy = v - p.y, x = std::cos(a) * dx - std::sin(a) * dy, y = std::sin(a) * dx + std::cos(a) * dy;
-            const float high = p.kind == "rug" ? .5f : 1;
-            if (std::fabs(x) < std::max(.025f, p.size / 2 * wide) && std::fabs(y) < std::max(.025f, p.size / 2 * high)) return int(i);
-        }
+    for (const bool front : {true, false})
+        for (size_t i = props_.size(); i-- > 0;)
+            if (props_[i].front == front && over(int(i), u, v)) return int(i);
     return -1;
 }
 

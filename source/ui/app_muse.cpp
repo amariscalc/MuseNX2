@@ -374,8 +374,8 @@ void App::drawMuse(float a) {
         {token, !token, "SDK token", tr("Créalo en gadgets.muse.ai › Account › SDK tokens.", "Create it at gadgets.muse.ai › Account › SDK tokens."),
          tr("O deja sdk_token.txt en /switch/MuseNX2/: se guarda cifrado y se borra.", "Or leave sdk_token.txt in /switch/MuseNX2/: it is kept encrypted and deleted.")},
         {bridge || paired, token && !paired && !bridge, tr("Puente Bluetooth", "Bluetooth bridge"),
-         code ? tr("Enciéndelo en la misma red: se encuentran solos. Solo hace falta para emparejar.", "Turn it on in the same network: they find each other. It is only for pairing.") :
-                tr("Una placa ESP32-S3 o un Linux con Bluetooth. Escribe una vez el código que te muestra.", "An ESP32-S3 board or a Linux with Bluetooth. Type once the code that it shows."),
+         code ? tr("Enciéndelo en la misma red: se encuentran solos. Solo para emparejar.", "Turn it on in the same network: they find each other. It is only for pairing.") :
+                tr("Una placa ESP32-S3 o un Linux. Escribe una vez el código que muestra.", "An ESP32-S3 board or a Linux. Type once the code that it shows."),
          bridgeLine},
         {paired, bridge, tr("App Muse del teléfono", "The phone's Muse app"),
          tr("Settings › Devices, con «Allow community devices» activado.", "Settings › Devices, with “Allow community devices” on."),

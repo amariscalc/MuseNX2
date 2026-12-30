@@ -40,11 +40,41 @@ Each layer has `name`, `image`, `parent` (it must come before), `x` and `y` (its
 - `eyes`: shows only with `open`, `closed`, `wide`, `up`, `sad` or `happy`. `mouth`: `closed`, `small`, `open`, `wide`, `o`, `happy`, `sad`, `sleep`. `only`: with a state or an expression.
 - `motions`: `{"what": "rotate", "amount": 5, "hz": 0.4, "phase": 0, "with": "listening"}`. `what` is x, y, rotate, scale_x, scale_y or alpha; `with` is always, energy, voice, a state or an expression. With no `hz` it holds.
 
+- `depth`: pixels that it moves as the character looks around, so that the near and the far part. Negative goes the other way.
+- `spring`: `{"stiffness": 95, "damping": 5, "follow": 1.2, "limit": 38}`. It hangs from its parent and arrives late: ears, hair, straps.
+- `bend`: `{"amount": 9, "hz": 0.4, "with": "always"}`. It curves along its height, from its pivot, up to those degrees.
+
+`with` also takes `low`, `mid` and `high` (three bands of Muse's voice) and `gaze_x`, `gaze_y` (-1 to 1). Eyes, mouths and expressions pass from one to the next in some hundredths of a second.
+
+**Lips.** With mouths named `aa`, `ee`, `oo` and `ss`, the shape comes from the sound itself. It is a reading of three bands, not of words: `e` and `i` give the same mouth, and so do `o` and `u`. Without them, `small`, `open` and `wide` follow the loudness.
+
+## `clips`: movements by keys
+
+```json
+"clips": { "hello": { "with": "wave", "seconds": 1.6, "priority": 1, "blend": 0.18, "loop": false, "hold": false,
+  "tracks": [ {"layer": "body", "what": "rotate", "keys": [[0, 0], [0.3, -7, "back"], [1.6, 0]]} ] } }
+```
+
+A clip begins with the state or expression in `with` (its own name, if there is none) and adds to the motions. Keys are `[seconds, value, ease]`: `linear`, `smooth`, `in`, `out`, `back`, `bounce` or `hold`. Where two clips move the same thing, the higher `priority` wins as far as it has blended in. `hold` keeps the last key while the expression lasts.
+
+## For any character, also of video
+
+```json
+"particles": [ {"shape": "heart", "with": "happy", "rate": 3, "life": 1.3, "size": 30, "x": 300, "y": 200, "spread": 90,
+                "speed_y": -90, "gravity": 0, "color": "#FF8A7A", "layer": "body"} ],
+"shadow": {"kind": "shape", "alpha": 0.34, "wide": 0.36}, "bounce": 1, "trim": true
+```
+
+- `particles`: `spark`, `heart`, `note`, `bubble`, `star`, `leaf`, `z`, or an `image` of the folder. With a `layer`, they come out of it. 96 at once.
+- `shadow`: `shape` lays the character's own outline on the floor, away from the room's light (pictures and videos with transparency), `oval` or `none`.
+- `bounce`: how much a video or a picture moves as a whole with the voice and the touches, 0 to 2. `trim`: the empty space around its pictures does not count for its size.
+- The room's light tints it by itself. Movement and shadow can also be changed in Avatars › Size and place.
+
 3D models are not supported: SDL's renderer has no depth. Render them to a video or to a sheet.
 
 ## Your own Muse
 
-"Original Muse" is the look of **your** Muse. A paired MuseNX2 asks the Gadget API for it (`/api/gadget/identity`), as MuseRooms and the SDK's firmware do: a picture, and videos for idle, waking and working. There are none for listening or speaking, so MuseNX2 moves the whole of it with the voice.
+"Original Muse" is the look of **your** Muse. A paired MuseNX2 asks the Gadget API for it (`/api/gadget/identity`), as MuseRooms and the SDK's firmware do: a picture, and videos for idle, waking and working. There are none for listening or speaking, so MuseNX2 moves the whole of it: a spring follows the voice, it leans to where it looks, takes the room's light and throws its own shadow. The first time that it arrives, it becomes the usual character.
 It belongs to Meta. It is not in this repository, it stays on your card, it cannot be taken out as a ZIP, and it goes when you forget the pairing.
 
 ## Touch

@@ -105,6 +105,24 @@ void drawLumi(Canvas& c, float x, float y, float size, const avatar::Look& look,
         }
 }
 
+void drawIcon(Canvas& canvas, int which, float x, float y, float r, Color c) {
+    const float w = r * .24f;
+    auto line = [&](std::vector<SDL_FPoint> p) {
+        for (auto& q : p) q = {x + q.x * r, y + q.y * r};
+        canvas.stroke(p, w, c, c);
+    };
+    auto dot = [&](float u, float v, float q) { canvas.ellipse(x + u * r, y + v * r, q * r, q * r, c, c); };
+    auto circle = [&](float u, float v, float q) { canvas.outline({x + (u - q) * r, y + (v - q) * r, 2 * q * r, 2 * q * r}, q * r, w, c); };
+    switch (which) {
+        case 0: line({{-.85f, .85f}, {-.85f, -.15f}, {0, -.9f}, {.85f, -.15f}, {.85f, .85f}, {-.85f, .85f}}), dot(0, .28f, .24f); break;             // a roof and its light
+        case 1: for (float u : {-.5f, .5f}) for (float v : {-.5f, .5f}) canvas.outline({x + (u - .32f) * r, y + (v - .32f) * r, .64f * r, .64f * r}, .16f * r, w, c); break;
+        case 2: circle(0, 0, .82f), dot(-.3f, -.12f, .13f), dot(.3f, -.12f, .13f), line({{-.32f, .28f}, {0, .45f}, {.32f, .28f}}); break;           // a face
+        case 3: for (int k = 0; k < 5; k++) { const float h = k == 2 ? .85f : k % 2 ? .55f : .25f; line({{-.8f + .4f * float(k), -h}, {-.8f + .4f * float(k), h}}); } break;  // a voice
+        case 4: line({{-.95f, .1f}, {-.45f, .1f}, {-.15f, -.75f}, {.2f, .75f}, {.45f, .1f}, {.95f, .1f}}); break;                                       // a pulse
+        default: for (int k = 0; k < 3; k++) { const float v = -.6f + .6f * float(k), u = k == 1 ? .35f : -.35f; line({{-.9f, v}, {.9f, v}}), dot(u, v, .24f); } break;  // three sliders
+    }
+}
+
 void drawBit(Canvas& canvas, const std::string& shape, float x, float y, float size, float degrees, Color c) {
     const float r = degrees * 3.14159265f / 180, cs = std::cos(r), sn = std::sin(r), s = size / 2;
     auto at = [&](float u, float v) { return SDL_FPoint{x + (cs * u - sn * v) * s, y + (sn * u + cs * v) * s}; };

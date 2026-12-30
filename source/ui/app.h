@@ -57,10 +57,15 @@ public:
     Config& config() { return config_; }
     muse::Session& session() { return session_; }
     audio::Output& output() { return output_; }
+    const audio::Microphone& microphone() const { return microphone_; }
+    void changeSetting(int row, int step);
     bool wizardShowing() const { return wizard_ >= 0; }
     int fullRoom() const { return fullRoom_; }
     const muse::Commands& commands() const { return commands_; }
     bool talking() const { return talking_; }
+    bool demo() const { return demo_; }
+    // How long the main loop may rest after a picture: nobody is there, and nothing moves fast.
+    double rest() const { return config_.sleepFps && !touching_ && !talking_ && !demo_ && (suspended_ || asleep_) ? 1. / config_.sleepFps : 0; }
     muse::VoiceClient& voice() { return voice_; }
     muse::Vault& vault() { return vault_; }
     net::Trust& trust() { return trust_; }
@@ -109,7 +114,6 @@ private:
     void updateSystem();
     void updateReport();
     void runChecks();
-    void changeSetting(int row, int step);
     void saveConfig();
     void toggleMicrophone();
     void toggleTalk();
@@ -119,6 +123,13 @@ private:
     void drawTalk(float hud);
     void drawVoiceBars(float x, float y, float w, float h, float alpha);
     float talkLevel() const;
+    void toggleDemo();
+    void updateDemo();
+    void drawDemo(float a);
+    void newCaption(const std::string& text);
+    void updateCaption(float dt);
+    void drawCaption(float low);
+    void nextProfile(int step);
     std::string talkEnd(muse::VoiceClient::End end) const;
     std::vector<std::string> wrap(const std::string& text, Font font, float size, float width);
     std::string scenePath(const std::string& file) const;
@@ -241,6 +252,11 @@ private:
     Screen screen_ = Screen::Rooms;
     bool intro_ = true, full_ = false, running_ = true, suspended_ = false;
     double start_, now_ = 0, last_ = 0, screenAt_ = 0, introEndAt_ = -10, skyTime_ = 5.6, hudAt_ = -10;
+    bool demo_ = false;
+    int demoLine_ = 0, demoStep_ = 0;
+    double demoAt_ = 0, demoLong_ = 0, captionShown_ = 0;
+    float updateMs_ = 0, drawMs_ = 0;
+    uint64_t frames_ = 0, late_ = 0;
     double pairSince_ = 0;  // since when it looks for the bridge
     int wizard_ = -1, museRow_ = 0, slideFrom_ = -1, slideSide_ = 1;
     double slideAt_ = -10, wizardAt_ = 0, checkMicAt_ = -10, frameWorst_ = 0, frameWindow_ = 0;

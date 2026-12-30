@@ -62,7 +62,10 @@ int main(int argc, char** argv) {
     if (mode == "shots") {  // the pictures of the README: the program as it comes
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
         { Config c; c.setupDone = true; c.intro = false; c.language = Language::English; c.avatar = "candela"; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };
-          using B = ui::Button; shot(2, "rooms.bmp"); press(B::R); shot(2, "library.bmp"); press(B::X); shot(1, "editor.bmp"); press(B::B); press(B::R); press(B::Right); press(B::A); shot(.9, "avatars.bmp"); press(B::Y); press(B::Y); for (int i = 0; i < 3; i++) press(B::Down); press(B::A); shot(4, "personality.bmp"); press(B::B); for (int i = 0; i < 3; i++) press(B::Right); a.setHour(22.5); a.setSleepAfter(2); shot(1, "x.bmp"); press(B::A); shot(6, "night.bmp"); }
+          using B = ui::Button; shot(2, "rooms.bmp"); press(B::R); shot(2, "library.bmp"); press(B::X); shot(1, "editor.bmp"); press(B::B); { const int plain = a.catalog().find("b-plain-room"); for (int i = 0; i < 40; i++) press(B::Right); (void)plain; press(B::X); press(B::Plus);
+            struct Put { int kind; float x, y; float grow; }; auto go = [&](float u, float v) { return SDL_FPoint{44 + 784 * u, 142 + 441 * v}; }; int n = 0;
+            for (const Put& q : {Put{6, .5f, .86f, 1.3f}, {8, .5f, .13f, .8f}, {3, .27f, .33f, 1.3f}, {7, .78f, .36f, .9f}, {1, .88f, .62f, 2.4f}, {0, .13f, .68f, 1.5f}, {2, .52f, .36f, .8f}}) { press(B::A); const float x = .3f + .1f * float(n++ % 5); for (int k = 0; k < q.kind; k++) press(B::Right); const auto f = go(x, .62f), t2 = go(q.x, q.y); ui::Input d; d.touches = {{ui::Touch::Kind::Down, f.x, f.y}, {ui::Touch::Kind::Move, t2.x, t2.y}}; a.frame(d); d = {}; d.pinch = q.grow; a.frame(d); d = {}; d.touches = {{ui::Touch::Kind::Up, t2.x, t2.y}}; a.frame(d); }
+            shot(1, "things.bmp"); press(B::B); } press(B::R); press(B::Right); press(B::A); shot(.9, "avatars.bmp"); press(B::Y); press(B::Y); for (int i = 0; i < 3; i++) press(B::Down); press(B::A); shot(4, "personality.bmp"); press(B::B); for (int i = 0; i < 3; i++) press(B::Right); a.setHour(22.5); a.setSleepAfter(2); shot(1, "x.bmp"); press(B::A); shot(6, "night.bmp"); }
         SDL_Quit(); return 0;
     }
     if (mode == "app") {  // the whole application against the mock, with a made-up microphone: a conversation and a scene
@@ -131,6 +134,15 @@ int main(int argc, char** argv) {
               for (int k = 0; k < 90; k++) { if (poke && k == 20) for (float u = .06f; u < 1; u += .11f) for (float v = .1f; v < 1; v += .2f) s->touch(u, v); s->update(100 + k / 30., std::fabs(hour)); }
               canvas.begin(); const Uint64 a = SDL_GetPerformanceCounter(); s->draw(canvas, {0, 0, 1280, 720}, 0, 1, 1); SDL_RenderFlush(r); const double ms = double(SDL_GetPerformanceCounter() - a) * 1000 / double(SDL_GetPerformanceFrequency());
               SDL_SaveBMP(target, (std::string(argv[4]) + "/" + name + "-" + argv[i] + ".bmp").c_str()); say(name + " " + argv[i] + " " + std::to_string(ms) + " ms"); } }
+        SDL_DestroyRenderer(r); SDL_FreeSurface(target);
+    } else if (mode == "soak") {  // rooms, characters, screens and calls to the demonstration, one after another: memory has to settle
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(0, 640, 360, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(target);
+        auto resident = [] { long pages = 0, x = 0; if (FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%ld %ld", &x, &pages) != 2) pages = 0; std::fclose(f); } return double(pages) * 4 / 1024; };
+        { ui::App a(r, clock, nullptr, nullptr); a.changeSetting(16, 1); unsigned seed = 1; long frames = 0, rounds = 0; double first = 0, most = 0; using B = ui::Button;
+          const B all[] = {B::A, B::B, B::X, B::Left, B::Right, B::Up, B::Down, B::L, B::R, B::Y, B::Right, B::Left};
+          for (const double from = clock.now(); clock.now() - from < seconds; frames++) { ui::Input in; seed = seed * 1103515245u + 12345u; if (frames % 9 == 0) in.pressed.push_back(all[(seed >> 16) % 12]); if (frames % 23 == 0) { const float x = float((seed >> 8) % 1280), y = float((seed >> 18) % 720); in.touches = {{ui::Touch::Kind::Down, x, y}, {ui::Touch::Kind::Move, x + float(seed % 60), y}, {ui::Touch::Kind::Up, x + float(seed % 60), y}}; }
+              a.frame(in); const double m = resident(); most = std::max(most, m); if (clock.now() - from > seconds * .4 && !first) first = m; if (++rounds % 400 == 0) say("memory " + std::to_string(int(m)) + " MB"); }
+          say("frames " + std::to_string(frames) + " settled " + std::to_string(int(first)) + " MB end " + std::to_string(int(resident())) + " MB most " + std::to_string(int(most)) + " MB rooms " + std::to_string(a.catalog().rooms.size())); }
         SDL_DestroyRenderer(r); SDL_FreeSurface(target);
     } else if (mode == "pair") {
         vault.erase(); vault.setSdkToken("mgst_" + std::string(42, 'T') + "A");

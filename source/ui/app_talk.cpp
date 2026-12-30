@@ -29,6 +29,7 @@ std::string App::talkEnd(Client::End end) const {
 }
 
 void App::toggleTalk() {
+    if (demo_ || (!talking_ && !vault_.has() && config_.demo && full_)) return toggleDemo();
     if (talking_) {
         voice_.hangUp();
         return;
@@ -41,6 +42,7 @@ void App::toggleTalk() {
     Client::Options o;
     o.halfDuplex = !config_.talkOver;
     o.outputLatency = output_.latency();
+    o.idle = config_.hush, o.longest = config_.longest * 60;
     if (!voice_.start(o)) return say(tr("No se ha podido empezar", "It could not start"));
     talking_ = true;
     muted_ = micFailed_ = replying_ = holdButton_ = holdTouch_ = false;
@@ -113,7 +115,7 @@ void App::updateTalk() {
                 break;
             case K::Started:
                 replying_ = true;
-                caption_.clear();
+                newCaption("");
                 break;
             case K::Done: replying_ = false; break;
             case K::Words:
@@ -121,13 +123,13 @@ void App::updateTalk() {
                 captionAt_ = now_;
                 break;
             case K::AllWords:
-                caption_ = e.text.substr(0, kMostCaption);
+                newCaption(e.text.substr(0, kMostCaption));
                 captionAt_ = now_;
                 break;
             case K::Flush:
             case K::UserSpeaks:
                 replying_ = false;
-                caption_.clear();
+                newCaption("");
                 break;
             case K::Suppressed: say(tr("Muse no lo ha tomado como dirigido a ella", "Muse did not take that as said to it")); break;
             default: break;
@@ -204,27 +206,45 @@ std::vector<std::string> App::wrap(const std::string& s, Font font, float size, 
     return lines;
 }
 
+// The words arrive long before their sound: they come out at the pace of what is left to be heard.
+void App::newCaption(const std::string& text) {
+    if (text.compare(0, std::min(text.size(), size_t(captionShown_)), caption_, 0, std::min(text.size(), size_t(captionShown_))) != 0 || text.empty()) captionShown_ = 0;
+    caption_ = text;
+    captionAt_ = now_;
+}
+
+void App::updateCaption(float dt) {
+    const double left = double(caption_.size()) - captionShown_, sound = output_.voice().waiting();
+    if (left <= 0) return;
+    if (output_.voice().speaking()) captionShown_ += std::max(4., std::min(60., left / std::max(.25, sound))) * dt;
+    else if (sound < .01 && now_ - captionAt_ > 1.2) captionShown_ = double(caption_.size());  // there was no sound to follow
+    captionShown_ = std::min(captionShown_, double(caption_.size()));
+}
+
+void App::drawCaption(float low) {
+    if (!config_.captions || caption_.empty() || captionShown_ < 1) return;
+    size_t cut = size_t(captionShown_);
+    while (cut < caption_.size() && caption_[cut] != ' ') cut++;  // whole words
+    const std::string shown = caption_.substr(0, cut);
+    const float show = ease(float((4.5 - (now_ - captionAt_)) / .5));
+    if (show <= 0) return;
+    if (shown != wrapped_) wrapped_ = shown, captionLines_ = wrap(shown, Font::Bold, 23, 860);
+    const size_t n = std::min<size_t>(captionLines_.size(), 3), from = captionLines_.size() - n;
+    float w = 0;
+    for (size_t k = 0; k < n; k++) w = std::max(w, canvas_.textWidth(captionLines_[from + k], Font::Bold, 23));
+    const float h = float(n) * 32 + 22, y = low - h;
+    canvas_.round({640 - w / 2 - 26, y, w + 52, h}, 22, Color{.02f, .04f, .08f, .68f * show}, Color{.02f, .04f, .08f, .68f * show});
+    for (size_t k = 0; k < n; k++) canvas_.text(640, y + 27 + float(k) * 32, captionLines_[from + k], Font::Bold, 23, kWhite.alpha(show), Align::Center, 870);
+}
+
 void App::drawTalk(float hud) {
+    if (demo_) return drawDemo(hud);
     const Client::Info i = voice_.info();
     const bool live = talking_ && i.state == Client::State::Live, push = config_.talk == TalkMode::PushToTalk;
     // In the immersive mode the controls come when they are called; the words and the open microphone's sign stay.
     const float a = config_.immersive || !talking_ ? hud : 1;
     const float base = 628;
-    if (talking_ && config_.captions && !caption_.empty()) {
-        const float show = ease(float((4.5 - (now_ - captionAt_)) / .5));
-        if (show > 0) {
-            if (caption_ != wrapped_) {
-                wrapped_ = caption_;
-                captionLines_ = wrap(caption_, Font::Bold, 23, 860);
-            }
-            const size_t n = std::min<size_t>(captionLines_.size(), 3), from = captionLines_.size() - n;
-            float w = 0;
-            for (size_t k = 0; k < n; k++) w = std::max(w, canvas_.textWidth(captionLines_[from + k], Font::Bold, 23));
-            const float h = float(n) * 32 + 22, y = (a > .5f ? base - 58 : 690) - h;
-            canvas_.round({640 - w / 2 - 26, y, w + 52, h}, 22, Color{.02f, .04f, .08f, .68f * show}, Color{.02f, .04f, .08f, .68f * show});
-            for (size_t k = 0; k < n; k++) canvas_.text(640, y + 27 + float(k) * 32, captionLines_[from + k], Font::Bold, 23, kWhite.alpha(show), Align::Center, 870);
-        }
-    }
+    if (talking_) drawCaption(a > .5f ? base - 58 : 690);
     if (microphone_.state() == audio::Microphone::State::Recording && a < 1) {
         const float beat = .6f + .4f * float(std::sin(now_ * 3));
         canvas_.ellipse(1244, 696, 5, 5, Color{1, .36f, .40f, beat}, Color{1, .36f, .40f, beat});
@@ -239,7 +259,7 @@ void App::drawTalk(float hud) {
         canvas_.round({main.cx() - 7, main.cy() - 20, 14, 25}, 7, ink, ink);
         canvas_.stroke({{main.cx() - 14, main.cy() - 5}, {main.cx() - 10, main.cy() + 8}, {main.cx(), main.cy() + 12}, {main.cx() + 10, main.cy() + 8}, {main.cx() + 14, main.cy() - 5}}, 3, ink, ink);
         canvas_.stroke({{main.cx(), main.cy() + 12}, {main.cx(), main.cy() + 20}}, 3, ink, ink);
-        canvas_.text(640, base + 56, tr("X  Hablar con Muse", "X  Talk to Muse"), Font::Bold, 16, kWhite.alpha(a), Align::Center);
+        canvas_.text(640, base + 56, !vault_.has() && config_.demo ? tr("X  Demostración", "X  Demonstration") : tr("X  Hablar con Muse", "X  Talk to Muse"), Font::Bold, 16, kWhite.alpha(a), Align::Center);
         taps_.push_back({{640 - 70, base - 50, 140, 125}, kTalk});
         return;
     }

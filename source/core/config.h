@@ -29,6 +29,8 @@ struct Config {
     std::string personality;         // its id; empty: Muse as it is
     bool ambience = true;            // the sound of the rooms that are drawn
     bool museSeen = false;           // the account's Muse has come once, and was put in its place
+    bool demo = false;               // without an account, X plays a demonstration that says that it is one
+    int hush = 45;                   // seconds with nobody speaking before it hangs up
     int longest = 15;                // minutes of a conversation without a pause
     int sleepFps = 30;               // pictures a second while nobody is there; 0: always all
     std::string profile;             // who is using it; empty: the first one

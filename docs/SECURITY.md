@@ -4,8 +4,8 @@
 
 | Data | File, in `/switch/MuseNX2/` | Protection |
 | --- | --- | --- |
-| SDK token, Muse's access and refresh tokens, this device's id | `vault.bin` | Encrypted, as below |
-| Settings, favourites, last room | `config.ini` | None: nothing in it is secret |
+| SDK token, Muse's access and refresh tokens, this device's id, the bridge's code | `vault.bin` | Encrypted, as below |
+| Settings, favourites, last room, profiles | `config.ini`, `profiles/` | None: nothing in it is secret |
 | Log and reports | `musenx2.log`, `diagnostics.txt`, `diagnostics.json` | No tokens, no words, no sound. The local address and the device's id are hidden in the reports unless you say otherwise, each time, in Settings |
 | Your Muse's look | `avatars/muse/` | None: it is a picture and videos. It goes when you forget the pairing |
 | Rooms and scenes | `rooms/` | None |
@@ -53,6 +53,6 @@ If a card is lost: steps 2 and 3, from the phone or a computer. That is what rea
   Meta's SDK allows. Inside there is a second encryption, Noise XX, up to your own VM.
 - Pairing: P-256, HKDF and AES-256-GCM of Meta's `mg_link_setup`, whole in the console. A bridge sees only encrypted
   bytes, but the SDK says that pairing of community devices cannot stop an active man in the middle: use your own bridge,
-  in your own network. The port is open only while the Muse screen pairs, and nothing is accepted without pressing A.
+  in your own network. The port is open only while the Muse screen pairs, only a bridge with your code gets in once you have typed one, and nothing is accepted without pressing A.
 - The microphone is open only in a conversation that you start and in the two tests of it. A red sign shows it in every
   screen. Muting closes the device itself.

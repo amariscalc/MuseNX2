@@ -33,6 +33,8 @@ Config Config::load(const std::string& path) {
     c.personality = ini.get("personality");
     c.ambience = ini.getBool("ambience", c.ambience);
     c.museSeen = ini.getBool("muse_seen", false);
+    c.demo = ini.getBool("demo", false);
+    c.hush = ini.getInt("hush", c.hush, 20, 600);
     c.longest = ini.getInt("longest", c.longest, 5, 60);
     c.sleepFps = ini.getInt("sleep_fps", c.sleepFps, 0, 60);
     c.profile = ini.get("profile");
@@ -94,6 +96,8 @@ bool Config::save(const std::string& path) const {
     ini.set("personality", personality);
     ini.set("ambience", ambience ? "1" : "0");
     ini.set("muse_seen", museSeen ? "1" : "0");
+    ini.set("demo", demo ? "1" : "0");
+    ini.set("hush", std::to_string(hush));
     ini.set("longest", std::to_string(longest));
     ini.set("sleep_fps", std::to_string(sleepFps));
     ini.set("profile", profile);

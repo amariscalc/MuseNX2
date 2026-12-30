@@ -70,7 +70,15 @@ AvatarView* App::castView(const std::string& id) {
     const int i = cast_.find(id);
     if (i < 0) return nullptr;
     auto& v = castViews_[id];
-    if (!v.view) v.view = std::make_unique<AvatarView>(cast_.packs[size_t(i)], clock_, hardware());
+    if (!v.view) {
+        avatar::Pack pack = cast_.packs[size_t(i)];
+        if (auto own = config_.characters.find(id); own != config_.characters.end()) {
+            pack.bounce *= own->second.bounce;
+            const std::string& s = own->second.shadow;
+            if (!s.empty()) pack.shadow.kind = s == "none" ? avatar::Shadow::Kind::None : s == "oval" ? avatar::Shadow::Kind::Oval : avatar::Shadow::Kind::Shape;
+        }
+        v.view = std::make_unique<AvatarView>(pack, clock_, hardware());
+    }
     v.used = now_;
     return v.view.get();
 }
@@ -302,7 +310,7 @@ void App::handleAvatars(Button b) {
             break;
         }
         default:
-            if (down) placeRow_ = (placeRow_ + down + 4) % 4;
+            if (down) placeRow_ = (placeRow_ + down + 6) % 6;
             if (side) movePlace(placeRow_, float(side));
             if (b == Button::A && placeRow_ == 3) movePlace(3, 1);
             if (b == Button::X) act(kScope);
@@ -316,6 +324,19 @@ void App::movePlace(int row, float step) {
     if (row == 1) p.x = std::clamp(p.x + step * .02f, -.6f, .6f);
     if (row == 2) p.y = std::clamp(p.y - step * .02f, -.6f, .6f);
     if (row == 3) p.size = 1, p.x = p.y = 0;
+    if (row > 3) {  // the character's own, in every room
+        const std::string who = characterOf(selected_);
+        if (who.empty()) return;
+        Config::Character& c = config_.characters[who];
+        static const char* const kinds[] = {"", "shape", "oval", "none"};
+        int at = 0;
+        for (int i = 0; i < 4; i++)
+            if (c.shadow == kinds[i]) at = i;
+        if (row == 4) c.bounce = std::clamp(c.bounce + step * .1f, 0.f, 2.f);
+        if (row == 5) c.shadow = kinds[(at + int(step) + 4) % 4];
+        castViews_.erase(who);
+        return saveConfig();
+    }
     setPrefs(selected_, p);
 }
 
@@ -431,9 +452,11 @@ void App::drawAvatars(float a) {
         return drawHints({{"A", tr("Elegir", "Choose")}, {"X", tr("Enviar al chat", "Send to the chat")}, {"Y", tr("Página", "Page")}, {"B", tr("Habitaciones", "Rooms")}}, a);
     }
     const Config::Room p = prefs(selected_);
-    const struct { const char* name; std::string value; float at; } rows[] = {{tr("Tamaño", "Size"), format("%.0f %%", double(p.size) * 100), (p.size - .3f) / 2.2f}, {tr("Izquierda y derecha", "Left and right"), format("%+.0f", double(p.x) * 100), (p.x + .6f) / 1.2f}, {tr("Abajo y arriba", "Down and up"), format("%+.0f", double(-p.y) * 100), (.6f - p.y) / 1.2f}, {tr("Como al principio", "As it was"), "", -1}};
-    for (int i = 0; i < 4; i++) {
-        const Rect r{panel.x + 18, panel.y + 70 + float(i) * 84, panel.w - 36, 74};
+    Config::Character own;
+    if (auto k = config_.characters.find(characterOf(selected_)); k != config_.characters.end()) own = k->second;
+    const struct { const char* name; std::string value; float at; } rows[] = {{tr("Tamaño", "Size"), format("%.0f %%", double(p.size) * 100), (p.size - .3f) / 2.2f}, {tr("Izquierda y derecha", "Left and right"), format("%+.0f", double(p.x) * 100), (p.x + .6f) / 1.2f}, {tr("Abajo y arriba", "Down and up"), format("%+.0f", double(-p.y) * 100), (.6f - p.y) / 1.2f}, {tr("Como al principio", "As it was"), "", -1}, {tr("Movimiento", "Movement"), format("%.0f %%", double(own.bounce) * 100), own.bounce / 2}, {tr("Sombra", "Shadow"), own.shadow.empty() ? tr("La suya", "Its own") : own.shadow == "shape" ? tr("Su silueta", "Its shape") : own.shadow == "oval" ? tr("Óvalo", "Oval") : tr("Ninguna", "None"), -2}};
+    for (int i = 0; i < 6; i++) {
+        const Rect r{panel.x + 18, panel.y + 66 + float(i) * 77, panel.w - 36, 69};
         canvas_.round(r, 20, Color{1, 1, 1, .06f * a}, Color{1, 1, 1, .05f * a});
         if (i == placeRow_) canvas_.outline(r, 20, 2, accent_.alpha(a));
         canvas_.text(r.x + 24, r.cy(), rows[i].name, Font::Bold, 19, kWhite.alpha(a));
@@ -444,7 +467,7 @@ void App::drawAvatars(float a) {
             canvas_.ellipse(bar.x + bar.w * clamp01(rows[i].at), r.cy(), 11, 11, kWhite.alpha(a), accent_.alpha(a));
             taps_.push_back({{r.x, r.y, 360, r.h}, kPlace + i * 2}), taps_.push_back({{r.x + 360, r.y, r.w - 360, r.h}, kPlace + i * 2 + 1});
         } else {
-            taps_.push_back({r, kPlace + 6});
+            taps_.push_back({r, i == 3 ? kPlace + 6 : kPlace + i * 2 + 1});
         }
     }
     drawHints({{"‹ ›", tr("Cambiar", "Change")}, {"A", tr("Restaurar", "Restore")}, {"Y", tr("Página", "Page")}, {"B", tr("Habitaciones", "Rooms")}}, a);

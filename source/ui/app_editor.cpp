@@ -273,11 +273,13 @@ void App::removeThing() {
 void App::grab(float x, float y) {
     const float u = (x - kEditStage.x) / kEditStage.w, v = (y - kEditStage.y) / kEditStage.h;
     PropsView& things = views_[size_t(draftAt_)]->props();
-    const int i = things.hit(u, v);
+    things.set(draft_.props);
+    const bool chosen = onThings_ && things.over(propAt_, u, v);  // the one that is marked goes first, whatever is over it
+    const int i = chosen ? propAt_ : things.hit(u, v);
     const std::string who = characterOf(draftAt_);
     AvatarView* c = who.empty() ? nullptr : castView(who);
     const bool on = c && c->hit(x, y) != AvatarView::Part::None;
-    grabbed_ = i >= 0 && (!on || draft_.props[size_t(i)].front) ? i : on || i < 0 ? -1 : i;
+    grabbed_ = i >= 0 && (chosen || !on || draft_.props[size_t(i)].front) ? i : on || i < 0 ? -1 : i;
     if (grabbed_ >= 0) {
         propAt_ = grabbed_;
         if (!onThings_) onThings_ = true, editRow_ = 0;

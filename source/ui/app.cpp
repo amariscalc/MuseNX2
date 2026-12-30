@@ -15,6 +15,7 @@ extern "C" {
 }
 
 #include "core/log.h"
+#include "core/zip.h"
 #include "core/version.h"
 #include "muse/link_setup.h"
 #include "ui/app_ids.h"
@@ -22,12 +23,14 @@ extern "C" {
 
 namespace mnx::ui {
 namespace {
-constexpr double kIntro = 2.9, kIntroOut = .7;
+constexpr float kBudgetMs = 14;                    // of the 16.7 that 60 pictures a second leave
+constexpr size_t kBudgetBytes = 320u << 20;        // rooms and characters together
+constexpr double kIntro = 3.2, kIntroOut = .7;
 constexpr float kFullTime = .38f;
 constexpr float kCardW = 672, kCardH = 378, kCardY = 128, kSide = .70f, kStep = 604;
 constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
-constexpr int kDiagRows = 10, kSettings = 16, kSettingRows = 8;
+constexpr int kDiagRows = 10, kSettings = 21, kSettingRows = 8;
 
 int random100(int salt) {
     uint8_t b[2] = {uint8_t(salt), 0};
@@ -215,6 +218,39 @@ void App::saveConfig() {
         say(tr("No se ha podido guardar la configuración", "The settings could not be saved"));
 }
 
+// Each profile keeps its own rooms, characters, personality and settings. The pairing is the console's, and is shared.
+void App::nextProfile(int step) {
+    const std::string folder = platform::dataPath("profiles");
+    ::mkdir(folder.c_str(), 0777);
+    std::vector<std::string> all{""};
+    for (const std::string& f : listFolder(folder, false))
+        if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0 && f != "main.ini") all.push_back(f.substr(0, f.size() - 4));
+    size_t at = 0;
+    for (size_t i = 0; i < all.size(); i++)
+        if (all[i] == config_.profile) at = i;
+    std::string to;
+    if (step > 0 && at + 1 == all.size()) {  // after the last one, a new one
+        if (!platform::askText(tr("Nombre del perfil nuevo", "Name of the new profile"), 20, to) || to.empty()) to = "";
+        else if (!plainName(to) || to == "main") return say(tr("Usa letras, números y guiones", "Use letters, digits and hyphens"));
+    } else to = all[(at + size_t(step + int(all.size()))) % all.size()];
+    if (to == config_.profile) return;
+    saveConfig();
+    auto file = [&](const std::string& p) { return folder + "/" + (p.empty() ? "main" : p) + ".ini"; };
+    if (!config_.save(file(config_.profile))) return say(tr("No se ha podido guardar", "It could not be saved"));
+    if (isFile(file(to))) {
+        const Config was = config_;
+        config_ = Config::load(file(to));
+        config_.setupDone = true, config_.hardwareProved = was.hardwareProved, config_.museSeen = was.museSeen;  // the console's
+    }
+    config_.profile = to;
+    output_.setVolume(config_.sound ? float(config_.volume) / 100 : 0);
+    output_.setVoiceVolume(float(config_.voiceVolume) / 100);
+    usePersonality();
+    if (const int i = catalog_.find(config_.lastRoom); i >= 0) choose(i);
+    saveConfig();
+    say(std::string(tr("Perfil: ", "Profile: ")) + (to.empty() ? tr("Principal", "Main") : to));
+}
+
 void App::changeSetting(int row, int step) {
     auto turn = [](bool& b) { b = !b; };
     if (row != 13) shareAsked_ = false;
@@ -242,6 +278,18 @@ void App::changeSetting(int row, int step) {
             config_.videos = (config_.videos + step + 4) % 4;
             atOnce_ = 3;
             break;
+        case 16: turn(config_.demo); break;
+        case 17: {
+            static const int all[] = {30, 45, 90, 180, 600};
+            int at = 1;
+            for (int i = 0; i < 5; i++)
+                if (config_.hush == all[i]) at = i;
+            config_.hush = all[(at + step + 5) % 5];
+            break;
+        }
+        case 18: config_.longest = config_.longest + 5 * step > 60 ? 5 : config_.longest + 5 * step < 5 ? 60 : config_.longest + 5 * step; break;
+        case 19: config_.sleepFps = config_.sleepFps ? 0 : 30; break;
+        case 20: return nextProfile(step);
         case 14: turn(config_.ambience); break;
         case 15: turn(config_.touchTalk); break;
         case 13:  // not kept: it is asked for each time
@@ -756,6 +804,12 @@ void App::updateReport() {
         for (const auto& r : views_)
             if (const media::Player* p = r->player(); p && p->playing()) busy += p->stats().decodeMs * p->info().fps / 10, playing++;
         report_.set("cpu", Status::Available, std::to_string(SDL_GetCPUCount()) + format(" cores, %.0f videos: %.0f %% of one", double(playing), busy));
+        const float work = updateMs_ + drawMs_;
+        report_.set("render", work < kBudgetMs ? Status::Available : Status::Error, format("%.1f ms to think, %.1f ms to draw", double(updateMs_), double(drawMs_)) + format(", of %.0f; %.1f %% over", double(kBudgetMs), frames_ ? 100. * double(late_) / double(frames_) : 0));
+        size_t kept = 0;
+        for (const auto& v : views_) kept += v->bytes();
+        for (const auto& [id, v] : castViews_) kept += v.view->bytes();
+        report_.set("budget", kept < kBudgetBytes ? Status::Available : Status::Error, format("%.0f of %.0f MB in pictures", double(kept) / 1048576, double(kBudgetBytes) / 1048576));
         report_.set("stability", stalls_ > 20 ? Status::Error : now_ > 600 ? Status::Available : Status::Pending,
                     format("%.0f min open, worst picture %.0f ms", now_ / 60, worstEver_ * 1000) + ", " + std::to_string(stalls_) + " over 100 ms, " + std::to_string(bus_.dropped()) + " events lost");
     }
@@ -804,6 +858,8 @@ bool App::frame(const Input& input) {
     updateCheckup();
     microphone_.update();
     updateTalk();
+    updateDemo();
+    updateCaption(dt);
     updateScenes();
     updateImport();
     updateCast(dt);
@@ -828,6 +884,7 @@ bool App::frame(const Input& input) {
     const bool watching = screen_ == Screen::Diagnostics || decoderTest_.result().state == diag::DecoderTest::State::Running;
     if (watching && now_ - reportAt_ > .5) updateReport();
 
+    const double made = clock_.now();
     canvas_.begin();
     taps_.clear();
     if (intro_) {
@@ -853,7 +910,11 @@ bool App::frame(const Input& input) {
         if (fullAt_ > 0) drawFull();
         drawToast();
     }
-    canvas_.end();
+    const double drawn = clock_.now();
+    canvas_.end();  // it waits for the screen: that is not work
+    updateMs_ += (float(made - start_ - now_) * 1000 - updateMs_) * .05f;
+    drawMs_ += (float(drawn - made) * 1000 - drawMs_) * .05f;
+    if (now_ > 10) frames_++, late_ += drawn - start_ - now_ > 1. / 60;
     return running_;
 }
 
@@ -882,6 +943,14 @@ void App::drawIntro() {
     sky_.draw(canvas_, 5.6 + t * .8, light, 1 - light * .85f, kMint);
     const float in = 1 - out * .6f;
     drawMark(canvas_, 565, 196 - 10 * out, 150, clamp01((t - .25f) / 1.25f), in);
+    for (int k = 0; k < 3; k++) {  // rings of light go out as the mark closes
+        const float v = clamp01((t - 1.2f - float(k) * .22f) / 1.3f), q = 60 + 620 * ease(v);
+        if (v > 0 && v < 1) canvas_.outline({640 - q, 270 - q, 2 * q, 2 * q}, q, 2.5f, mix(kMint, kViolet, float(k) / 2).alpha(.5f * (1 - v) * in));
+    }
+    for (int i = 0; i < 36; i++) {
+        const float an = float(i) * 2.39996f, v = clamp01((t - 1.1f - float(i % 6) * .05f) / 1.6f), q = 40 + 360 * ease(v) * (.5f + .5f * float(i % 7) / 6);
+        if (v > 0 && v < 1) canvas_.glow(640 + std::cos(an) * q, 270 + std::sin(an) * q * .8f, 9, 9, mix(kCyan, kMint, float(i % 3) / 2).alpha((1 - v) * in));
+    }
     const std::string name = MUSENX2_NAME;
     float x = 640 - canvas_.textWidth(name, Font::Bold, 58) / 2;
     for (size_t i = 0; i < name.size(); i++) {
@@ -900,14 +969,16 @@ void App::drawHeader(float a) {
 
     const char* const names[] = {tr("Habitaciones", "Rooms"), tr("Biblioteca", "Library"), "Avatars", "Muse", tr("Diagnóstico", "Diagnostics"), tr("Ajustes", "Settings")};
     float width[kScreens], total = 0;
-    for (int i = 0; i < kScreens; i++) total += width[i] = canvas_.textWidth(names[i], Font::Bold, 17) + 32;
+    for (int i = 0; i < kScreens; i++) total += width[i] = canvas_.textWidth(names[i], Font::Bold, 16) + 48;
     float x = 640 - total / 2;
     canvas_.round({x - 5, 25, total + 10, 44}, 22, kPanel.alpha(a), kPanel.alpha(a));
     for (int i = 0; i < kScreens; i++) {
         const Rect r{x, 30, width[i], 34};
         const bool on = i == int(screen_);
         if (on) canvas_.round(r, 17, mix(accent_, kWhite, .25f).alpha(a), accent_.alpha(a));
-        canvas_.text(r.cx(), r.cy(), names[i], Font::Bold, 17, (on ? Color{.03f, .07f, .12f, 1} : kMuted).alpha(a), Align::Center);
+        const Color ink = (on ? Color{.03f, .07f, .12f, 1} : kMuted).alpha(a);
+        drawIcon(canvas_, i, r.x + 21, r.cy(), 8.5f, ink);
+        canvas_.text(r.x + 36, r.cy(), names[i], Font::Bold, 16, ink);
         if (!full_) taps_.push_back({{r.x, 14, r.w, 62}, kTabs + i});
         x += width[i];
     }
@@ -982,6 +1053,12 @@ void App::drawRooms(float a) {
         canvas_.text(640, 330, tr("No hay habitaciones", "There are no rooms"), Font::Bold, 28, kWhite.alpha(a), Align::Center);
         canvas_.text(640, 368, platform::dataPath("rooms"), Font::Regular, 18, kMuted.alpha(a), Align::Center);
         return drawHints({{"+", tr("Salir", "Exit")}}, a);
+    }
+    // Lights that rise slowly behind the cards, in the colour of the room that is chosen. They go with the carousel.
+    for (int i = 0; i < 26 && config_.movingSky; i++) {
+        const float s = std::sin(float(i) * 12.9898f) * 43758.547f, u = s - std::floor(s), up = float(std::fmod(skyTime_ * (.02 + .03 * u) + u * 7, 1.));
+        const float x = std::fmod(1400 * (float(i) * .618f - std::floor(float(i) * .618f)) + 2800 - scroll_ * (30 + 60 * u), 1400.f) - 60;
+        canvas_.glow(x + 12 * std::sin(up * 9 + float(i)), 700 - up * 660, 5 + 9 * u, 5 + 9 * u, mix(accent_, kWhite, .3f).alpha(.5f * std::sin(up * 3.14159f) * a));
     }
     std::vector<int> order;
     for (int i = 0; i < int(views_.size()); i++)
@@ -1116,7 +1193,7 @@ void App::drawDiagnostics(float a) {
         {"gpu", "Dibujo (GPU)", "Drawing (GPU)"}, {"cpu", "CPU: decodificación", "CPU: decoding"}, {"stability", "Estabilidad", "Stability"},
         {"link_setup", "Emparejamiento (núcleo del SDK)", "Pairing (the SDK's core)"}, {"muse", "Conexión con Muse", "Link to Muse"},
         {"sdk_token", "SDK token", "SDK token"}, {"pairing", "Emparejamiento", "Pairing"}, {"vault", "Almacén cifrado", "Encrypted store"},
-        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"secure_keys", "Claves del chip", "Keys of the chip"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
+        {"vault_key", "Clave ligada a la consola", "Key tied to the console"}, {"secure_keys", "Claves del chip", "Keys of the chip"}, {"random", "Números aleatorios seguros", "Secure random numbers"}, {"storage", "Escritura en la tarjeta", "Writing to the card"}, {"memory", "Memoria", "Memory"}, {"render", "Tiempo por imagen", "Time for each picture"}, {"budget", "Memoria de imágenes", "Pictures in memory"}, {"video_memory", "Memoria de vídeo", "Video memory"}};
     const char* const tags[] = {tr("Disponible", "Available"), tr("No soportado", "Not supported"), tr("Por verificar", "To be verified"), "Error"};
     static const Color tones[] = {{.38f, .93f, .66f, 1}, {.58f, .63f, .72f, 1}, {1, .80f, .42f, 1}, {1, .47f, .50f, 1}};
     const Rect panel{40, 104, 1200, 552};
@@ -1186,6 +1263,11 @@ void App::drawSettings(float a) {
         {tr("Datos de red en el informe", "Network data in the report"), shareAsked_ ? tr("¿Seguro?", "Sure?") : shareNetwork_ ? tr("Sí, esta vez", "Yes, this time") : tr("Ocultos", "Hidden"), -1},
         {tr("Sonido ambiente", "Ambient sound"), yes(config_.ambience), -1},
         {tr("Mantener el dedo para hablar", "Hold a finger to talk"), yes(config_.touchTalk), -1},
+        {tr("Demostración sin cuenta", "Demonstration with no account"), yes(config_.demo), -1},
+        {tr("Colgar si nadie habla", "Hang up if nobody speaks"), config_.hush < 120 ? std::to_string(config_.hush) + " s" : std::to_string(config_.hush / 60) + " min", -1},
+        {tr("Conversación más larga", "Longest conversation"), std::to_string(config_.longest) + " min", -1},
+        {tr("Ahorro en reposo", "Saving at rest"), config_.sleepFps ? std::to_string(config_.sleepFps) + " fps" : "No", -1},
+        {tr("Perfil", "Profile"), config_.profile.empty() ? tr("Principal", "Main") : config_.profile, -1},
     };
     settingTop_ = std::clamp(settingTop_, std::max(0, setting_ - kSettingRows + 1), std::min(setting_, kSettings - kSettingRows));
     for (int k = 0; k < kSettingRows; k++) {
