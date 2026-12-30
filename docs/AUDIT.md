@@ -2,6 +2,15 @@
 
 Done by the project itself, with tools and by reading. It is not an external audit, and none of it was done on a console.
 
+## 0.8.0
+
+| | What | Since | Now |
+| --- | --- | --- | --- |
+| **High** | With Muse asleep (502), the request that wakes it was cancelled by the link that had just fallen | 0.2.0 | Sent before, in a thread of its own, and waited for |
+| Medium | The time limit of the way out used SDL's clock, which begins again when SDL is closed | 0.7.2 | The system's own |
+| Medium | SDL's audio waited for the console's speaker with no limit | 0.1.0 | 20 ms (`tools/patches`) |
+| Low | The look of Muse was downloaded whole each time | 0.4.0 | `If-None-Match`; only what has changed |
+
 ## 0.7.0
 
 | | What | Since | Now |

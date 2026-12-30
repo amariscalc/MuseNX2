@@ -6,6 +6,8 @@
 | Device description, commands, results, `device.guide` (`muse/commands`) | `protocols/`, `linux/link_client.py` | Adapted to C++ |
 | Noise XX, frames, envelopes (`muse/noise`, `muse/envelope`, `muse/noise_link`) | `linux/noise/` | Adapted to C++, checked against Meta's code |
 | VM list, wake, token refresh (`muse/api`) | `linux/muse_api.py` | Adapted to C++ |
+| Waking the VM (`muse/waker`), the look's ETag | `linux/muse_api.py`, `esp32/main/app.c` | MuseNX2's code, with their rules |
+| 3D engine (`model/`, `ui/model_view`), Candela 3D | This project; the format is Khronos' glTF 2.0 | MuseNX2's |
 | Voice call and reply gate (`muse/voice_protocol`) | `linux/voice_call.py`, `voice_gate.py` | Adapted to C++, compared event by event with Meta's |
 | Voice client: threads, recovery, microphone's gate (`muse/voice_client`) | The rules of `voice_call.py` | MuseNX2's |
 | Files from the VM (`WifiTransport::fetch`) | `esp32/.../muse_apps_vm.c` | Adapted to C++ |

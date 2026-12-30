@@ -17,7 +17,7 @@ A package is a plain **ZIP**. One holds one room or one character, with its file
 A label that MuseNX2 writes in what it takes out. It is optional: a ZIP without it comes in all the same.
 
 ```json
-{"package": 1, "type": "room", "id": "my-room-1", "made_with": "MuseNX2 0.7.0", "needs": ["room:1-aurora-loft"], "title": "My room"}
+{"package": 1, "type": "room", "id": "my-room-1", "made_with": "MuseNX2 0.8.0", "needs": ["room:1-aurora-loft"], "title": "My room"}
 ```
 
 | Field | What it is |

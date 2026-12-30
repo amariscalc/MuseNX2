@@ -59,6 +59,25 @@ The time to make the shapes of each drawn room, with `-O2` and a screen of 2 x 1
 
 The pictures of both versions differ by less than 0.6 levels of 255 on average.
 
+## The 3D engine (0.8.0)
+
+deko3D, the first Switch's graphics library, is not in ounce-devkit: there is no such thing for Switch 2 to build on. What there is, is OunceVK, with Vulkan, EGL and OpenGL ES. As SDL already draws with OpenGL ES on the console, the engine uses the same with a context of its own that shares its textures: one GPU, one interface, and what was there goes on as it was. Vulkan would be a second renderer for everything, and nothing measured asks for it yet.
+
+- The body is sent to the GPU once and bent there, by the matrices of its joints; the face, small and with shapes, is bent by the processor. If the driver offers few uniforms for the joints of a model, the processor bends all of it.
+- Candela 3D: 40,592 triangles, 12 joints, 11 clips, 3.4 MB. It is drawn at up to 1280 pixels of height.
+- Relief of a room with `depth.png`: the picture on a net of 48 x 27, one draw.
+
+## The test of the pace
+
+Settings › Advanced › *Test of the pace*. It goes by itself through six fixed situations, 7 seconds each after 2.5 to settle, and writes `/switch/MuseNX2/hardware-test.txt`: pictures a second, the slowest hundredth, thinking, drawing, the worst one, the 3D engine and the memory. Nothing in it is private. **It is the way to know this on a console**: run it once handheld and once in the dock, and send the file.
+
+On a computer, `link-probe bench assets/certs/ca.pem 0 0` does the same; with no GPU (llvmpipe) those figures say nothing of a console.
+
+| Profile | |
+| --- | --- |
+| Settings › *Performance profile* | Handheld |
+| Settings › *Performance in the dock* | In the dock; by default, the same |
+
 ## The monitor
 
 Y at full screen, or Settings › Picture: only the pace, or everything (pace, slowest hundredth, thinking and drawing, the room's resolution, draws and triangles, megabytes to the GPU, decoder, memory, delays of the speaker, the microphone and Muse), with a bar for each of the last 120 pictures. It is what to send from a console.

@@ -973,6 +973,8 @@ void App::updateReport() {
         const std::string who = characterOf(selected_);
         AvatarView* v = who.empty() ? nullptr : castView(who);
         report_.set("avatar", !v ? Status::Pending : v->error().empty() ? Status::Available : Status::Error, who + (v && !v->error().empty() ? ": " + v->error() : "") + format(", %.1f MB, %.0f characters here", double(cast) / 1048576, double(cast_.packs.size())));
+        if (v && v->model() && *v->model()->stage())
+            report_.set("engine_3d", Status::Available, std::string(v->model()->stage()) + format(", %.0f triangles, %.1f ms", double(v->model()->triangles()), v->model()->ms()));
         report_.set("avatar_muse", cast_.find("muse") >= 0 ? Status::Available : Status::Pending, avatarSync_.state());
     }
     report_.set("video_memory", Status::Available, format("%.1f MB, %.0f players", double(bytes) / 1048576, double(players)));
@@ -1497,7 +1499,7 @@ void App::drawStates(const Rect& panel, float a) {
 void App::drawDiagnostics(float a) {
     static const struct { const char *id, *es, *en; } names[] = {
         {"system", "Sistema", "System"}, {"mode", "Modo", "Mode"}, {"libraries", "Bibliotecas", "Libraries"},
-        {"display", "Pantalla", "Display"}, {"avatar", "Personaje", "Character"}, {"avatar_muse", "Muse original (tu cuenta)", "Original Muse (your account)"}, {"room", "Habitación elegida", "Chosen room"},
+        {"display", "Pantalla", "Display"}, {"avatar", "Personaje", "Character"}, {"engine_3d", "Motor 3D", "3D engine"}, {"avatar_muse", "Muse original (tu cuenta)", "Original Muse (your account)"}, {"room", "Habitación elegida", "Chosen room"},
         {"room_decoder", "Decodificador en uso", "Decoder in use"}, {"decoder_sw", "H.264 por software", "H.264 in software"},
         {"decoder_hw", "H.264 por hardware", "H.264 in hardware"}, {"audio_out", "Salida de audio", "Audio output"}, {"audio_device", "Por dónde suena", "Where it sounds"},
         {"microphone", "Micrófono", "Microphone"}, {"network", "Red", "Network"}, {"sockets", "Sockets", "Sockets"}, {"clock", "Reloj", "Clock"}, {"roots", "Certificados raíz", "Root certificates"},

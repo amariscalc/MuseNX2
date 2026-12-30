@@ -1,6 +1,34 @@
 # Changelog
 
-None of these versions has been run on a Nintendo Switch 2 yet: all are previews. What was tried, and how, is in each release's `test-results.txt`.
+All of these versions are previews. 0.6.0, 0.7.0 and 0.7.1 have been run on a Nintendo Switch 2 by their owner; 0.7.2 and 0.8.0 have not been reported yet.
+
+## 0.8.0 — Aurora Living Companion (preview)
+
+### Muse, without opening the app on the phone
+- **It wakes your Muse by itself.** The 502 was Muse's virtual machine asleep. The request that wakes it (`/vm/wake`, the SDK's) was cancelled by the link that had just fallen; now it goes first and is waited for, within the limits of the service. A conversation that finds it asleep waits, and goes on.
+- *Muse* shows the phases of the connection and where it stops, and keeps the last steps for the report.
+- Your Muse's look asks only for what has changed, can be brought up to date by hand, and each character says whose it is: your account's, brought in, or MuseNX2's.
+
+### A living character
+- **3D characters**: glTF 2.0 with skeleton, shapes, materials and light, drawn by the GPU, or by the processor where it cannot. **Candela 3D** is the first. The characters of pictures and videos stay.
+- Movements that melt into each other, eyes that go before the head, leaves with their own weight, small gestures that do not repeat, calmer at night, and a mouth with the shape of the sound.
+
+### Rooms
+- **Relief**: the three rooms made in 3D move by depth with the look, the finger and a slow breath.
+- The ambient sound comes from its place in the room, and Muse's voice from where the character stands.
+- Editor: a shelf with every thing drawn, groups, four ways to arrange, and guides that catch.
+- **Muse can touch the things of the room** (`room.things`, `room.touch`), through the SDK's commands.
+
+### Companion
+- A touch shows quick controls: talk, silence, volume, another room, settings. They leave by themselves. The light goes down at night.
+
+### Sound
+- Sensitivity of the microphone, automatic or by hand, with a meter while you speak; which microphone; and which output the console is using.
+
+### Under it
+- A profile of performance for the dock. A **test of the pace** of one minute that writes `hardware-test.txt`.
+- Muse › X says how to use each kind of bridge, step by step. The bridges have not changed: those of 0.7.0 go on.
+- The way out is tested in the middle of a conversation, a video, a reconnection and a wake.
 
 ## 0.7.2 (preview)
 

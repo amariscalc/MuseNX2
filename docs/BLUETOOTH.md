@@ -12,6 +12,20 @@ Muse Link setup is the only way that Meta's SDK documents to pair a gadget (read
 | A Windows PC | | **No**: Windows only announces the computer's own name, and the Muse app lists gadgets by theirs |
 | An ESP32-S2 | | **No**: it has no Bluetooth |
 
+In the console, Muse › **X** turns the second card through these ways with the steps of each one, until it is paired.
+
+**After pairing no board and no bridge is needed**, neither to talk nor to come back after a sleep: see *When Muse sleeps*.
+
+## When Muse sleeps (0.8.0)
+
+Your Muse lives in a virtual machine of Meta's that is put to sleep when nobody uses it. Then its servers answer 502, 503 or 504, and up to 0.7.2 only opening the Muse app on the phone woke it. The SDK has the call that does it (`POST /vm/wake`, `muse_api.wake_vm`), and MuseNX2 made it, but it took the link down in the same breath and the request was cut before it left. Now it is sent first, and waited for:
+
+- one at most every 30 seconds; after a 401, 403 or 404, ten minutes; after a 429, what the server says, or longer each time;
+- then the link tries again, every 3 to 10 seconds during the first three minutes. A call that finds it asleep waits, and goes on in the same conversation;
+- *Muse* shows the six phases of the link with where it stops, and the reports carry the last steps, with no address nor token.
+
+It has been tested against a mock server that sleeps, **not against Meta's**. If the machine takes longer to wake than it should, or its owner's account does not let a gadget wake it, the phases say so.
+
 ## The same phone that has the Muse app: no
 
 The app looks for the gadget with the phone's radio, and that radio does not receive what it is sending: a phone does not see itself in a scan. Android gives an application no way to put a GATT server of its own in the results of another one's scan, and neither does iOS. So the bridge has to be another device. It is a limit of the radio, and not something that is left to write. If one day the SDK documents another way to pair, `source/muse/setup_radio.h` is where it goes.

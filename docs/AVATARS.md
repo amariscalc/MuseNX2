@@ -74,7 +74,23 @@ A clip begins with the state or expression in `with` (its own name, if there is 
 - `bounce`: how much a video or a picture moves as a whole with the voice and the touches, 0 to 2. `trim`: the empty space around its pictures does not count for its size.
 - The room's light tints it by itself. Movement and shadow can also be changed in Avatars › Size and place.
 
-3D models are not supported: SDL's renderer has no depth. Render them to a video or to a sheet.
+## 3D models (0.8.0)
+
+`"model": "file.glb"` in place of `animations` or `layers`. `assets/avatars/candela-3d` is one, and `tools/render/candela_glb.py` makes it with Blender. The reader is MuseNX2's own (`source/model`), and takes **glTF 2.0 in one piece (.glb)**:
+
+| | |
+| --- | --- |
+| Read | Meshes, up to 200,000 vertices and 64 materials; base colour, its picture (PNG or JPEG), metal, roughness, glow, both sides; skins of up to 256 joints, four for each vertex; shapes (morph targets); clips with `STEP`, `LINEAR` and `CUBICSPLINE` |
+| Refused, with its reason in the log and in Diagnostics | Draco, sparse accessors, nodes with a matrix (export with move, turn and scale), files of more than 48 MB, and any extension that the file says it needs, except `unlit` and `emissive_strength` |
+| Not read | Pictures of normals, of roughness and of shade; cameras and lights of the file: the light is the room's |
+
+What it looks for by its name; all of it is optional:
+
+- **Clips**: `idle`, `listening`, `thinking`, `speaking`, `sleeping`, `happy`, `surprised`, `sad`, `wave`, and `look` and `stretch`, which it does by itself now and then when nothing is asked of it. One melts into the next in a third of a second.
+- **Shapes**: `blink`, `happy`, `wide`, `sad` for the eyes; `open`, `round`, `mouth-wide`, `smile`, `mouth-sad` for the mouth, which three bands of the voice drive. Meta's protocol gives no visemes.
+- **Nodes**: `body` turns to where it looks, `eyes` go before it, and those that begin with `leaf`, `ear`, `tail` or `hair` hang from a spring.
+
+It is drawn with OpenGL ES 2 in a context of its own that shares with SDL's, half as large again as it is seen so that its edges are smooth, and then it is one more picture for the interface. Where that cannot be, the processor draws it, and Diagnostics › *3D engine* says which.
 
 ## Your own Muse
 
