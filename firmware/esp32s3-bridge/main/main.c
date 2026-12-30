@@ -3,8 +3,11 @@
 // setup's service with the console's name and passes the bytes of its two characteristics. The pairing runs in the
 // console; the tokens go through here encrypted, and nothing is kept. Same messages as tools/ble_bridge.py.
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -18,6 +21,7 @@
 #include "lwip/sockets.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -41,6 +45,8 @@ static volatile bool s_announce;
 static uint16_t s_tx;
 static uint8_t s_address;
 static char s_name[30];
+
+static char s_wifi[33], s_password[65], s_console[16];
 
 static void announce(void);
 
@@ -186,17 +192,67 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) xEventGroupSetBits(s_ready, WIFI);
 }
 
+// What it needs to know, kept in the board: asked over USB the first time, or when Enter is pressed as it starts.
+static void ask(const char *what, char *out, size_t size, bool secret) {
+    size_t n = 0;
+    if (out[0]) printf("%s [%s]: ", what, secret ? "the same" : out);
+    else printf("%s: ", what);
+    fflush(stdout);
+    char typed[65];
+    for (;;) {
+        char c;
+        if (usb_serial_jtag_read_bytes(&c, 1, portMAX_DELAY) != 1) continue;
+        if (c == '\r' || c == '\n') break;
+        if ((c == 8 || c == 127) && n) n--, printf("\b \b");
+        else if (c >= ' ' && n + 1 < size) typed[n++] = c, putchar(secret ? '*' : c);
+        fflush(stdout);
+    }
+    printf("\n");
+    if (n) memcpy(out, typed, n), out[n] = 0;
+}
+
+static void settings(void) {
+    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
+    usb_serial_jtag_vfs_use_driver();
+    strlcpy(s_wifi, CONFIG_BRIDGE_WIFI_SSID, sizeof s_wifi);
+    strlcpy(s_password, CONFIG_BRIDGE_WIFI_PASSWORD, sizeof s_password);
+    strlcpy(s_console, CONFIG_BRIDGE_CONSOLE, sizeof s_console);
+    nvs_handle_t nvs;
+    ESP_ERROR_CHECK(nvs_open("bridge", NVS_READWRITE, &nvs));
+    size_t n = sizeof s_wifi;
+    nvs_get_str(nvs, "wifi", s_wifi, &n);
+    n = sizeof s_password;
+    nvs_get_str(nvs, "password", s_password, &n);
+    n = sizeof s_console;
+    nvs_get_str(nvs, "console", s_console, &n);
+    char c = 0;
+    if (s_wifi[0] && s_console[0]) {
+        printf("\nMuseNX2 bridge. Press Enter in 4 seconds to change the Wi-Fi or the console.\n");
+        usb_serial_jtag_read_bytes(&c, 1, pdMS_TO_TICKS(4000));
+        if (c != '\r' && c != '\n') return nvs_close(nvs);
+    }
+    printf("\nMuseNX2 bridge. Enter keeps what is in brackets.\n");
+    do ask("Wi-Fi name (2.4 GHz)", s_wifi, sizeof s_wifi, false);
+    while (!s_wifi[0]);
+    ask("Wi-Fi password", s_password, sizeof s_password, true);
+    do ask("The console's IP address, as MuseNX2 shows it", s_console, sizeof s_console, false);
+    while (inet_addr(s_console) == INADDR_NONE);
+    nvs_set_str(nvs, "wifi", s_wifi);
+    nvs_set_str(nvs, "password", s_password);
+    nvs_set_str(nvs, "console", s_console);
+    ESP_ERROR_CHECK(nvs_commit(nvs));
+    nvs_close(nvs);
+}
+
 void app_main(void) {
     s_ready = xEventGroupCreate();
     s_lock = xSemaphoreCreateMutex();
-    if (!strlen(CONFIG_BRIDGE_WIFI_SSID) || !strlen(CONFIG_BRIDGE_CONSOLE)) {
-        ESP_LOGE(TAG, "idf.py menuconfig > MuseNX2 bridge: the Wi-Fi and the console's address are missing");
-        return;
-    }
     if (nvs_flash_init() != ESP_OK) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         ESP_ERROR_CHECK(nvs_flash_init());
     }
+    settings();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
@@ -204,7 +260,9 @@ void app_main(void) {
     ESP_ERROR_CHECK(esp_wifi_init(&init));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));
-    wifi_config_t wifi = {.sta = {.ssid = CONFIG_BRIDGE_WIFI_SSID, .password = CONFIG_BRIDGE_WIFI_PASSWORD}};
+    wifi_config_t wifi = {0};
+    memcpy(wifi.sta.ssid, s_wifi, strlen(s_wifi));  // 32 bytes with no zero are right too
+    memcpy(wifi.sta.password, s_password, strlen(s_password));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi));
@@ -218,7 +276,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(ble_gatts_add_svcs(SERVICES));
     nimble_port_freertos_init(host_task);
 
-    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = inet_addr(CONFIG_BRIDGE_CONSOLE)};
+    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = inet_addr(s_console)};
     for (;;) {
         xEventGroupWaitBits(s_ready, WIFI | BLE, pdFALSE, pdTRUE, portMAX_DELAY);
         const int s = socket(AF_INET, SOCK_STREAM, 0);

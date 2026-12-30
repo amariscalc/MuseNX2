@@ -37,13 +37,16 @@ The application does not know which radio it has: `source/muse/setup_radio.h` is
 
 ### ESP32-S3
 
+With the binary of a release (`MuseNX2-bridge-esp32s3.bin`), on the board's own USB port (USB-Serial-JTAG):
+
 ```bash
-cd firmware/esp32s3-bridge
-idf.py menuconfig      # MuseNX2 bridge: your 2.4 GHz Wi-Fi, and the console's address
-idf.py -p PORT flash monitor
+pip install esptool pyserial
+python3 -m esptool --chip esp32s3 -p PORT write_flash 0x0 MuseNX2-bridge-esp32s3.bin
+python3 -m serial.tools.miniterm PORT 115200
 ```
 
-The Wi-Fi's password stays in the board and in `sdkconfig`, which git ignores.
+It asks for the 2.4 GHz Wi-Fi and for the console's address, and keeps them in the board, unencrypted. Enter, as it starts, changes them.
+`python3 -m esptool -p PORT erase_flash` removes them. To build it: `cd firmware/esp32s3-bridge && idf.py -p PORT flash monitor`.
 
 ## The Linux bridge
 
