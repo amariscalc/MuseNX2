@@ -14,6 +14,7 @@ struct Picture {
     double seconds = 0;  // of a GIF
 };
 constexpr int kMostEdge = 2048;
+bool readPicture(const uint8_t* data, size_t size, Picture& out, std::string& error);
 bool loadPicture(const std::string& path, Picture& out, std::string& error);
 bool loadGif(const std::string& path, std::vector<Picture>& out, std::string& error);  // 240 pictures at most
 

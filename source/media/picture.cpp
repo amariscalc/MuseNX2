@@ -22,15 +22,18 @@ constexpr size_t kMostFile = 24u << 20;
 uint8_t byte(int v) { return uint8_t(std::clamp(v, 0, 255)); }
 }  // namespace
 
-bool loadPicture(const std::string& path, Picture& out, std::string& error) {
-    std::vector<uint8_t> file;
-    if (!readFile(path, file, kMostFile)) return error = "it cannot be read", false;
+bool readPicture(const uint8_t* data, size_t size, Picture& out, std::string& error) {
     int n;
-    stbi_uc* p = stbi_load_from_memory(file.data(), int(file.size()), &out.width, &out.height, &n, 4);
-    if (!p) return error = std::string("not a PNG, JPEG or GIF: ") + stbi_failure_reason(), false;
+    stbi_uc* p = size < (64u << 20) ? stbi_load_from_memory(data, int(size), &out.width, &out.height, &n, 4) : nullptr;
+    if (!p) return error = std::string("not a PNG, JPEG or GIF: ") + (stbi_failure_reason() ? stbi_failure_reason() : "too big"), false;
     out.rgba.assign(p, p + size_t(out.width) * size_t(out.height) * 4);
     stbi_image_free(p);
     return true;
+}
+bool loadPicture(const std::string& path, Picture& out, std::string& error) {
+    std::vector<uint8_t> file;
+    if (!readFile(path, file, kMostFile)) return error = "it cannot be read", false;
+    return readPicture(file.data(), file.size(), out, error);
 }
 
 bool loadGif(const std::string& path, std::vector<Picture>& out, std::string& error) {

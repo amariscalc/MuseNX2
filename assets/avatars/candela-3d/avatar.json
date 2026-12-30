@@ -1,0 +1,6 @@
+{ "format": 1, "name": {"es": "Candela 3D", "en": "Candela 3D"}, "author": "@amariscalc", "license": "MIT",
+  "text": {"es": "Un modelo con esqueleto, luces y labios, dibujado por la GPU", "en": "A model with a skeleton, lights and lips, drawn by the GPU"},
+  "accent": "#FF9A3C", "model": "candela.glb", "scale": 1.0, "head": 0.45, "shadow": "oval",
+  "particles": [ {"shape": "leaf", "with": "wave", "rate": 5, "size": 26, "x": 256, "y": 60, "spread": 120, "speed_y": 60, "turn": 90, "color": "#6CC24A"},
+                 {"shape": "heart", "with": "happy", "rate": 3, "size": 30, "x": 256, "y": 90, "spread": 110, "speed_y": -90, "color": "#FF8A99"},
+                 {"shape": "z", "with": "sleeping", "rate": 0.6, "size": 34, "x": 350, "y": 110, "speed_x": 14, "speed_y": -46, "color": "#CCD8FF"} ] }

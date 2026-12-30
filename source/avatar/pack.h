@@ -87,12 +87,13 @@ struct Pack {
     bool trim = false;     // the empty space around its pictures does not count for its size
     bool presence = false;  // of one piece, with no mouth: the voice moves it more, and a light goes round it
     float bounce = 1;      // how much a video or a picture moves as a whole, 0 to 2
+    std::string model;     // a .glb: a character in 3D, whose clips have the names of the states and expressions
     float width = 512, height = 512;  // the layers' canvas; its feet are in the middle of its bottom
     float head = .5f;                 // from its top to here, a touch is on the head
 
     // The animation for a name, or for the nearest that it has. Empty when it has none.
     std::string nearest(const std::string& name) const;
-    bool ready() const { return builtin >= 0 || !layers.empty() || !animations.empty(); }
+    bool ready() const { return builtin >= 0 || !model.empty() || !layers.empty() || !animations.empty(); }
 };
 bool loadPack(const std::string& folder, Pack& out, std::string& error);
 

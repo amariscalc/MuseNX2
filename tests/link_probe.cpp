@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include "core/log.h"
+#include "model/stage.h"
 #include "muse/commands.h"
 #include "muse/pairing.h"
 #include "muse/session.h"
@@ -99,6 +100,26 @@ int main(int argc, char** argv) {
     muse::Vault vault(platform::dataPath("probe-vault.bin"));
     if (mode == "stuck") {  // a way out that does not end: the program has to end all the same, and say where
         Guard g; g.begin(platform::dataPath(""), platform::dataPath("musenx2.log"), "t"); logOpen(platform::dataPath("musenx2.log").c_str()); g.steady(); Closing c(g, 1); c.begin(); c.step("a thing that never ends"); for (;;) SDL_Delay(100);
+    }
+    if (mode == "model") {  // a glTF in each of its clips: model CA PORT SECONDS FILE OUT.bmp gpu|processor
+        SDL_Init(SDL_INIT_VIDEO); const bool gpu = argc > 7 && std::string(argv[7]) == "gpu"; if (gpu) SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+        SDL_Window* win = gpu ? SDL_CreateWindow("m", 0, 0, 1280, 720, SDL_WINDOW_OPENGL) : nullptr; SDL_Surface* t = gpu ? nullptr : SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = gpu ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED) : SDL_CreateSoftwareRenderer(t);
+        model::Model m; std::string e; if (!r || !model::loadGlb(argv[5], m, e)) { say("no " + e + SDL_GetError()); return 1; }
+        auto stage = model::Stage::make(r, gpu); say("stage " + std::string(stage->name())); say(std::to_string(m.triangles) + " triangles, " + std::to_string(m.clips.size()) + " clips"); double ms = 0; int n = 0;
+        model::Eye eye; eye.to = {0, .92f, 0}, eye.at = {.35f, 1.35f, 6}, eye.height = 2.35f; SDL_SetRenderDrawColor(r, 52, 60, 84, 255); SDL_RenderClear(r);
+        for (int warm = 0; warm < 2; warm++) for (size_t i = 0; i < std::min<size_t>(12, m.clips.size()); i++) { model::Pose p(m); p.play(int(i), m.clips[i].seconds * .35, 1, true); const std::string& c = m.clips[i].name; if (c == "speaking") p.shape("open", 1); if (c == "happy") p.shape("happy", 1), p.shape("smile", 1); if (c == "sleeping") p.shape("blink", 1), p.shape("round", .5f); if (c == "surprised") p.shape("wide", 1), p.shape("round", 1); if (c == "sad") p.shape("sad", 1), p.shape("mouth-sad", 1); if (c == "wave") p.shape("smile", 1); p.settle();
+            SDL_Texture* x = stage->draw(r, m, p, {}, eye, 640, 720); if (warm) ms += stage->ms(), n++; SDL_SetTextureBlendMode(x, SDL_BLENDMODE_BLEND); const SDL_Rect to{int(i % 4) * 320, int(i / 4) * 240, 213 + 60, 240}; if (warm) SDL_RenderCopy(r, x, nullptr, &to); }
+        if (argc > 8) {  // and alone, with its transparency, for the gallery: 640x720 RGBA
+            model::Pose p(m); p.play(m.clip("idle"), 1, 1, true); p.shape("smile", .8f); p.settle(); SDL_Texture* x = stage->draw(r, m, p, {}, eye, 1280, 1440); std::vector<uint8_t> px(1280 * 1440 * 4); SDL_SetRenderTarget(r, x); SDL_RenderReadPixels(r, nullptr, SDL_PIXELFORMAT_RGBA32, px.data(), 1280 * 4); SDL_SetRenderTarget(r, nullptr); if (FILE* f = std::fopen(argv[8], "wb")) std::fwrite(px.data(), 1, px.size(), f), std::fclose(f);
+        }
+        SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_RenderReadPixels(r, nullptr, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch); SDL_SaveBMP(s, argv[6]); say("ms " + std::to_string(ms / n)); stage.reset(); SDL_Quit(); return 0;
+    }
+    if (mode == "look") {  // the application drawn by OpenGL ES, as on the console: look CA PORT SECONDS AVATAR ROOM FOLDER [HOUR]
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2"); SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear"); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Window* win = SDL_CreateWindow("m", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL); SDL_Renderer* r = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED); SDL_RendererInfo info; SDL_GetRendererInfo(r, &info); say(std::string("renderer ") + info.name);
+        { Config c; c.setupDone = true; c.intro = false; c.avatar = argv[5]; c.lastRoom = argv[6]; c.demo = true; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); if (argc > 8) a.setHour(std::atof(argv[8])); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); };
+          auto shot = [&](double s, const char* n) { int f = 0; const double b = clock.now(); for (const double e = b + s; clock.now() < e; f++) a.frame({}); SDL_Surface* o = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 24, SDL_PIXELFORMAT_RGB24); a.frame({}); SDL_RenderReadPixels(r, nullptr, SDL_PIXELFORMAT_RGB24, o->pixels, o->pitch); SDL_SaveBMP(o, (std::string(argv[7]) + "/" + n).c_str()); SDL_FreeSurface(o); say(std::string(n) + " " + std::to_string(double(f) / (clock.now() - b)) + " fps"); };
+          using B = ui::Button; shot(3, "look-home.bmp"); press(B::A); shot(seconds, "look-full.bmp"); press(B::X); shot(5, "look-talk.bmp"); }
+        SDL_Quit(); return 0;
     }
     if (mode == "leave") {  // the way out in the middle of something: leave CA PORT SECONDS call|link|video. How long it takes, and that nothing stays
         struct Mic final : audio::CaptureDevice { Open open(std::string&) override { return Open::Ok; } void close() override { closed++; } int rate() const override { return 48000; } int channels() const override { return 1; } std::string name() const override { return "mock"; } bool read(std::vector<int16_t>& o) override { o.assign(480, 40); return true; } int closed = 0; };

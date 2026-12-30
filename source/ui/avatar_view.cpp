@@ -33,7 +33,9 @@ bool has(const std::vector<std::string>& list, const std::string& v) { return st
 }  // namespace
 
 AvatarView::AvatarView(const avatar::Pack& pack, const Clock& clock, media::Clip::DecoderFactory hardware)
-    : pack_(pack), clock_(clock), hardware_(std::move(hardware)), rig_(pack_), due_(pack_.emitters.size()), last_(clock.now()), born_(clock.now()) {}
+    : pack_(pack), clock_(clock), hardware_(std::move(hardware)), rig_(pack_), due_(pack_.emitters.size()), last_(clock.now()), born_(clock.now()) {
+    if (!pack_.model.empty()) model_ = std::make_unique<ModelView>(pack_.path + "/" + pack_.model);
+}
 
 AvatarView::~AvatarView() {
     for (auto& [name, c] : clips_) freeClip(c);
@@ -168,6 +170,7 @@ void AvatarView::lookAt(float x, float y, double seconds) {
 }
 
 void AvatarView::update(SDL_Renderer* renderer) {
+    renderer_ = renderer;
     const double now = clock_.now();
     const float dt = std::clamp(float(now - last_), 0.f, .1f);
     last_ = now;
@@ -228,6 +231,20 @@ void AvatarView::update(SDL_Renderer* renderer) {
             job = nullptr;
         }
     if (pack_.builtin >= 0) return;
+    if (model_) {
+        ModelView::Now n;
+        n.expression = wanted, n.speaking = state_ == avatar::State::Speaking || voice_ > .08f, n.asleep = asleep_ && reaction.empty();
+        n.gazeX = rig.gazeX, n.gazeY = rig.gazeY, n.voice = voice_, n.low = look_.low, n.mid = look_.mid, n.high = look_.high;
+        n.energy = energy_, n.at = now - born_, n.blink = blinkAt_ - (now - born_) < .13;
+        const float s = side_ == 0 ? -.45f : side_ * .9f;
+        model::Light l;
+        l.from = {s, .75f, .9f};
+        l.key = {l.key.x * tint_.r, l.key.y * tint_.g, l.key.z * tint_.b}, l.sky = {l.sky.x * tint_.r, l.sky.y * tint_.g, l.sky.z * tint_.b};
+        if (state_ != avatar::State::Idle) l.rim = {.4f + .6f * look_.r, .4f + .6f * look_.g, .4f + .6f * look_.b};
+        model_->setLight(l), model_->update(dt, n);
+        showing_ = model_->playing(), error_ = model_->error();
+        return;
+    }
     if (!pack_.layers.empty()) {
         if (layers_.empty()) {
             layers_.resize(pack_.layers.size()), sizes_.resize(pack_.layers.size());
@@ -297,13 +314,14 @@ void AvatarView::update(SDL_Renderer* renderer) {
 
 bool AvatarView::visible() const {
     if (pack_.builtin >= 0) return true;
+    if (model_) return model_->ready();
     if (!pack_.layers.empty()) return loaded_;
     auto i = clips_.find(showing_);
     return i != clips_.end() && !i->second.failed && (i->second.video.get() || !i->second.until.empty());
 }
 
 size_t AvatarView::bytes() const {
-    size_t n = bytes_;
+    size_t n = bytes_ + (model_ ? model_->bytes() : 0);
     for (const auto& [name, c] : clips_)
         if (c.player) n += c.player->stats().bytes;
     return n;
@@ -528,6 +546,12 @@ void AvatarView::draw(Canvas& canvas, float x, float y, float height, float alph
         drawBits(canvas, alpha);
         bounds_ = {x - height * .45f, y - height, height * .9f, height};
         return;
+    }
+    if (model_) {
+        drawShadow(canvas, x, y, height, alpha * light);
+        if (!model_->draw(renderer_, canvas, x, y, height, alpha, light, bounds_)) return;
+        canvas_ = {height / pack_.height, 0, 0, height / pack_.height, x - pack_.width * height / pack_.height / 2, y - height};
+        return drawBits(canvas, alpha);
     }
     if (!pack_.layers.empty() && (pack_.animations.empty() || pack_.nearest(showing_).empty())) {
         drawLayers(canvas, x, y, height, alpha, light);

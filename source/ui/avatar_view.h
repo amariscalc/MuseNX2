@@ -11,6 +11,7 @@
 #include "core/clock.h"
 #include "media/loader.h"
 #include "media/player.h"
+#include "ui/model_view.h"
 #include "ui/canvas.h"
 
 namespace mnx::ui {
@@ -27,6 +28,8 @@ public:
     // happy, surprised, sad, wave, think, wake... for a while; then the state's own comes back.
     void react(const std::string& expression, double seconds = 1.8);
     std::string expression() const { return clock_.now() < reactEnd_ ? reaction_ : ""; }
+    void setEnergy(float energy) { energy_ = energy; }  // of the hour: 1 by day, less at night
+    const ModelView* model() const { return model_.get(); }
     void setPlaying(bool playing);  // out of sight, its videos rest
     void update(SDL_Renderer* renderer);
     // The light of the room where it stands: what it does to its colours, and from which side it comes (-1 to 1).
@@ -38,7 +41,7 @@ public:
     void draw(Canvas& canvas, float x, float y, float height, float alpha = 1, float light = 1);
 
     // The mouth of a character of one piece: where it is, and how it is put there. While it is being put, it opens and closes.
-    bool speechless() const { return pack_.builtin < 0 && pack_.layers.empty() && !pack_.animations.count("speaking"); }
+    bool speechless() const { return pack_.builtin < 0 && pack_.model.empty() && pack_.layers.empty() && !pack_.animations.count("speaking"); }
     void setLips(const avatar::Lips& lips) { lips_ = lips; }
     const avatar::Lips& lips() const { return lips_; }
     void placing(bool on) { placing_ = on; }
@@ -88,6 +91,9 @@ private:
     void drawShadow(Canvas& canvas, float x, float y, float height, float alpha);
     void freeClip(Clip& c);
 
+    std::unique_ptr<ModelView> model_;
+    SDL_Renderer* renderer_ = nullptr;
+    float energy_ = 1;
     const avatar::Pack pack_;
     const Clock& clock_;
     const media::Clip::DecoderFactory hardware_;

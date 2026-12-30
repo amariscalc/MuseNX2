@@ -50,7 +50,7 @@ void App::loadCast() {
     previewsComing_.clear();
     // In the order in which they are shown: Muse's own look first, whether it is here yet or not.
     castOrder_ = {"muse"};
-    for (const char* id : {"candela-plush", "candela", "lumi", "lumi-sol", "lumi-nube", "lumi-gota"})
+    for (const char* id : {"candela-plush", "candela-3d", "candela", "lumi", "lumi-sol", "lumi-nube", "lumi-gota"})
         if (cast_.find(id) >= 0) castOrder_.push_back(id);
     for (const avatar::Pack& p : cast_.packs)
         if (std::find(castOrder_.begin(), castOrder_.end(), p.id) == castOrder_.end()) castOrder_.push_back(p.id);
@@ -126,6 +126,7 @@ void App::updateCast(float dt) {
         const bool used = now_ - i->second.used < .25 && !suspended_;
         v.setPlaying(used);
         if (used) {
+            v.setEnergy(hourNow_ >= 7 && hourNow_ < 21 ? 1.f : hourNow_ >= 21 && hourNow_ < 23 ? .7f : .5f);
             v.setState(avatar_.state(), avatar_.look(), asleep_);
             v.update(renderer_);
         }

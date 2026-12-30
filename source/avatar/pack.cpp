@@ -113,6 +113,9 @@ bool loadPack(const std::string& folder, Pack& out, std::string& error) {
     if (const std::string c = str(j, "accent"); c.size() == 7 && std::sscanf(c.c_str(), "#%2x%2x%2x", &r, &g, &b) == 3) out.r = float(r) / 255, out.g = float(g) / 255, out.b = float(b) / 255;
     if (const cJSON* v = get(j, "lumi"); cJSON_IsNumber(v)) return out.builtin = std::clamp(int(v->valuedouble), 0, 3), true;
 
+    out.model = str(j, "model");
+    if (!out.model.empty() && (!fine(out.model) || ending(out.model) != "glb")) return no("model: a .glb in the folder");
+
     media::Matte usual;
     if (!media::Matte::parse(str(j, "matte"), usual)) return no("matte: none, white, black, #rrggbb or beside");
     const cJSON* one;
@@ -232,7 +235,7 @@ bool loadPack(const std::string& folder, Pack& out, std::string& error) {
         if (const std::string c = str(one, "color"); c.size() == 7 && std::sscanf(c.c_str(), "#%2x%2x%2x", &r, &g, &b) == 3) e.r = float(r) / 255, e.g = float(g) / 255, e.b = float(b) / 255;
         out.emitters.push_back(e);
     }
-    if (out.layers.empty() && out.animations.empty())  // no list: the files' names say it
+    if (out.layers.empty() && out.animations.empty() && out.model.empty())  // no list: the files' names say it
         for (const std::string& f : listFolder(folder, false)) {
             const std::string e = ending(f), base = f.substr(0, f.size() - std::min(f.size(), e.size() + 1));
             if ((e != "mp4" && e != "gif" && !isPicture(e)) || base == "preview" || !plainName(f) || out.animations.size() >= kMostAnimations) continue;

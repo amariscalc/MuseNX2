@@ -28,6 +28,7 @@
 #include "avatar/pack.h"
 #include "core/zip.h"
 #include "avatar/lips.h"
+#include "model/gltf.h"
 #include "media/picture.h"
 #include "media/picture.h"
 #include "muse/avatar_sync.h"
@@ -200,6 +201,19 @@ static void bust() {
 // Another tone: a note goes up by an octave, and lasts the same.
 static void tones() {
     for (int t : {0, 12, -12}) { audio::Voice v; v.setTone(t); std::vector<int16_t> in(24000); for (size_t i = 0; i < in.size(); i++) in[i] = int16_t(9000 * std::sin(6.2831853 * 300 * double(i) / 24000)); CHECK(v.push(in.data(), in.size())); v.finish(); std::vector<int16_t> out(48000 * 2); size_t n = 0; for (size_t k = 0; k < 100; k++) n += v.mix(&out[k * 960], 480); CHECK(n > 47000); int turns = 0; for (size_t i = 4800; i < 43200; i++) turns += out[i * 2] < 0 && out[i * 2 + 2] >= 0; const double hz = turns / .8, want = 300 * std::pow(2, t / 12.); CHECK(std::fabs(hz - want) < want * .06); }
+}
+// A model of the project's own: it is read, it moves, and a broken one is only an error.
+static void models() {
+    const std::string path = platform::assetPath("avatars/candela-3d/candela.glb"); model::Model m; std::string e; CHECK(model::loadGlb(path, m, e)); CHECK(m.triangles > 20000 && m.skins.size() == 1 && m.pictures.size() == 5 && m.clip("speaking") >= 0 && m.node("body") >= 0 && m.high.y - m.low.y > 1.5f);
+    for (const char* c : {"idle", "look", "stretch", "listening", "thinking", "speaking", "wave", "happy", "surprised", "sad", "sleeping"}) CHECK(m.clip(c) >= 0);
+    model::Pose p(m); CHECK(p.hasShape("blink") && p.hasShape("open") && !p.hasShape("zzz")); const int hand = m.node("hand.L"); p.settle(); const float low = p.world(hand).m[13]; p.play(m.clip("wave"), 1, 1, false); p.settle(); CHECK(p.world(hand).m[13] > low + .3f);
+    p.rest(); p.play(m.clip("wave"), 1, .5f, false); p.settle(); const float half = p.world(hand).m[13]; CHECK(half > low + .05f);  // half of the way is between
+    for (int c = 0; c < int(m.clips.size()); c++) for (double t = 0; t < 10; t += .37) { p.rest(); p.play(c, t, 1, true); p.settle(); for (size_t i = 0; i < m.nodes.size(); i++) for (float v : p.world(int(i)).m) if (!std::isfinite(v) || std::fabs(v) > 50) { CHECK(false); t = 99; } }
+    std::vector<uint8_t> d; readFile(path, d, 64 << 20); std::mt19937 r(5); model::Model b; int taken = 0;
+    for (int i = 0; i < 60; i++) { std::vector<uint8_t> x = d; for (int k = 0; k < 12; k++) x[20 + r() % 30000] = uint8_t(r()); if (i % 5 == 0) x.resize(r() % x.size()); taken += model::parseGlb(x.data(), x.size(), b, e); } CHECK(taken < 60); CHECK(!model::parseGlb(d.data(), 27, b, e) && !e.empty());
+    SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 320, 180, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* sr = SDL_CreateSoftwareRenderer(t); { SystemClock c; avatar::Pack k; CHECK(avatar::loadPack(platform::assetPath("avatars/candela-3d"), k, e) && !k.model.empty()); ui::AvatarView v(k, c, {}); avatar::Look look; look.voice = .8f, look.mid = .5f; ui::Canvas canvas(sr);
+      auto go = [&](double s, avatar::State st) { for (const double end = c.now() + s; c.now() < end;) { v.setState(st, look, false); v.setPlaying(true); v.update(sr); canvas.begin(); v.draw(canvas, 640, 700, 600); canvas.end(); } }; go(1.5, avatar::State::Idle); CHECK(v.visible() && v.error().empty() && v.model() && std::string(v.model()->stage()) == "processor" && v.bounds().h > 300); go(.6, avatar::State::Speaking); CHECK(v.model()->playing() == "speaking"); v.react("wave", 1); go(.4, avatar::State::Idle); CHECK(v.model()->playing() == "wave"); CHECK(!v.speechless()); }
+    SDL_DestroyRenderer(sr); SDL_FreeSurface(t);
 }
 static void packs() {
     avatar::Cast cast; cast.scan(platform::assetPath("avatars"), false); CHECK(cast.problems.empty() && cast.find("candela") >= 0 && cast.find("lumi") >= 0); const avatar::Pack candela = cast.packs[size_t(cast.find("candela"))]; CHECK(candela.layers.size() > 20 && candela.nameEs == "Candela");
@@ -434,6 +448,6 @@ static void continuity() {
 }
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
+    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); bust(); tones(); models(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); radio(); speaking(); pace(); skies(); muses(); helpers(); continuity(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }
