@@ -77,6 +77,7 @@ bool Vault::load() {
     s.apiUrl = str(j.get(), "api");
     s.noiseHost = str(j.get(), "noise");
     s.vmId = str(j.get(), "vm");
+    s.bridgeCode = str(j.get(), "bridge");
     s.savedAt = num(j.get(), "saved_at");
     s.refreshHold = num(j.get(), "refresh_hold");
     s.flags = uint8_t(num(j.get(), "flags"));
@@ -95,6 +96,7 @@ bool Vault::save() {
     add("api", secrets_.apiUrl);
     add("noise", secrets_.noiseHost);
     add("vm", secrets_.vmId);
+    add("bridge", secrets_.bridgeCode);
     add("k", hex(secrets_.proofKey.data(), 32));
     cJSON_AddNumberToObject(j.get(), "saved_at", secrets_.savedAt);
     cJSON_AddNumberToObject(j.get(), "refresh_hold", secrets_.refreshHold);
@@ -157,6 +159,7 @@ bool Vault::replace(const Credentials& c) {
 bool Vault::erase() {
     Secrets s;
     s.sdkToken = get().sdkToken;
+    s.bridgeCode = get().bridgeCode;
     return put(s);
 }
 

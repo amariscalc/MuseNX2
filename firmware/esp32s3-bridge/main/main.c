@@ -6,11 +6,13 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "driver/usb_serial_jtag.h"
-#include "driver/usb_serial_jtag_vfs.h"
+#include "bootloader_random.h"
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -19,14 +21,16 @@
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "lwip/sockets.h"
+#include "mbedtls/md.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "setup.h"
 
-#define PORT 39520
+#define FIND 39521
 #define MOST 1024
 static const char *TAG = "bridge";
 
@@ -46,7 +50,7 @@ static uint16_t s_tx;
 static uint8_t s_address;
 static char s_name[30];
 
-static char s_wifi[33], s_password[65], s_console[16];
+static volatile bool s_proved;  // the console has shown that it has the code
 
 static void announce(void);
 
@@ -161,10 +165,67 @@ static bool exactly(uint8_t *data, size_t size) {
     return true;
 }
 
+// The console asks for whoever has its code, with a broadcast; see source/muse/setup_radio.h.
+static void prove(const char *who, const uint8_t *a, size_t an, const uint8_t *b, size_t bn, uint8_t out[32]) {
+    char seed[18 + CODE + 1];
+    uint8_t key[32], m[64];
+    const size_t w = strlen(who);
+    snprintf(seed, sizeof seed, "MuseNX2 bridge v2|%s", g_code);
+    const mbedtls_md_info_t *sha = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    mbedtls_md(sha, (uint8_t *)seed, strlen(seed), key);
+    memcpy(m, who, w);
+    memcpy(m + w, a, an);
+    memcpy(m + w + an, b, bn);
+    mbedtls_md_hmac(sha, key, 32, m, w + an + bn, out);
+}
+
+static bool same(const uint8_t *a, const uint8_t *b) {
+    uint8_t d = 0;
+    for (int i = 0; i < 32; i++) d |= a[i] ^ b[i];
+    return !d;
+}
+
+static bool find(struct sockaddr_in *console, uint8_t theirs[16]) {
+    static int u = -1;
+    if (u < 0) {
+        const struct sockaddr_in me = {.sin_family = AF_INET, .sin_port = htons(FIND)};
+        const struct timeval wait = {.tv_sec = 1};
+        u = socket(AF_INET, SOCK_DGRAM, 0);
+        ESP_ERROR_CHECK(u >= 0 && bind(u, (const struct sockaddr *)&me, sizeof me) == 0 ? ESP_OK : ESP_FAIL);
+        setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+    }
+    uint8_t m[80], proof[32];
+    socklen_t size = sizeof *console;
+    if (recvfrom(u, m, sizeof m, 0, (struct sockaddr *)console, &size) != 59 || memcmp(m, "MNX2FIND2", 9)) return false;
+    prove("find", m + 9, 16, m + 25, 2, proof);
+    if (!same(proof, m + 27)) return false;
+    memcpy(theirs, m + 9, 16);
+    console->sin_port = htons(m[25] | m[26] << 8);
+    return true;
+}
+
+static bool greet(const uint8_t theirs[16]) {
+    uint8_t hello[11 + 16 + 32] = "MNX2BRIDGE2", head[3], got[32], proof[32];
+    esp_fill_random(hello + 11, 16);
+    prove("bridge", theirs, 16, hello + 11, 16, hello + 27);
+    put('H', hello, sizeof hello);
+    if (!exactly(head, 3) || head[0] != 'K' || head[1] != 32 || head[2] || !exactly(got, 32)) return false;
+    prove("console", hello + 11, 16, theirs, 16, proof);
+    return same(got, proof);
+}
+
+static void tell(void *arg) {
+    int8_t signal = 0;
+    char line[80];
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) signal = ap.rssi;
+    snprintf(line, sizeof line, "%s|%d|%lld|%lu", esp_app_get_description()->version, signal, esp_timer_get_time() / 1000000, (unsigned long)esp_get_free_heap_size());
+    put('S', line, strlen(line));
+}
+
 static void serve(void) {
     static uint8_t data[MOST];
     uint8_t head[3];
-    put('H', "MNX2BRIDGE1", 11);
     while (exactly(head, 3)) {
         const uint16_t size = head[1] | head[2] << 8;
         if (size > MOST || !exactly(data, size)) break;
@@ -187,83 +248,45 @@ static void serve(void) {
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
         xEventGroupClearBits(s_ready, WIFI);
+        if (data && id == WIFI_EVENT_STA_DISCONNECTED) {
+            ESP_LOGW(TAG, "no Wi-Fi, reason %d. Hold BOOT two seconds to choose another", ((wifi_event_sta_disconnected_t *)data)->reason);
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
         esp_wifi_connect();
     }
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) xEventGroupSetBits(s_ready, WIFI);
 }
 
-// What it needs to know, kept in the board: asked over USB the first time, or when Enter is pressed as it starts.
-static void ask(const char *what, char *out, size_t size, bool secret) {
-    size_t n = 0;
-    if (out[0]) printf("%s [%s]: ", what, secret ? "the same" : out);
-    else printf("%s: ", what);
-    fflush(stdout);
-    char typed[65];
-    for (;;) {
-        char c;
-        if (usb_serial_jtag_read_bytes(&c, 1, portMAX_DELAY) != 1) continue;
-        if (c == '\r' || c == '\n') break;
-        if ((c == 8 || c == 127) && n) n--, printf("\b \b");
-        else if (c >= ' ' && n + 1 < size) typed[n++] = c, putchar(secret ? '*' : c);
-        fflush(stdout);
-    }
-    printf("\n");
-    if (n) memcpy(out, typed, n), out[n] = 0;
-}
-
-static void settings(void) {
-    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
-    usb_serial_jtag_vfs_use_driver();
-    strlcpy(s_wifi, CONFIG_BRIDGE_WIFI_SSID, sizeof s_wifi);
-    strlcpy(s_password, CONFIG_BRIDGE_WIFI_PASSWORD, sizeof s_password);
-    strlcpy(s_console, CONFIG_BRIDGE_CONSOLE, sizeof s_console);
-    nvs_handle_t nvs;
-    ESP_ERROR_CHECK(nvs_open("bridge", NVS_READWRITE, &nvs));
-    size_t n = sizeof s_wifi;
-    nvs_get_str(nvs, "wifi", s_wifi, &n);
-    n = sizeof s_password;
-    nvs_get_str(nvs, "password", s_password, &n);
-    n = sizeof s_console;
-    nvs_get_str(nvs, "console", s_console, &n);
-    char c = 0;
-    if (s_wifi[0] && s_console[0]) {
-        printf("\nMuseNX2 bridge. Press Enter in 4 seconds to change the Wi-Fi or the console.\n");
-        usb_serial_jtag_read_bytes(&c, 1, pdMS_TO_TICKS(4000));
-        if (c != '\r' && c != '\n') return nvs_close(nvs);
-    }
-    printf("\nMuseNX2 bridge. Enter keeps what is in brackets.\n");
-    do ask("Wi-Fi name (2.4 GHz)", s_wifi, sizeof s_wifi, false);
-    while (!s_wifi[0]);
-    ask("Wi-Fi password", s_password, sizeof s_password, true);
-    do ask("The console's IP address, as MuseNX2 shows it", s_console, sizeof s_console, false);
-    while (inet_addr(s_console) == INADDR_NONE);
-    nvs_set_str(nvs, "wifi", s_wifi);
-    nvs_set_str(nvs, "password", s_password);
-    nvs_set_str(nvs, "console", s_console);
-    ESP_ERROR_CHECK(nvs_commit(nvs));
-    nvs_close(nvs);
+static void status(void *arg) {
+    for (;; vTaskDelay(pdMS_TO_TICKS(5000)))
+        if (s_proved) tell(NULL);
 }
 
 void app_main(void) {
     s_ready = xEventGroupCreate();
     s_lock = xSemaphoreCreateMutex();
-    if (nvs_flash_init() != ESP_OK) {
+    esp_err_t opened = nvs_flash_init();
+    if (opened == ESP_ERR_NVS_NO_FREE_PAGES || opened == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
-        ESP_ERROR_CHECK(nvs_flash_init());
+        opened = nvs_flash_init();
     }
-    settings();
+    ESP_ERROR_CHECK(opened);
+    bootloader_random_enable();  // the code is a secret: true randomness, before the radio gives it
+    setup_load();
+    bootloader_random_disable();
+    setup_button();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
     const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    if (setup_wanted()) setup_page();  // it does not come back
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));
     wifi_config_t wifi = {0};
-    memcpy(wifi.sta.ssid, s_wifi, strlen(s_wifi));  // 32 bytes with no zero are right too
-    memcpy(wifi.sta.password, s_password, strlen(s_password));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    memcpy(wifi.sta.ssid, g_wifi, strlen(g_wifi));  // 32 bytes with no zero are right too
+    memcpy(wifi.sta.password, g_password, strlen(g_password));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi));
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -275,30 +298,43 @@ void app_main(void) {
     ESP_ERROR_CHECK(ble_gatts_count_cfg(SERVICES));
     ESP_ERROR_CHECK(ble_gatts_add_svcs(SERVICES));
     nimble_port_freertos_init(host_task);
+    xTaskCreate(status, "status", 3072, NULL, 2, NULL);
 
-    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = inet_addr(s_console)};
     for (;;) {
+        struct sockaddr_in to;
+        uint8_t theirs[16];
         xEventGroupWaitBits(s_ready, WIFI | BLE, pdFALSE, pdTRUE, portMAX_DELAY);
+        if (!find(&to, theirs)) continue;
         const int s = socket(AF_INET, SOCK_STREAM, 0);
         if (s >= 0 && connect(s, (struct sockaddr *)&to, sizeof to) == 0) {
             const int on = 1;
             setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+            setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);  // a console that goes to sleep says nothing
+            const int idle = 10, every = 5, times = 3;
+            setsockopt(s, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+            setsockopt(s, IPPROTO_TCP, TCP_KEEPINTVL, &every, sizeof every);
+            setsockopt(s, IPPROTO_TCP, TCP_KEEPCNT, &times, sizeof times);
             xSemaphoreTake(s_lock, portMAX_DELAY);
             s_socket = s;
             xSemaphoreGive(s_lock);
-            ESP_LOGI(TAG, "console connected");
-            serve();
-            ESP_LOGI(TAG, "the console has closed the pairing");
+            if (greet(theirs)) {
+                ESP_LOGI(TAG, "console connected");
+                s_proved = true;
+                tell(NULL);
+                serve();
+                s_proved = false;
+                ESP_LOGI(TAG, "the console has closed the pairing");
+            } else {
+                ESP_LOGW(TAG, "it did not prove that it has the code");
+            }
             s_announce = false;
             ble_gap_adv_stop();
             if (s_phone != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(s_phone, BLE_ERR_REM_USER_CONN_TERM);
             xSemaphoreTake(s_lock, portMAX_DELAY);
             s_socket = -1;
             xSemaphoreGive(s_lock);
-        } else {
-            ESP_LOGI(TAG, "in MuseNX2: Muse > Pair");
         }
         if (s >= 0) close(s);
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }

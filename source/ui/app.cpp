@@ -352,6 +352,7 @@ void App::act(int id) {
             }
             return;
         case kToken: return enterToken();
+        case kCode: return enterBridgeCode();
         case kRetry:
             session_.retryNow();
             return say(sessionText());
@@ -451,7 +452,7 @@ void App::handleButton(Button b) {
                 if (b == Button::B || b == Button::X) act(kReject);
                 break;
             }
-            if (down || side) museRow_ = (museRow_ + (down ? down : side) + 4) % 4;
+            if (down || side) museRow_ = (museRow_ + (down ? down : side) + 5) % 5;
             if (b == Button::A) act(kPair + museRow_);
             break;
         case Screen::Diagnostics:

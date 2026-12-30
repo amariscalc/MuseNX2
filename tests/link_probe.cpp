@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
         say("name " + link.info().museName); say("shown " + std::to_string(shown)); say("access " + vault.get().access); say("paired " + std::to_string(vault.has()));
     } else if (mode == "pair") {
         vault.erase(); vault.setSdkToken("mgst_" + std::string(42, 'T') + "A");
-        muse::Pairing p(vault, trust, clock, 0); std::string e; if (!p.open(e)) return say("closed " + e), 1;
+        { muse::Secrets c = vault.get(); c.bridgeCode = argc > 5 ? argv[5] : ""; vault.put(c); } muse::Pairing p(vault, trust, clock, 0, argc > 6 ? std::atoi(argv[6]) : muse::kFindPort); std::string e; if (!p.open(e)) return say("closed " + e), 1;
         say("port " + std::to_string(p.port())); muse::Pairing::State last = p.state(); uint32_t before = 0;
         for (double end = clock.now() + seconds; clock.now() < end; SDL_Delay(2)) {
             p.update();
@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
             before = p.promptShown();
             if (last == muse::Pairing::State::Paired) end = std::min(end, clock.now() + .5);
         }
-        const auto s = vault.get(); say("access " + s.access); say("vm " + s.vmId); say("node " + vault.nodeId());
+        say("bridge " + p.bridge()); say("refused " + std::to_string(p.refused())); const auto s = vault.get(); say("access " + s.access); say("vm " + s.vmId); say("node " + vault.nodeId());
     }
     return 0;
 }

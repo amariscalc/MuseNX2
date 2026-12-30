@@ -104,6 +104,7 @@ private:
     void updateCheckup();
     bool saveReport();
     void enterToken();
+    void enterBridgeCode();
     void updateSystem();
     void updateReport();
     void runChecks();
@@ -226,6 +227,7 @@ private:
     Screen screen_ = Screen::Rooms;
     bool intro_ = true, full_ = false, running_ = true, suspended_ = false;
     double start_, now_ = 0, last_ = 0, screenAt_ = 0, introEndAt_ = -10, skyTime_ = 5.6, hudAt_ = -10;
+    double pairSince_ = 0;  // since when it looks for the bridge
     int wizard_ = -1, museRow_ = 0, slideFrom_ = -1, slideSide_ = 1;
     double slideAt_ = -10, wizardAt_ = 0, checkMicAt_ = -10, frameWorst_ = 0, frameWindow_ = 0;
     float frameWorstShown_ = 0;

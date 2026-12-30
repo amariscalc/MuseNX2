@@ -9,7 +9,7 @@
 
 namespace mnx::muse {
 struct Secrets {
-    std::string sdkToken, access, refresh, apiUrl, noiseHost, vmId;
+    std::string sdkToken, access, refresh, apiUrl, noiseHost, vmId, bridgeCode;
     double savedAt = 0;      // when the tokens came (Unix time)
     double refreshHold = 0;  // no refresh before this: the last one may have been taken with no answer
     std::array<uint8_t, 32> proofKey{};

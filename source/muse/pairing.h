@@ -16,7 +16,7 @@ public:
     static constexpr int kPort = 39520;
     enum class State { Closed, WaitingBridge, WaitingPhone, Pairing, Prompt, Checking, Paired, Failed };
 
-    Pairing(Vault& vault, const net::Trust& trust, const Clock& clock, int port = kPort);
+    Pairing(Vault& vault, const net::Trust& trust, const Clock& clock, int port = kPort, int findPort = kFindPort);
     ~Pairing() override { close(); }
     bool open(std::string& error);
     void close();
@@ -29,6 +29,8 @@ public:
     bool accept(uint32_t shownBeforePress);
     void reject();
     int port() const { return port_; }
+    const std::string& bridge() const { return bridge_; }  // what the bridge says of itself
+    int refused() const { return refused_; }               // bridges without the right code, since it opened
     const char* radio() const { return radio_->name(); }
     static const char* stateName(State s);
 
@@ -44,7 +46,8 @@ private:
     const Clock& clock_;
     std::unique_ptr<LinkSetup> setup_;
     State state_ = State::Closed;
-    std::string detail_;
+    std::string detail_, bridge_;
+    int refused_ = 0;
     std::unique_ptr<SetupRadio> radio_;
     int port_;
     bool open_ = false, phone_ = false;

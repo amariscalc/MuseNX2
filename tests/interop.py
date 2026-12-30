@@ -226,13 +226,15 @@ async def post_server(tokens):
         calls.append((line, auth, body)); status, d = tokens(line, auth); b = json.dumps(d).encode()
         w.write(f"HTTP/1.1 {status} x\r\nTransfer-Encoding: chunked\r\n\r\n{len(b):x}\r\n".encode() + b + b"\r\n0\r\n\r\n"); await w.drain(); w.close()
     return await asyncio.start_server(handle, "127.0.0.1", 0, ssl=GOOD), calls
-def pair_phone(port, tokens, result):
+sys.path.insert(0, str(ROOT / "tools")); import bridge_link
+CODE, FINDS = "ABCDEFGHJKLMNP23", 39721
+def pair_phone(port, tokens, result, code=None):
     """The phone of the SDK's tests, over a bridge like tools/ble_bridge.py with no radio."""
     import time
     from phone import Phone
     class Bridge:
         def __init__(self):
-            self.s = socket.create_connection(("127.0.0.1", port)); self.s.settimeout(.05); self.b = b""; self.notes = []; self.name = None; self.put(b"H", b"MNX2BRIDGE1")
+            self.s = bridge_link.find(code, FINDS, 6) if code else socket.create_connection(("127.0.0.1", port)); self.s.settimeout(.05); self.b = b""; self.notes = []; self.name = None; self.put(b"S", b"test|-40|1|2") if code else self.put(b"H", b"MNX2BRIDGE1")
             while not self.name: self.pump()
         def put(self, t, d): self.s.sendall(t + struct.pack("<H", len(d)) + d)
         def pump(self):
@@ -307,6 +309,33 @@ async def main():
             check("pairing: no secrets in the log", not any(x in e for x in ("ACCESS-NEW", "mgst_", "secret-wifi")))
         else: check("pairing: tokens that Muse refuses are not kept", "auth_failed" in states and "access " in o and "state paired" not in o)
         if bad: print(result.get("error"), states, "\n".join(o), e[-1200:])
+    for ours in (CODE, "ZZZZZZZZZZZZZZZZ"):  # what the bridge has; the console has CODE
+        s, calls = await post_server(lambda line, auth: (200, {"vm_list": [{"vm_id": "v", "vm_url": "wss://x", "vm_auth_token": "t"}]}))
+        async with s:
+            p = await asyncio.create_subprocess_exec(PROBE, "pair", str(TMP / "ca.pem"), str(s.sockets[0].getsockname()[1]), "7", CODE, str(FINDS), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, MUSENX2_DATA=str(TMP / "data")))
+            port = int((await p.stdout.readline()).split()[1]); result = {"states": []}
+            if ours == CODE: await asyncio.to_thread(pair_phone, port, give, result, ours)
+            else:
+                def intruder():
+                    try: bridge_link.find(ours, FINDS, 2); found = True
+                    except TimeoutError: found = False
+                    kinds = []
+                    for hello in (b"MNX2BRIDGE1", b"MNX2BRIDGE2" + bytes(48)):
+                        with socket.create_connection(("127.0.0.1", port)) as c:
+                            c.settimeout(2); bridge_link.send(c, b"H", hello)
+                            try: kinds.append(c.recv(99))
+                            except OSError: kinds.append(b"")
+                    return found, kinds
+                found, kinds = await asyncio.to_thread(intruder)
+            o, e = await p.communicate(); o, e = o.decode().splitlines(), e.decode()
+        if ours == CODE:
+            check("bridge code: found without an address, and it pairs", "state paired" in o and "access ACCESS-NEW" in o)
+            check("bridge code: what the bridge says of itself arrives", "bridge test|-40|1|2" in o)
+            check("bridge code: it is not in the log", CODE not in e)
+        else:
+            check("bridge code: a bridge with another code does not see the console", not found)
+            check("bridge code: without it nobody gets the name", kinds == [b"", b""] and "refused 2" in o and "state paired" not in o)
+        if bad: print(result.get("error"), "\n".join(o), e[-1200:])
     await voices()
     await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)

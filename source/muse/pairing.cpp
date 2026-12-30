@@ -6,11 +6,11 @@
 #include "platform/platform.h"
 
 namespace mnx::muse {
-Pairing::Pairing(Vault& vault, const net::Trust& trust, const Clock& clock, int port)
+Pairing::Pairing(Vault& vault, const net::Trust& trust, const Clock& clock, int port, int findPort)
     : vault_(vault), trust_(trust), clock_(clock), port_(port) {
     std::string why;
     radio_ = makeNativeRadio(why);
-    if (!radio_) radio_ = makeBridgeRadio(port_);
+    if (!radio_) radio_ = makeBridgeRadio(port_, findPort);
     LinkSetup::Options o;
     o.address = vault.address();
     o.version = MUSENX2_VERSION;
@@ -56,6 +56,9 @@ bool Pairing::open(std::string& error) {
     };
     setup_ = std::make_unique<LinkSetup>(std::move(o), *this, vault_);
     error.clear();
+    bridge_.clear();
+    refused_ = 0;
+    radio_->setCode(vault_.get().bridgeCode);
     if (!setup_->ready() || !radio_->open(name(), error)) {
         if (error.empty()) error = "the pairing could not start";
         radio_->close();
@@ -91,6 +94,11 @@ void Pairing::handle(const SetupRadio::Event& e) {
             phone_ = true;
             setup_->connected(uint32_t(clock_.now() * 1000));
             setup_->mtu(e.mtu);
+            break;
+        case K::Status: bridge_.assign(e.data.begin(), e.data.end()); break;
+        case K::Refused:
+            refused_++;
+            detail_ = "code";
             break;
         case K::Mtu: setup_->mtu(e.mtu); break;
         case K::Write:

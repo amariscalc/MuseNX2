@@ -12,7 +12,7 @@ namespace mnx::muse {
 class SetupRadio {
 public:
     struct Event {
-        enum class Kind { Ready, Gone, Connected, Mtu, Write, Disconnected } kind;  // Ready: it announces. The rest is the phone's
+        enum class Kind { Ready, Gone, Connected, Mtu, Write, Disconnected, Status, Refused } kind;  // Ready: it announces. The rest is the phone's
         uint16_t mtu = 23;
         Bytes data;
     };
@@ -25,13 +25,26 @@ public:
     virtual void disconnect() = 0;
     virtual void flush() {}
     virtual int port() const { return 0; }
+    virtual void setCode(const std::string&) {}  // before open()
 };
 
 // A bridge on the local network: tools/ble_bridge.py, or firmware/esp32s3-bridge. Each message is a type byte, a
 // little-endian 16-bit length, and that many bytes.
 //   bridge -> console  'H' "MNX2BRIDGE1" | 'C' connected (MTU, 2 bytes) | 'M' MTU | 'W' a write on RX | 'D' disconnected
 //   console -> bridge  'A' the name to announce | 'N' a notification on TX | 'X' disconnect the phone
-std::unique_ptr<SetupRadio> makeBridgeRadio(int port);
+//
+// With the bridge's code nobody writes an address, and each side knows that the other has the code:
+//   console, UDP broadcast to kFindPort  "MNX2FIND2" | Nc (16) | TCP port (2) | HMAC(K, "find" | Nc | port)
+//   bridge, over TCP to whoever sent it  'H' "MNX2BRIDGE2" | Nb (16) | HMAC(K, "bridge" | Nc | Nb)
+//   console                              'K' HMAC(K, "console" | Nb | Nc), and then as above
+//   bridge, now and then                 'S' firmware | signal | seconds on | free memory
+// HMAC is SHA-256 and K = SHA-256("MuseNX2 bridge v2|" | code), whose 16 letters are 80 random bits. It proves who is
+// there and does not hide what goes: that is already encrypted between the phone and the console. With a code, a bridge
+// without it is refused; without one, the first kind of bridge goes on working.
+constexpr int kFindPort = 39521;
+std::unique_ptr<SetupRadio> makeBridgeRadio(int port, int findPort = kFindPort);
+bool cleanCode(const std::string& typed, std::string& code);  // "abcd-efgh-..." to its 16 letters; false: it is not one
+void bridgeProof(const std::string& code, const char* who, const uint8_t* a, size_t an, const uint8_t* b, size_t bn, uint8_t out[32]);
 
 // The console's own radio, when it can do it. Empty: it cannot, and `why` says so (docs/BLUETOOTH.md).
 std::unique_ptr<SetupRadio> makeNativeRadio(std::string& why);

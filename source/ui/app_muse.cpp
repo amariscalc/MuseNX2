@@ -102,6 +102,7 @@ void App::addCommands() {
 }
 
 void App::updateMuse() {
+    if (pairing_.state() != Pair::WaitingBridge) pairSince_ = now_;
     pairing_.update();
     promptBefore_ = pairing_.promptShown();
     if (!touching_) promptPress_ = promptBefore_;
@@ -122,6 +123,17 @@ void App::enterToken() {
     const size_t a = token.find_first_not_of(' '), b = token.find_last_not_of(' ');
     token = a == std::string::npos ? "" : token.substr(a, b - a + 1);
     say(vault_.setSdkToken(token) ? tr("Token guardado", "Token saved") : tr("Ese token no es válido", "That token is not valid"));
+}
+
+void App::enterBridgeCode() {
+    std::string typed, code;
+    if (!platform::askText(tr("Código del puente", "Bridge code"), 24, typed)) return say(tr("No se ha cambiado", "Nothing changed"));
+    if (!typed.empty() && !muse::cleanCode(typed, code)) return say(tr("Son 16 letras y números, sin 0, 1, I ni O", "It is 16 letters and digits, with no 0, 1, I or O"));
+    muse::Secrets s = vault_.get();
+    s.bridgeCode = code;
+    if (!vault_.put(s)) return say(tr("No se ha podido guardar", "It could not be saved"));
+    say(code.empty() ? tr("Código borrado", "Code deleted") : tr("Puente guardado: se encontrarán solos", "Bridge saved: they will find each other"));
+    if (pairing_.state() != Pair::Closed) pairing_.close(), act(kPair);  // with the new code
 }
 
 void App::nextRoom(int side) {
@@ -313,7 +325,8 @@ void App::drawStats() {
 
 void App::drawMuse(float a) {
     const Pair state = pairing_.state();
-    const bool paired = vault_.has(), token = !vault_.get().sdkToken.empty();
+    const muse::Secrets kept = vault_.get();
+    const bool paired = vault_.has(), token = !kept.sdkToken.empty(), code = !kept.bridgeCode.empty();
     const Rect left{40, 104, 470, 552}, right{534, 104, 706, 552};
     canvas_.round(left, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
     canvas_.round(right, 28, kPanel.alpha(a), kPanel.alpha(a * .85f));
@@ -327,10 +340,10 @@ void App::drawMuse(float a) {
     if (session_.state() == muse::SessionState::Waiting) below = format(tr("Nuevo intento en %.0f s", "Next try in %.0f s"), std::ceil(session_.secondsToRetry()));
     canvas_.text(left.cx(), left.y + 278, below, Font::Regular, 17, kMuted.alpha(a), Align::Center, left.w - 40);
     const char* const names[] = {state == Pair::Closed || state == Pair::Failed || state == Pair::Paired ? tr("Emparejar", "Pair") : tr("Cancelar", "Cancel"),
-                                 token ? tr("Cambiar SDK token", "Change SDK token") : tr("Poner SDK token", "Set SDK token"), tr("Reintentar conexión", "Try to connect again"),
+                                 token ? tr("Cambiar SDK token", "Change SDK token") : tr("Poner SDK token", "Set SDK token"), code ? tr("Cambiar código del puente", "Change bridge code") : tr("Código del puente", "Bridge code"), tr("Reintentar conexión", "Try to connect again"),
                                  forgetAsked_ ? tr("¿Seguro? Pulsa otra vez", "Sure? Press again") : tr("Olvidar emparejamiento", "Forget pairing")};
-    for (int i = 0; i < 4; i++)
-        button({left.x + 40, left.y + 312 + float(i) * 57, left.w - 80, 46}, names[i], kPair + i, i == (token ? 0 : 1), i == 3 && !paired ? a * .45f : a, museRow_ == i);
+    for (int i = 0; i < 5; i++)
+        button({left.x + 40, left.y + 302 + float(i) * 49, left.w - 80, 42}, names[i], kPair + i, i == (!token ? 1 : !code && !paired ? 2 : 0), i == 4 && !paired ? a * .45f : a, museRow_ == i);
 
     if (state == Pair::Prompt) {
         const float beat = .5f + .5f * float(std::sin(now_ * 4));
@@ -344,7 +357,15 @@ void App::drawMuse(float a) {
     }
     const bool busy = state != Pair::Closed && state != Pair::Failed && state != Pair::Paired;
     const bool bridge = busy && state != Pair::WaitingBridge;
-    const std::string address = platform::localAddress();
+    std::string bridgeLine = !code ? tr("Elige «Código del puente»", "Choose “Bridge code”") : !busy ? tr("Código guardado. Elige «Emparejar»", "Code saved. Choose “Pair”") :
+                             pairing_.refused() && !bridge ? tr("Un puente tiene otro código: revisa el que has escrito", "A bridge has another code: check the one you typed") :
+                             now_ - pairSince_ > 25 && !bridge ? tr("No aparece. ¿Está encendido y en esta misma red Wi-Fi?", "Not there. Is it on, and in this same Wi-Fi?") : tr("Buscando…", "Looking for it…");
+    if (bridge) {
+        std::vector<std::string> said(1);
+        for (char c : pairing_.bridge()) c == '|' ? said.push_back("") : said.back().push_back(c);
+        bridgeLine = tr("Conectado", "Connected");
+        if (said.size() == 4) bridgeLine += "  ·  v" + said[0] + "  ·  " + said[1] + " dBm  ·  " + format("%.0f KB", std::atof(said[3].c_str()) / 1024);
+    }
     struct Step {
         bool done, now;
         std::string title, text, more;
@@ -352,9 +373,10 @@ void App::drawMuse(float a) {
     const Step steps[] = {
         {token, !token, "SDK token", tr("Créalo en gadgets.muse.ai › Account › SDK tokens.", "Create it at gadgets.muse.ai › Account › SDK tokens."),
          tr("O deja sdk_token.txt en /switch/MuseNX2/: se guarda cifrado y se borra.", "Or leave sdk_token.txt in /switch/MuseNX2/: it is kept encrypted and deleted.")},
-        {bridge || paired, busy && !bridge, tr("Puente Bluetooth", "Bluetooth bridge"),
-         tr("La consola no puede anunciarse por Bluetooth. Lo hace un Linux con Bluetooth:", "The console cannot announce itself over Bluetooth. A Linux with Bluetooth does:"),
-         "sudo python3 tools/ble_bridge.py " + (address.empty() ? "IP" : address)},
+        {bridge || paired, token && !paired && !bridge, tr("Puente Bluetooth", "Bluetooth bridge"),
+         code ? tr("Enciéndelo en la misma red: se encuentran solos. Solo hace falta para emparejar.", "Turn it on in the same network: they find each other. It is only for pairing.") :
+                tr("Una placa ESP32-S3 o un Linux con Bluetooth. Escribe una vez el código que te muestra.", "An ESP32-S3 board or a Linux with Bluetooth. Type once the code that it shows."),
+         bridgeLine},
         {paired, bridge, tr("App Muse del teléfono", "The phone's Muse app"),
          tr("Settings › Devices, con «Allow community devices» activado.", "Settings › Devices, with “Allow community devices” on."),
          busy ? tr("Elige ", "Choose ") + pairing_.name() : ""},
@@ -378,7 +400,7 @@ void App::drawMuse(float a) {
     static const char* const es[] = {"Emparejamiento cerrado", "Esperando al puente…", "Esperando al teléfono…", "Emparejando…", "", "Comprobando con Muse…", "¡Emparejado!", "No se ha podido"};
     static const char* const en[] = {"Pairing closed", "Waiting for the bridge…", "Waiting for the phone…", "Pairing…", "", "Checking with Muse…", "Paired!", "It failed"};
     std::string line = tr(es[size_t(state)], en[size_t(state)]);
-    if (!pairing_.detail().empty()) line += "  (" + pairing_.detail() + ")";
+    if (!pairing_.detail().empty() && pairing_.detail() != "code") line += "  (" + pairing_.detail() + ")";
     canvas_.text(right.x + 30, right.y + 500, line, Font::Bold, 18, (busy ? accent_ : kMuted).alpha(a), Align::Left, right.w - 60);
     if (!link.step.empty()) canvas_.text(right.x + 30, right.y + 527, link.step, Font::Regular, 15, kMuted.alpha(a), Align::Left, right.w - 60);
     drawHints({{"A", tr("Elegir", "Choose")}, {"B", tr("Habitaciones", "Rooms")}, {"L R", tr("Secciones", "Sections")}}, a);

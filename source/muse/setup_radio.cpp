@@ -9,10 +9,19 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <algorithm>
 #include <cstring>
+#include <vector>
 #include <deque>
 
+#include <mbedtls/md.h>
+
+#include <cctype>
+#include <ctime>
+
 #include "core/log.h"
+#include "network/tls.h"
+#include "platform/platform.h"
 
 namespace mnx::muse {
 namespace {
@@ -27,7 +36,7 @@ bool again() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 
 class BridgeRadio final : public SetupRadio {
 public:
-    explicit BridgeRadio(int port) : port_(port) {}
+    BridgeRadio(int port, int find) : port_(port), findPort_(find) {}
     ~BridgeRadio() override { close(); }
     const char* name() const override { return "bridge"; }
     int port() const override { return port_; }
@@ -50,6 +59,11 @@ public:
         socklen_t size = sizeof a;
         if (!port_ && ::getsockname(listener_, reinterpret_cast<sockaddr*>(&a), &size) == 0) port_ = ntohs(a.sin_port);
         quiet(listener_);
+        if (!code_.empty()) {
+            finder_ = ::socket(AF_INET, SOCK_DGRAM, 0);
+            if (finder_ >= 0) ::setsockopt(finder_, SOL_SOCKET, SO_BROADCAST, &on, sizeof on), quiet(finder_);
+            findAt_ = 0;
+        }
         return true;
     }
 
@@ -58,7 +72,10 @@ public:
         events_.clear();
         if (listener_ >= 0) ::close(listener_);
         listener_ = -1;
+        if (finder_ >= 0) ::close(finder_);
+        finder_ = -1;
     }
+    void setCode(const std::string& code) override { code_ = code; }
 
     SetupPeripheral::Notify notify(const uint8_t* data, size_t size) override {
         return put('N', data, size) ? SetupPeripheral::Notify::Queued : SetupPeripheral::Notify::Busy;
@@ -101,12 +118,46 @@ private:
         out_.clear();
     }
 
+    // Its question goes to everybody in the local network, and only who has the code can answer it.
+    void find() {
+        if (finder_ < 0 || socket_ >= 0 || net::monotonic() < findAt_) return;
+        findAt_ = net::monotonic() + 1.5;
+        if (!platform::randomBytes(ours_, 16)) return;
+        uint8_t m[9 + 16 + 2 + 32];
+        std::memcpy(m, "MNX2FIND2", 9);
+        std::memcpy(m + 9, ours_, 16);
+        m[25] = uint8_t(port_), m[26] = uint8_t(port_ >> 8);
+        bridgeProof(code_, "find", ours_, 16, m + 25, 2, m + 27);
+        sockaddr_in to{};
+        to.sin_family = AF_INET;
+        to.sin_port = htons(uint16_t(findPort_));
+        std::vector<in_addr_t> where{htonl(INADDR_BROADCAST)};
+        in_addr mine{};
+        if (inet_aton(platform::localAddress().c_str(), &mine)) where.push_back(mine.s_addr | htonl(255));  // some routers only pass this one
+        if (findPort_ != kFindPort) where = {htonl(INADDR_LOOPBACK)};                                       // the tests'
+        for (in_addr_t a : where) to.sin_addr.s_addr = a, ::sendto(finder_, m, sizeof m, kQuiet, reinterpret_cast<sockaddr*>(&to), sizeof to);
+    }
+
+    bool greet(const uint8_t* d, size_t size) {
+        if (code_.empty()) return size == 11 && std::memcmp(d, "MNX2BRIDGE1", 11) == 0;
+        uint8_t proof[32], answer[32];
+        if (size != 11 + 16 + 32 || std::memcmp(d, "MNX2BRIDGE2", 11) != 0) return false;
+        bridgeProof(code_, "bridge", ours_, 16, d + 11, 16, proof);
+        uint8_t differs = 0;
+        for (int i = 0; i < 32; i++) differs |= uint8_t(proof[i] ^ d[27 + i]);
+        if (differs) return false;
+        bridgeProof(code_, "console", d + 11, 16, ours_, 16, answer);
+        return put('K', answer, 32);
+    }
+
     void read() {
         if (listener_ < 0) return;
+        find();
         if (socket_ < 0) {
             socket_ = ::accept(listener_, nullptr, nullptr);
             if (socket_ < 0) return;
             quiet(socket_);
+            since_ = net::monotonic();
             int on = 1;
             ::setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
             logf("pairing: a bridge has connected");  // its address stays out of the log
@@ -125,7 +176,12 @@ private:
             const uint16_t mtu = size >= 2 ? uint16_t(data[0] | data[1] << 8) : 23;
             using K = Event::Kind;
             if (!greeted_) {
-                if (type != 'H' || size != 11 || std::memcmp(data, "MNX2BRIDGE1", 11) != 0) return drop();
+                if (type != 'H' || !greet(data, size)) {
+                    logf("pairing: a bridge without the right code was turned away");
+                    drop();
+                    events_.push_back({K::Refused, 0, {}});
+                    return;
+                }
                 greeted_ = true;
                 put('A', announced_.data(), announced_.size());
                 events_.push_back({K::Ready, 0, {}});
@@ -135,24 +191,50 @@ private:
                 events_.push_back({K::Mtu, mtu, {}});
             } else if (type == 'W') {
                 events_.push_back({K::Write, 0, Bytes(data, data + size)});
+            } else if (type == 'S') {
+                events_.push_back({K::Status, 0, Bytes(data, data + std::min<size_t>(size, 120))});
             } else if (type == 'D') {
                 events_.push_back({K::Disconnected, 0, {}});
             }
             at += 3 + size;
         }
         in_.erase(in_.begin(), in_.begin() + long(at));
-        if (ended) drop();
+        if (ended || (!greeted_ && net::monotonic() - since_ > 5)) drop();  // whoever says nothing does not keep the place
     }
 
     std::string announced_;
-    int port_, listener_ = -1, socket_ = -1;
+    int port_, findPort_, listener_ = -1, socket_ = -1, finder_ = -1;
+    std::string code_;
+    uint8_t ours_[16] = {};
+    double findAt_ = 0, since_ = 0;
     bool greeted_ = false;
     Bytes in_, out_;
     std::deque<Event> events_;
 };
 }  // namespace
 
-std::unique_ptr<SetupRadio> makeBridgeRadio(int port) { return std::make_unique<BridgeRadio>(port); }
+std::unique_ptr<SetupRadio> makeBridgeRadio(int port, int find) { return std::make_unique<BridgeRadio>(port, find); }
+
+bool cleanCode(const std::string& typed, std::string& code) {
+    code.clear();
+    for (char c : typed) {
+        if (c == '-' || c == ' ') continue;
+        c = char(std::toupper(uint8_t(c)));
+        if (!std::strchr("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", c)) return false;
+        code += c;
+    }
+    return code.size() == 16;
+}
+
+void bridgeProof(const std::string& code, const char* who, const uint8_t* a, size_t an, const uint8_t* b, size_t bn, uint8_t out[32]) {
+    const std::string seed = "MuseNX2 bridge v2|" + code;
+    uint8_t key[32];
+    net::sha256(seed.data(), seed.size(), key);
+    Bytes m(who, who + std::strlen(who));
+    m.insert(m.end(), a, a + an);
+    m.insert(m.end(), b, b + bn);
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, 32, m.data(), m.size(), out);
+}
 
 // Muse Link setup needs a GATT server that notifies. libounce 20261127 has none: btdrv.h documents its calls to add
 // services and characteristics as broken by the system's own bugs, says that RegisterGattServer does not give the
