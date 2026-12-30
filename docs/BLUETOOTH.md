@@ -1,39 +1,35 @@
-# Bluetooth LE on the console: what libounce allows
+# Pairing: who can lend the Bluetooth
 
-Checked in libounce 20261127 (`nx/include/switch/services`), by reading it. What a console answers is in the diagnostics.
+Muse Link setup is the only way that Meta's SDK documents to pair a gadget (read again on 2026-12-30, up to commit `78ae4c3`): a Bluetooth LE **peripheral** that announces itself as `MuseGadget…`, takes writes in one characteristic and answers with **notifications** in another. There is no pairing by QR, by Wi-Fi, by USB or by a code typed in the app. It is needed **once**: after it, everything goes over Wi-Fi.
 
-| Capability | Where | State |
+| Who announces | Needs | State |
 | --- | --- | --- |
-| Central: scan, connect, read, write, get notifications | `btmu.h`, `bt.h`, `btdev.h` | Declared for applications. The full test opens the service and scans for 3 s |
-| Peripheral: register a GATT server, advertising data | `btdrv.h` | Declared, a system service |
-| Peripheral: add a service, characteristics, descriptors | `btdrv.h` | Documented as *"Broken behaviour due to internal bugs"* |
-| Peripheral: send a notification | none | **There is no call for it** |
+| **The console itself** | Nothing | Written, **experimental**, off by default. Tested against a made-up stack; only a console can say whether it works |
+| **Another Android phone or tablet** | `MuseNX2-Bridge-0.6.0.apk`, Android 8 or later | Compiled and signed. Its link is tested against the console's code; its Bluetooth, on no phone |
+| **A Mac** | `tools/mac_bridge.py` | Its link is tested; its Bluetooth, on no Mac |
+| A Linux with Bluetooth LE (a Raspberry Pi Zero 2 W, for one) | `tools/ble_bridge.py` | Its link is tested; not tried with a real phone |
+| An ESP32-S3 | `firmware/esp32s3-bridge` | Compiled; on no board |
+| A Windows PC | | **No**: Windows only announces the computer's own name, and the Muse app lists gadgets by theirs |
+| An ESP32-S2 | | **No**: it has no Bluetooth |
 
-Muse Link setup needs the gadget to be the **peripheral** and to answer with **notifications**. So a console cannot pair by
-itself with what libounce documents. `RegisterGattServer` does not even give back the server's number, and only 16-bit UUIDs
-can be announced: Muse's has 128.
+## The same phone that has the Muse app: no
 
-Where that leaves each part:
+The app looks for the gadget with the phone's radio, and that radio does not receive what it is sending: a phone does not see itself in a scan. Android gives an application no way to put a GATT server of its own in the results of another one's scan, and neither does iOS. So the bridge has to be another device. It is a limit of the radio, and not something that is left to write. If one day the SDK documents another way to pair, `source/muse/setup_radio.h` is where it goes.
 
-| Part | State |
-| --- | --- |
-| Pairing with the console's own radio | **Confirmed limit** of libounce 20261127, by its own documentation |
-| Scanning from the console | Compiled, waits for a console (full test) |
-| Announcing from the console | Compiled, waits for a console (Diagnostics, ›). Optional: it announces "MNX2" for 12 s and undoes it. It uses the controllers' radio, and asks twice |
-| Pairing through a bridge | Implemented and checked on a computer with Meta's code; waits for a real phone |
-| Everything after pairing | Wi-Fi only: the console needs nobody |
+## The console's own radio
 
-The application does not know which radio it has: `source/muse/setup_radio.h` is the interface, and
-`makeNativeRadio` the only place to fill if libounce gets a GATT server that notifies.
+**A correction.** Up to 0.5.0 this document said that libounce has no call to notify. It has: `btLeSendIndication` in `bt.h`, whose `noconfirm` makes it a notification. The rest is there too: `RegisterGattServer`, the calls that add services and characteristics, their events (with what the phone writes), and announcing the adapter's name.
 
-## What can be the bridge
+What still stands in doubt, in libounce's own words: adding services, characteristics and descriptors, and enabling a service, have *"broken behaviour due to internal bugs"*, and the number of the server in the registration's event is *"junk"*. Also, only UUIDs of 16 bits can be announced, and Muse's has 128: the app finds gadgets by name, so it may be enough.
 
-| Machine | Can it? | |
-| --- | --- | --- |
-| Raspberry Pi Zero 2 W, or any Linux with Bluetooth LE | **Yes** | `tools/ble_bridge.py`, below |
-| ESP32-S3 | **Yes** | `firmware/esp32s3-bridge`, below. Compiled; not yet tried on a board |
-| ESP32-S2 | **No** | The chip has Wi-Fi and no Bluetooth at all |
-| Android phone | It could | `BluetoothGattServer` has all that is needed. It must be another phone than the one with the Muse app. Not written |
+`source/muse/native_radio.cpp` tries it step by step:
+
+1. Settings › *The console's Bluetooth*, and then Muse › *Pair*.
+2. It registers a server, looks for its number (the event of the service says it; if not, it tries 1 to 8), and adds the two characteristics and the descriptor. Each step has a second or so to be answered.
+3. If one fails, it says which, undoes all and **goes on with a bridge** in the same screen.
+4. Each step is written on the card before it is taken. If the console stopped there, the next start says at which one, and turns this option off.
+
+Nothing of it stays: the server is taken back, the announcing stops, and the adapter's name returns (also at the next start, if the console stopped in between). It uses the radio of the controllers, so they may be cut while it lasts: have the console in your hands, with the Joy-Con attached.
 
 ## Finding each other, with no addresses
 
@@ -44,6 +40,19 @@ Each bridge has a **code** of its own: 16 letters and digits, 80 random bits. Ty
 3. The console proves it back. Only then does the bridge get the name to announce.
 
 The code never goes through the network, and a proof cannot be used twice. A bridge without it is turned away and the Muse screen says so. This says **who** is there; what goes through is already encrypted between the phone and the console. The code is kept in the vault. A network that separates its devices ("guest" or "client isolation") does not let them see each other.
+
+### Another Android phone
+
+1. Copy `MuseNX2-Bridge-0.6.0.apk` to a phone or tablet that is **not** the one with the Muse app, and install it (Android asks to allow it from the files application).
+2. Open it: it shows its code. Type it in the console, Muse › *Bridge code*.
+3. Touch **Start** in the app and choose **Pair** on the console. In the Muse app of the other phone: Settings › Devices.
+4. When it says that it is paired, remove it if you like.
+
+It asks for "nearby devices" and nothing else: no location, no account, no internet server. While it works it changes the phone's Bluetooth name, and puts it back when it ends. It neither reads nor keeps what goes through, which is encrypted between the phone and the console. To build your own: `bash tools/build-android.sh`. The release's is signed with a key of its own build, so an update may ask you to remove the old one first.
+
+### A Mac
+
+`tools/mac_bridge.py` says at its top how. macOS asks for Bluetooth for the terminal.
 
 ### ESP32-S3
 
@@ -61,14 +70,16 @@ It installs esptool in an environment of its own, writes the board and shows wha
 | BOOT button, once it is running | |
 | --- | --- |
 | Held 2 seconds, and let go | The setup page again |
-| Held 8 seconds | Factory reset: the Wi-Fi and the code are deleted, and a new code is made |
+| Held 8 seconds | Factory reset: everything is erased, and a new code is made |
 
 - The setup page is served only in the board's own network, closed with a WPA2 password that is random each time and that only the USB port says. It stops once the Wi-Fi works.
-- The Wi-Fi password and the code are kept in the board **unencrypted**: whoever has the board in hand can read them. `firmware/esp32s3-bridge/sdkconfig.secure` builds a variant that encrypts them with a key burnt in an eFuse. **That cannot be undone**, which is why it is not the usual one.
+- **The board forgets the Wi-Fi.** It is kept only in memory: it is never written in the flash, and it goes when the console says that it is paired, when the board is unplugged, or after half an hour. The board then sleeps until RESET. Mark *Remember this network* in the page if you want it to stay (then it is in the flash, unencrypted).
+- What 0.5.0 had written there is also deleted after the first pairing: the whole settings partition is erased, and only the code goes back.
+- **Nothing irreversible.** No eFuse is burnt and no encryption or secure boot is turned on. The variant of 0.5.0 that did so, `sdkconfig.secure`, has been removed.
 - Bluetooth is not used for the setup: the board's only radio service is the one that Muse looks for.
 - To build it: ESP-IDF 5.5, `cd firmware/esp32s3-bridge && idf.py -p PORT flash monitor`.
 
-State: compiled with ESP-IDF 5.5.1 in both variants. **Not yet tried on a board.** The same messages are tested between the console's code and `tools/bridge_link.py`.
+State: compiled with ESP-IDF 5.5.1. **Not yet tried on a board.** The same messages are tested between the console's code and `tools/bridge_link.py`.
 
 ## The Linux bridge
 

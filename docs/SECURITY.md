@@ -9,6 +9,8 @@
 | Log and reports | `musenx2.log`, `diagnostics.txt`, `diagnostics.json` | No tokens, no words, no sound. The local address and the device's id are hidden in the reports unless you say otherwise, each time, in Settings |
 | Your Muse's look | `avatars/muse/` | None: it is a picture and videos. It goes when you forget the pairing |
 | Rooms and scenes | `rooms/` | None |
+| How the last start ended | `start.txt`, `musenx2.log.previous`, `diagnostics.partial.txt` | None: the name of a step, and the same as the log |
+| The Bluetooth name that has to be put back | `adapter-name.bin`, only while the console's radio pairs | None |
 
 The sound of a conversation and Muse's captions are never written.
 
@@ -54,5 +56,5 @@ If a card is lost: steps 2 and 3, from the phone or a computer. That is what rea
 - Pairing: P-256, HKDF and AES-256-GCM of Meta's `mg_link_setup`, whole in the console. A bridge sees only encrypted
   bytes, but the SDK says that pairing of community devices cannot stop an active man in the middle: use your own bridge,
   in your own network. The port is open only while the Muse screen pairs, only a bridge with your code gets in once you have typed one, and nothing is accepted without pressing A.
-- The microphone is open only in a conversation that you start and in the two tests of it. A red sign shows it in every
+- The microphone is open only in a conversation that you start and in the two tests of it. **One exception, off by default:** Settings › *Companion: call with the voice*. With it, while Companion is on the screen, the microphone is open to know that somebody speaks. Only its loudness is measured, here, and the sound is thrown away; what called is not sent. The red light is on all that time. A red sign shows it in every
   screen. Muting closes the device itself.

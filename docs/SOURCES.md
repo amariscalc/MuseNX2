@@ -14,9 +14,11 @@
 | Characters' engine, Candela, Lumi, Valley Study, ambient sounds | This project | MuseNX2's |
 | Scene commands and folders (`ui/app_scenes`, `rooms/room`) | MuseRooms, `RoomControls.kt` | Same names and limits, code of MuseNX2 |
 | `tools/ble_bridge.py` | `linux/ble_server.py` | Uses the SDK, which it downloads |
-| `firmware/esp32s3-bridge` | The UUIDs of `ble_server.py` | MuseNX2's |
+| `firmware/esp32s3-bridge`, `android/bridge`, `tools/mac_bridge.py`, `muse/native_radio` | The UUIDs of `ble_server.py` | MuseNX2's. No code of the Android gadget libraries is used |
 | Echo cancellation (`third_party/speexdsp`) | SpeexDSP `47354aa` | Unchanged |
 | Rooms, avatar, icons, interface, sounds | This project | MuseNX2's |
+
+The SDK was looked at again on 2026-12-30: from `b09e6df` to `78ae4c3` nothing changes in the pairing, the link or the voice calls, so the copy here stays.
 
 ## Pending, or with a limit of the service
 

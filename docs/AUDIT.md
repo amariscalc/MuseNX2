@@ -1,0 +1,30 @@
+# Review of the code, 0.6.0
+
+Done by the project itself, with tools and by reading. It is not an external audit, and none of it was done on a console.
+
+## What was found and corrected
+
+| | What | Since | Effect | Now |
+| --- | --- | --- | --- | --- |
+| **High** | The sound's thread went on reading a room's video after it had been let go | 0.1.0 | Memory already freed was read when changing rooms: a sudden close was possible | The player tells the sound to let go before it disappears. Tested under ThreadSanitizer and AddressSanitizer |
+| **High** | A token refresh wrote back a copy of the vault that was some seconds old | 0.2.0 | *Forget pairing* during a refresh could bring the pairing back; a bridge code typed meanwhile could be lost | The vault changes in one piece (`Vault::change`), and what comes back only counts if the pairing is still the same |
+| Medium | The console's card does not replace a file: the vault was deleted and then renamed | 0.2.0 | A cut in between lost the pairing | The whole new file is found and used at the next start |
+| Medium | A call spent its tries while there was no network | 0.3.0 | A Wi-Fi that went away for some seconds ended the conversation | It waits for the network, up to a minute, and goes on in the same thread |
+| Low | A firmware variant burnt an eFuse at its first start | 0.5.0 | It could not be undone | Removed |
+| Low | The documents said that libounce cannot notify | 0.2.0 | The console's own radio was never tried | Corrected, and written: [BLUETOOTH.md](BLUETOOTH.md) |
+
+## How
+
+| | |
+| --- | --- |
+| ThreadSanitizer | The project's tests and the interoperability ones, with whole conversations and lost calls. One warning is left, in the test program itself, which changes its routes with a thread begun |
+| AddressSanitizer and UndefinedBehaviorSanitizer | The project's tests |
+| Fuzzing | `make -f Makefile.host fuzz`: packs, rooms, things, ZIP, settings, pictures, envelopes and voice messages. 1.6 million broken inputs in five minutes, with no failure |
+| cppcheck | Whole code. What it said that was worth it has been changed |
+| By hand | Threads and their mutexes, files that are replaced, secrets in the log, what listens in the network, what can be left half done |
+
+## What is as it was, on purpose
+
+- The vault is tied to the console's serial number, with the limits that [SECURITY.md](SECURITY.md) tells.
+- The pairing of community devices cannot stop an active man in the middle: Meta's SDK says so. Use a bridge of your own.
+- No figure of speed comes from a console: [PERFORMANCE.md](PERFORMANCE.md).
