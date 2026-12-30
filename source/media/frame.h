@@ -5,7 +5,7 @@
 #include <memory>
 
 namespace mnx::media {
-enum class PixelFormat { Yuv420, Nv12 };
+enum class PixelFormat { Yuv420, Nv12, Rgba };
 
 // A decoded picture. The planes belong to `owner`, which gives them back when the last reference goes: nothing is
 // copied between the decoder and the texture.
@@ -19,6 +19,7 @@ struct VideoFrame {
     double duration = 0;
     std::shared_ptr<void> owner;
     size_t bytes() const {
+        if (format == PixelFormat::Rgba) return size_t(stride[0]) * size_t(height);
         const size_t chroma = size_t(height + 1) / 2;
         return size_t(stride[0]) * size_t(height) + size_t(stride[1]) * chroma + (format == PixelFormat::Nv12 ? 0 : size_t(stride[2]) * chroma);
     }

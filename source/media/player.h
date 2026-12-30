@@ -25,8 +25,9 @@ class Player {
 public:
     enum class State { Loading, Ready, Failed };
     static constexpr size_t kQueue = 5;
+    using Filter = std::function<VideoFrame(const VideoFrame&)>;  // for each picture, in the decoder's thread
 
-    Player(std::string path, const Clock& clock, Clip::DecoderFactory hardware = {}, size_t queue = kQueue);
+    Player(std::string path, const Clock& clock, Clip::DecoderFactory hardware = {}, size_t queue = kQueue, Filter filter = {});
     ~Player();
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
@@ -62,6 +63,7 @@ private:
     const std::string path_;
     const Clock& clock_;
     const Clip::DecoderFactory hardware_;
+    const Filter filter_;
 
     mutable Mutex mutex_;
     Condition changed_;

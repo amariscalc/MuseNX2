@@ -13,8 +13,8 @@ constexpr double kSlip = 0.5;          // later than this, the clock waits for t
 constexpr int64_t kAudioDrift = kAudioRate / 25;  // 40 ms
 }  // namespace
 
-Player::Player(std::string path, const Clock& clock, Clip::DecoderFactory hardware, size_t queue)
-    : path_(std::move(path)), clock_(clock), hardware_(std::move(hardware)), queue_(std::max<size_t>(queue, 2)),
+Player::Player(std::string path, const Clock& clock, Clip::DecoderFactory hardware, size_t queue, Filter filter)
+    : path_(std::move(path)), clock_(clock), hardware_(std::move(hardware)), filter_(std::move(filter)), queue_(std::max<size_t>(queue, 2)),
       ring_(kAudioRate * 2, kAudioChannels) {
     thread_ = SDL_CreateThread(threadEntry, "room", this);
     if (!thread_) setError("no thread for the room");
@@ -75,6 +75,7 @@ void Player::run() {
         switch (clip.next(frame, sound)) {
             case Clip::Item::Video: {
                 any = true;
+                if (filter_) frame = filter_(frame);
                 frame.timeline = loopStart + frame.pts;
                 end = std::max(end, frame.pts + frame.duration);
                 const double ms = (clock_.now() - began) * 1000;
