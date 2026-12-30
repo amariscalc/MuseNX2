@@ -84,6 +84,8 @@ public:
     void setStarted(double seconds) { startedIn_ = seconds; }  // what it took to get here, before the App
     std::string doing() const;                                 // in a word or two, for the watchdog and the guard
     muse::VoiceClient& voice() { return voice_; }
+    const muse::AvatarSync& sync() const { return avatarSync_; }
+    void refreshLook() { refreshMuse(); }
     muse::Vault& vault() { return vault_; }
     net::Trust& trust() { return trust_; }
     const std::string& caption() const { return caption_; }
@@ -233,6 +235,8 @@ private:
     rooms::Sky outside() const;
     void updateWeather();
     void keepLips(const AvatarView& view);
+    void refreshMuse();         // asks the account for its Muse's look now
+    std::string standIn() const;  // who is there in the place of the original Muse, when it has been chosen and has not come
     void askPlace();
     void drawAreas(float alpha);
     void drawLiveThumb(int index, const Rect& r, float alpha);

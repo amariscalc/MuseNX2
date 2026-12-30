@@ -138,7 +138,7 @@ bool WifiTransport::fetch(const std::string& id, const std::string& path, const 
     return begin(std::move(c));
 }
 
-bool WifiTransport::fetchGadget(const std::string& id, const std::string& path, const std::string& to, size_t most, bool whole) {
+bool WifiTransport::fetchGadget(const std::string& id, const std::string& path, const std::string& to, size_t most, bool whole, const std::string& have) {
     if (path.rfind("/api/gadget/", 0) != 0 || path.size() > 1100) return false;
     for (char c : path)
         if (c < '!' || c > '~' || c == '#' || c == '\\') return false;
@@ -146,6 +146,7 @@ bool WifiTransport::fetchGadget(const std::string& id, const std::string& path, 
     c->path = path;
     c->service = Service::Gadget;
     c->whole = whole;
+    c->have = have;
     c->file.id = id;
     c->file.to = to;
     c->most = most;
@@ -193,6 +194,7 @@ void WifiTransport::askPart() {
     c.heard = net::monotonic();
     RequestOut r{c.verb, c.path, {{"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, c.body, true};
     if (!c.whole) r.headers.push_back({"Range", "bytes=" + std::to_string(c.file.size) + "-" + std::to_string(c.file.size + kCopyPart - 1)});
+    if (!c.have.empty() && !c.file.size) r.headers.push_back({"If-None-Match", c.have});  // only for the first part
     if (!c.body.empty()) r.headers.push_back({"Content-Type", "application/json"});
     c.stream = link_.request(c.service, r);
 }
@@ -203,9 +205,10 @@ void WifiTransport::copyFrame(const Frame& f) {
     if (f.kind == Frame::Kind::Reset) return copyEnd("the VM cut the file");
     if (f.kind == Frame::Kind::Response) {
         if (f.status == 404) return copyEnd("no such file");
+        if (f.status == 304 && !c.have.empty()) return copyEnd("the same");
         if (f.status == 202) return copyEnd("pending");  // Muse is still making it
         if (c.file.size && f.header("etag") != c.tag) return copyEnd("the file changed while it was copied");
-        c.tag = f.header("etag");
+        c.tag = c.file.tag = f.header("etag");
         if (f.status != 206 && !(f.status >= 200 && f.status < 300 && !c.file.size)) return copyEnd("HTTP " + std::to_string(f.status));
         if (f.status == 206) {
             unsigned long long from = 0, to = 0, total = 0;

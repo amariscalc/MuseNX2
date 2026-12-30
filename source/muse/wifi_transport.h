@@ -50,11 +50,11 @@ public:
     bool fetch(const std::string& id, const std::string& path, const std::string& to, size_t most);
     // The same for the Gadget API, which has Muse's name and its avatar: `path` as the API gave it. With `whole`, a small
     // answer in one piece; otherwise a file in parts.
-    bool fetchGadget(const std::string& id, const std::string& path, const std::string& to, size_t most, bool whole);
+    bool fetchGadget(const std::string& id, const std::string& path, const std::string& to, size_t most, bool whole, const std::string& have = "");
     // Something written to Muse, as from its owner's device (send_chat in the SDK's link_client.py). fetched() tells its end.
     bool chat(const std::string& id, const std::string& message, const std::string& to);
     struct Fetched {
-        std::string id, to, error;
+        std::string id, to, error, tag;  // tag: the file's ETag
         size_t size = 0;
     };
     bool fetched(Fetched& out);
@@ -89,7 +89,7 @@ private:
 
     struct Copy {
         Fetched file;
-        std::string path, verb = "GET";
+        std::string path, verb = "GET", have;  // have: the ETag of a copy that is kept
         Service service = Service::Daemon;
         Bytes body;
         bool whole = false;

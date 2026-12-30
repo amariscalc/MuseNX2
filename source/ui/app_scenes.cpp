@@ -158,7 +158,7 @@ void App::updateScenes() {
     muse::WifiTransport::Fetched f;
     if (!link_ || !link_->fetched(f)) return;
     if (avatarSync_.took(f.id)) {
-        if (avatarSync_.done(f.id, f.to, f.error)) {
+        if (avatarSync_.done(f.id, f.to, f.error, f.tag)) {
             loadCast();
             say(tr("Ha llegado tu Muse", "Your Muse has come"));
         }

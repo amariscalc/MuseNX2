@@ -1,6 +1,7 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
 #include <map>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -20,11 +21,12 @@ public:
     // `link` may be null. True when the character has changed (or gone) and has to be loaded again.
     bool update(WifiTransport* link, bool open, bool paired);
     bool took(const std::string& id) const { return id.rfind("avatar:", 0) == 0; }
-    bool done(const std::string& id, const std::string& to, const std::string& error);  // the end of a copy; true: as above
+    bool done(const std::string& id, const std::string& to, const std::string& error, const std::string& tag = "");  // the end of a copy; true: as above
     void again() { next_ = 0; }  // look now
     void forget();
     const std::string& state() const { return state_; }  // for the screen and the diagnostics
     bool busy() const { return busy_; }
+    int kept() const { return kept_; }  // files that had not changed, and were not copied again
 
     struct Piece {
         std::string kind, path;
@@ -41,6 +43,9 @@ private:
     const Clock& clock_;
     std::string revision_, state_ = "waits";
     std::vector<Piece> left_, all_;
+    std::map<std::string, std::string> tags_, had_;  // path -> ETag: those of this copy, and those of the one that is kept
+    void tags(const std::string& folder, bool write);
+    int kept_ = 0;
     double next_ = 0;
     bool busy_ = false, reading_ = false, wasPaired_ = false;
     int tries_ = 0;

@@ -474,6 +474,7 @@ void App::act(int id) {
         case kNew:
             if (!resumeDraft()) startEditor(selected_);
             return;
+        case kRefresh: return refreshMuse();
         case kExport: {
             const std::string who = castOrder_[size_t(castAt_)];
             const int i = cast_.find(who);
@@ -1299,7 +1300,9 @@ void App::drawRooms(float a) {
     canvas_.text(tx, card.y + 50, v.failed() ? v.error() : tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 27, kWhite.alpha(text), Align::Left, tw);
     const auto lines = wrap(tr(room.textEs.c_str(), room.textEn.c_str()), Font::Regular, 17, tw);
     for (size_t k = 0; k < std::min<size_t>(2, lines.size()); k++) canvas_.text(tx, card.y + 82 + float(k) * 22, lines[k], Font::Regular, 17, kWhite.alpha(.80f * text), Align::Left, tw);
-    canvas_.text(tx, card.y + 130, sessionText(), Font::Regular, 15, kMuted.alpha(text), Align::Left, tw);
+    // The original Muse is never replaced in silence: when it is somebody else who stands there, it says who and why.
+    const std::string other = standIn();
+    canvas_.text(tx, card.y + 130, other.empty() ? sessionText() : other + (vault_.has() ? tr(", mientras llega tu Muse", ", until your Muse comes") : tr(", hasta que emparejes tu Muse", ", until you pair your Muse")), Font::Regular, 15, kMuted.alpha(text), Align::Left, tw);
     // Where one is among all, as a thread that fills.
     const Rect line{card.x + 74, card.y + 171, card.w - 148, 5};
     canvas_.text(line.x - 16, line.cy(), std::to_string(shown + 1), Font::Regular, 15, kMuted.alpha(a), Align::Right), canvas_.text(line.x + line.w + 16, line.cy(), std::to_string(n), Font::Regular, 15, kMuted.alpha(a));

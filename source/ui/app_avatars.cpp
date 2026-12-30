@@ -154,6 +154,20 @@ void App::updateCast(float dt) {
     }
 }
 
+void App::refreshMuse() {
+    if (session_.state() != muse::SessionState::Open) return say(tr("Cuando haya conexión con Muse", "When there is a link to Muse"));
+    if (avatarSync_.busy()) return say(tr("Ya se está mirando", "It is being looked at"));
+    avatarSync_.again();
+    say(tr("Mirando si tu Muse ha cambiado…", "Looking whether your Muse has changed…"));
+}
+
+std::string App::standIn() const {
+    const std::string mine = prefs(selected_).avatar, wanted = mine.empty() ? config_.avatar : mine;
+    if (wanted != "muse" || cast_.find("muse") >= 0) return "";
+    const int i = cast_.find(characterOf(selected_));
+    return i < 0 ? "" : tr(cast_.packs[size_t(i)].nameEs.c_str(), cast_.packs[size_t(i)].nameEn.c_str());
+}
+
 bool App::touchCharacter(AvatarView* v, float x, float y) {
     const AvatarView::Part part = v ? v->hit(x, y) : AvatarView::Part::None;
     if (part == AvatarView::Part::None) return false;
@@ -493,6 +507,15 @@ void App::drawAvatars(float a) {
             const int at = cast_.find(id);
             canvas_.text(r.cx(), r.y + 150, at >= 0 ? tr(cast_.packs[size_t(at)].nameEs.c_str(), cast_.packs[size_t(at)].nameEn.c_str()) : id == "muse" ? tr("Muse original", "Original Muse") : tr("Nadie", "Nobody"), Font::Bold, 15, kWhite.alpha(a), Align::Center, r.w - 14);
             if (on) canvas_.ellipse(r.x + r.w - 17, r.y + 17, 6, 6, kMint.alpha(a), kMint.alpha(a));
+            // Whose it is: the account's, MuseNX2's own, or somebody else's that its owner brought.
+            if (id != "none") {
+                const bool account = id == "muse", brought = at >= 0 && cast_.packs[size_t(at)].fromUser && !account;
+                const char* whose = account ? tr("Tu cuenta", "Your account") : brought ? tr("Importado", "Brought in") : "MuseNX2";
+                const Rect tag{r.x + 8, r.y + 8, canvas_.textWidth(whose, Font::Bold, 11) + 14, 18};
+                const Color c = account ? kViolet : brought ? Color{1, .80f, .42f, 1} : Color{.55f, .62f, .72f, 1};
+                canvas_.round(tag, 9, c.alpha(.55f * a), c.alpha(.42f * a));
+                canvas_.text(tag.cx(), tag.cy(), whose, Font::Bold, 11, kWhite.alpha(.95f * a), Align::Center);
+            }
             taps_.push_back({r, kCast + i});
         }
         const int at = cast_.find(castOrder_[size_t(castAt_)]);
@@ -500,7 +523,8 @@ void App::drawAvatars(float a) {
         canvas_.text(panel.x + 24, panel.y + 448, about, Font::Regular, 16, kMuted.alpha(a), Align::Left, 576);
         button({panel.x + 18, panel.y + 472, 236, 46}, onlyHere_ ? tr("Solo esta habitación", "This room only") : tr("Todas las habitaciones", "Every room"), kScope, false, a);
         button({panel.x + 264, panel.y + 472, 164, 46}, tr("Importar ZIP", "Bring in a ZIP"), kImport, false, a);
-        button({panel.x + 438, panel.y + 472, 168, 46}, tr("Exportar", "Take out"), kExport, false, a);
+        const bool account = castOrder_[size_t(castAt_)] == "muse" && vault_.has();  // the account's look is not taken out: it is asked for again
+        button({panel.x + 438, panel.y + 472, 168, 46}, account ? tr("Actualizar", "Update") : tr("Exportar", "Take out"), account ? kRefresh : kExport, false, a);
         return drawHints({{"A", tr("Elegir", "Choose")}, {"X", tr("Dónde", "Where")}, {"Y", tr("Página", "Page")}, {"−", tr("Importar", "Bring in")}, {"B", tr("Habitaciones", "Rooms")}}, a);
     }
     if (castPage_ == 1) return drawStates(panel, a);

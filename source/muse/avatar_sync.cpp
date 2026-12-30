@@ -20,6 +20,14 @@ constexpr char kIdentity[] = "/api/gadget/identity", kPrefix[] = "/api/gadget/id
 constexpr double kEvery = 15 * 60, kPending = 20, kFailed = 180;
 constexpr size_t kMostClip = 8u << 20, kMostStill = 4u << 20;
 
+// A name for a file, out of a path.
+std::string slug(const std::string& s) {
+    uint64_t h = 1469598103934665603ull;
+    for (char c : s) h = (h ^ uint8_t(c)) * 1099511628211ull;
+    char t[20];
+    std::snprintf(t, sizeof t, "%016llx", (unsigned long long)h);
+    return t;
+}
 std::string endingOf(const std::vector<uint8_t>& d) {
     if (d.size() > 12 && !std::memcmp(d.data(), "\x89PNG", 4)) return "png";
     if (d.size() > 12 && d[0] == 0xFF && d[1] == 0xD8) return "jpg";
@@ -88,7 +96,10 @@ bool AvatarSync::update(WifiTransport* link, bool open, bool paired) {
     const std::string to = folder_ + "-new";
     if (!left_.empty()) {
         const Piece& p = left_.front();
-        busy_ = link->fetchGadget("avatar:" + p.kind, p.path, to + "/" + p.kind + ".part", p.kind.rfind("still", 0) == 0 ? kMostStill : kMostClip, false);
+        // One that has not changed is not copied again: another name, or another picture, changes the whole revision.
+        const auto had = had_.find(p.path);
+        busy_ = link->fetchGadget("avatar:" + p.kind, p.path, to + "/" + p.kind + ".part", p.kind.rfind("still", 0) == 0 ? kMostStill : kMostClip, false,
+                                  had != had_.end() && isFile(folder_ + "/raw-" + slug(p.path)) ? had->second : "");
     } else {
         ::mkdir(to.c_str(), 0777);
         busy_ = reading_ = link->fetchGadget("avatar:identity", kIdentity, to + "/identity.part", 256 * 1024, true);
@@ -98,7 +109,36 @@ bool AvatarSync::update(WifiTransport* link, bool open, bool paired) {
     return false;
 }
 
-bool AvatarSync::done(const std::string&, const std::string& to, const std::string& error) {
+void AvatarSync::tags(const std::string& folder, bool write) {
+    if (write) {
+        if (FILE* f = std::fopen((folder + "/tags").c_str(), "wb")) {
+            for (const auto& [path, tag] : tags_) std::fprintf(f, "%s\t%s\n", tag.c_str(), path.c_str());
+            std::fclose(f);
+        }
+        return;
+    }
+    had_.clear();
+    std::vector<uint8_t> d;
+    if (!readFile(folder + "/tags", d, 65536)) return;
+    std::string tag, path, *into = &tag;
+    for (uint8_t c : d) {
+        if (c == '\t') into = &path;
+        else if (c == '\n') had_[path] = tag, tag.clear(), path.clear(), into = &tag;
+        else *into += char(c);
+    }
+}
+
+bool AvatarSync::done(const std::string&, const std::string& to, const std::string& given, const std::string& tag) {
+    std::string error = given;
+    if (!reading_ && !left_.empty()) {
+        const std::string &path = left_.front().path, raw = "/raw-" + slug(path);
+        if (error == "the same") {  // the one that is kept serves
+            error = copyFile(folder_ + raw, to) ? "" : "the copy that was kept cannot be read";
+            if (error.empty()) tags_[path] = had_[path], kept_++;
+        } else if (error.empty() && tag.size() > 2 && tag[0] == '"' && tag.size() < 200 && tag.find_first_of("\t\n") == std::string::npos) tags_[path] = tag;  // a strong one
+        else if (error.empty()) tags_.erase(path);
+        if (error.empty() && tags_.count(path)) copyFile(to, folder_ + "-new" + raw);
+    }
     busy_ = false;
     const bool identity = reading_;
     reading_ = false;
@@ -131,6 +171,8 @@ bool AvatarSync::done(const std::string&, const std::string& to, const std::stri
     if (!parse(std::string(d.begin(), d.end()), revision_, all_) || all_.empty()) return state_ = "this Muse gives no avatar", false;
     if (revision_ == saved() && isFolder(folder_)) return state_ = "up to date", false;
     left_ = all_;
+    tags_.clear();
+    tags(folder_, false);
     if (all_[0].kind == "still" && !all_[0].dark.empty()) left_.insert(left_.begin() + 1, {"still-dark", all_[0].dark, ""});
     next_ = 0;
     state_ = "downloading";
@@ -186,6 +228,7 @@ bool AvatarSync::commit() {
                              " \"text\": {\"es\": \"El aspecto de tu Muse, descargado de tu cuenta\", \"en\": \"Your Muse's own look, from your account\"},\n \"matte\": \"border\", \"trim\": true, \"scale\": 1.1"
                              + (still.empty() || still == "still.gif" ? "" : ", \"preview\": \"" + still + "\"") + ",\n \"animations\": {\n  " + animations + "}}\n";
     if (!write("avatar.json", json) || !write("revision", revision_)) return state_ = "the card is full", false;
+    tags(fresh, true);
     removeFolder(folder_);
     if (std::rename(fresh.c_str(), folder_.c_str()) != 0) return state_ = "it could not be saved", false;
     state_ = "up to date";

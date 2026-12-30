@@ -73,9 +73,10 @@ class Muse:
                     part = whole_file[a:b + 1]; await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(206, headers=[env.Header("Content-Range", f"bytes {a}-{a + len(part) - 1}/{len(whole_file)}")])))
                     await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(part, end_body=True)))
                 elif f.value.path == "/api/gadget/identity" and self.look:
-                    await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"updated_ms": 7, "avatar": {"image": {"light": LOOK + "still", "dark": LOOK + "darkstill"}, "video_variants": {k: {"light": LOOK + k, "dark": LOOK + "dark" + k} for k in ("idle", "working")}}}}).encode(), end_body=True)))
+                    await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"updated_ms": 7 + len(self.asked), "avatar": {"image": {"light": LOOK + "still", "dark": LOOK + "darkstill"}, "video_variants": {k: {"light": LOOK + k, "dark": LOOK + "dark" + k} for k in ("idle", "working")}}}}).encode(), end_body=True)))
                 elif f.value.path.startswith(LOOK):
                     a, b = (int(x) for x in next(h.value for h in f.value.headers if h.key.lower() == "range")[6:].split("-")); data = self.look[f.value.path[len(LOOK):]]; part = data[a:b + 1]; self.asked.append(f.value.path)
+                    if any(h.key.lower() == "if-none-match" and h.value == '"1"' for h in f.value.headers): self.same.append(f.value.path); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(304, end_body=True))); continue
                     if self.asked.count(f.value.path) == 1 and f.value.path.endswith("working"): await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(202, headers=[env.Header("Retry-After", "1")], end_body=True))); continue
                     await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(206, headers=[env.Header("Content-Range", f"bytes {a}-{a + len(part) - 1}/{len(data)}"), env.Header("ETag", '"1"')])))
                     await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(part, end_body=True)))
@@ -99,7 +100,7 @@ class Muse:
                         self.results.append(m)
                         if len(self.results) == 4 and self.drop_after: self.drop_after = False; await ws.close(); return
                         if len(self.results) == 4 and self.unpair: await out(env.ServiceFrame.body_chunk(stream, env.BodyChunk(msg({"event": "link.unpaired"}))))
-    unpair, files_, more, pause, look = False, {}, [], 0, {}
+    unpair, files_, more, pause, look, same = False, {}, [], 0, {}, ()
 LOOK = "/api/gadget/identity/avatar?asset="
 class Caller(Muse):
     """The mock of a VM's voice: takes /voice/realtime and /voice/end-call. What it says is a tone made here."""
@@ -219,7 +220,7 @@ async def leaving():
         ms = int(value(out, "left") or 99999); check(f"leaving {name}: {ms} ms, and nothing stays", ms < 2500 and was in value(out, "was") and int(value(out, "threads") or 99) <= 2)
         if ms >= 2500 or was not in value(out, "was") or int(value(out, "threads") or 99) > 2: print(out, err[-900:])
     def whole(plan=""): m = Whole(plan); m.asked, m.chats = [], []; return m
-    await leave("call", Sleeper(whole(), takes=-1), 1.5, "in a conversation", "open talking")
+    await leave("call", Sleeper(whole(), takes=-1), 5, "in a conversation", "open talking")
     s = Sleeper(whole(), takes=60, slow=8); await leave("link", s, .8, "while the link asks to wake its Muse", "connecting")
     await leave("call", Sleeper(whole(), takes=60), 1.5, "while a call waits for a Muse that sleeps", "waking")
     m = whole(); s = Sleeper(m); s.up = 0; await leave("video", s, .4, "with a video, just connected", "")
@@ -229,7 +230,7 @@ async def way_out():
     p = await asyncio.create_subprocess_exec(PROBE, "stuck", str(ROOT / "assets/certs/ca.pem"), "0", "0", env=e, stderr=subprocess.DEVNULL); code = await asyncio.wait_for(p.wait(), 10)
     check("way out: one that does not end is ended by force, and it is written where", code == 70 and asyncio.get_event_loop().time() - t < 5 and "a thing that never ends" in (data / "start.txt").read_text() and "by force" in (data / "musenx2.log").read_text())
 async def application():
-    m = Whole(); m.asked, m.chats = [], []; white = lambda f: subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:320x320:r=24:d=1", "-i", str(ROOT / "assets/avatars/candela/preview.png"), "-filter_complex", f"overlay=14:'0+6*sin(6.28*t*{f})'", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(TMP / f"w{f}.mp4")], check=True) and (TMP / f"w{f}.mp4").read_bytes()
+    m = Whole(); m.asked, m.chats, m.same = [], [], [1]; white = lambda f: subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:320x320:r=24:d=1", "-i", str(ROOT / "assets/avatars/candela/preview.png"), "-filter_complex", f"overlay=14:'0+6*sin(6.28*t*{f})'", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(TMP / f"w{f}.mp4")], check=True) and (TMP / f"w{f}.mp4").read_bytes()
     def bust(ground):  # one that is all white, invented here: on white it is lost, so the one on black has to be chosen
         import io; from PIL import Image, ImageDraw; i = Image.new("RGB", (320, 320), ground); d = ImageDraw.Draw(i); d.ellipse((60, 60, 260, 400), fill="white", outline=(30, 30, 60), width=3); d.ellipse((130, 140, 145, 160), fill=(200, 40, 40)); b = io.BytesIO(); i.save(b, "PNG"); return b.getvalue()
     m.look = {"still": bust("white"), "darkstill": bust("black"), "idle": white(1), "working": white(3), "darkidle": white(2), "darkworking": white(4)}  # made here: nothing of Meta's is in the tests
@@ -242,6 +243,7 @@ async def application():
     check("app: the avatar listens, thinks and speaks as the call does", all(value(out, k) == "1" for k in ("open", "calling", "listening", "thinking", "speaking", "again")))
     check("app: the conversation goes on out of the full screen, and the room does not start again", value(out, "still") == "1" and value(out, "same") == "1")
     check("app: the owner's Muse gives its look, and it is the character", value(out, "muse") == "1" and value(out, "shows") == "muse" and value(out, "look") == "%d %d" % (len(m.look["darkidle"]), len(m.look["darkworking"])) and not any(p.endswith("=idle") for p in m.asked))
+    check("app: looked at again, what has not changed is not copied again", value(out, "again-look") == "1 4" and len(m.same) >= 5)
     check("app: changing the character does not touch the conversation", value(out, "swap") == "1 1"); check("app: the personality goes to the chat when it is asked, and to the guide", len(m.chats) == 1 and "curious friend" in m.chats[0]["message"] and m.chats[0]["output_modality"] == "text")
     check("app: the look goes with the pairing", value(out, "gone") == "1")
     check("app: it hangs up, and Muse acknowledges it", value(out, "over") == "1" and value(out, "end") == "user 1"); check("app: nothing said nor secret in the log", not any(t in err for t in ("PALABRA", "ACCESS-1", "VMTOKEN")))
