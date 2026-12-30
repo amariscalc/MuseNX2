@@ -186,6 +186,118 @@ bool WifiTransport::fetched(Fetched& out) {
     return true;
 }
 
+// ---- The chat -------------------------------------------------------------------------------------------------------
+
+namespace {
+constexpr double kChatAnswer = 90, kFollowAnswer = 20;  // seconds, as the SDK's clients wait
+std::vector<std::pair<std::string, std::string>> chatHeaders(bool stream) {
+    std::vector<std::pair<std::string, std::string>> h{{"x-request-id", uuid()}, {"x-app-id", "musegadget"}, {"Content-Type", "application/json"}};
+    if (stream) h.push_back({"Accept", "application/x-ndjson"});
+    return h;
+}
+Bytes bytesOf(const std::string& s) { return Bytes(s.begin(), s.end()); }
+}  // namespace
+
+void WifiTransport::askPast(int limit) {
+    past_ = {};
+    past_.at = net::monotonic();
+    past_.stream = link_.request(Service::Daemon, {"GET", "/chat/history?limit=" + std::to_string(limit), {{"x-request-id", uuid()}, {"x-app-id", "musegadget"}}, {}, true});
+}
+
+void WifiTransport::chatStep() {
+    const double now = net::monotonic();
+    std::string id;
+    int serial = 0;
+    const bool wanted = chat_->wantsFollow(id, serial);
+    if (follow_.stream && serial != followSerial_) {  // another chat: this subscription is let go
+        link_.reset(Service::Daemon, follow_.stream);
+        follow_ = {}, past_ = {}, followNext_ = 0, followWait_ = 2;
+        chat_->unfollowed();
+    }
+    if (!follow_.stream && wanted && now >= followNext_) {
+        Json j = newObject();
+        if (!id.empty()) cJSON_AddStringToObject(j.get(), "session_id", id.c_str());
+        followId_ = id, followSerial_ = serial;
+        follow_ = {}, follow_.at = now;
+        follow_.stream = link_.request(Service::Daemon, {"POST", "/chat/subscribe", chatHeaders(true), bytesOf(text(j.get())), true});
+    }
+    if (follow_.stream && !follow_.status && now - follow_.at > kFollowAnswer) {
+        link_.reset(Service::Daemon, follow_.stream);
+        follow_ = {}, followNext_ = now + (followWait_ = std::min(60., followWait_ * 2));
+    }
+    if (past_.stream && now - past_.at > kFollowAnswer) link_.reset(Service::Daemon, past_.stream), past_ = {};
+    if (said_.stream && now - said_.at > kChatAnswer) {
+        link_.reset(Service::Daemon, said_.stream);
+        said_ = {};
+        chat_->answered(saying_, 0, "");
+    }
+    // Its answers come by the subscription: when there is to be one, it goes first, for a while.
+    const bool soon = wanted && !(follow_.status >= 200 && follow_.status < 300) && followNext_ <= now && follow_.stream && now - follow_.at < 5;
+    if (!said_.stream && !soon && chat_->next(saying_)) {
+        Json j = newObject();
+        cJSON_AddStringToObject(j.get(), "message", saying_.text.c_str());
+        cJSON_AddStringToObject(j.get(), "output_modality", "text");
+        cJSON_AddStringToObject(j.get(), "device_id", vault_.nodeId().c_str());
+        if (!saying_.id.empty()) cJSON_AddStringToObject(j.get(), "session_id", saying_.id.c_str());
+        said_ = {}, said_.at = now;
+        said_.stream = link_.request(Service::Daemon, {"POST", "/chat/stream", chatHeaders(false), bytesOf(text(j.get())), true});
+        if (!said_.stream) chat_->answered(saying_, 0, "");
+    }
+}
+
+bool WifiTransport::chatFrame(const Frame& f) {
+    Line* line = !f.stream ? nullptr : f.stream == follow_.stream ? &follow_ : f.stream == past_.stream ? &past_ : f.stream == said_.stream ? &said_ : nullptr;
+    if (!line) return false;
+    const bool cut = f.kind == Frame::Kind::Reset;
+    if (f.kind == Frame::Kind::Response) line->status = f.status;
+    line->body.insert(line->body.end(), f.body.begin(), f.body.end());
+    if (line == &follow_) {
+        const bool good = line->status >= 200 && line->status < 300;
+        if (f.kind == Frame::Kind::Response) {
+            chat_->followed(line->status);
+            if (good) followWait_ = 2;
+            if (good && followId_.empty()) askPast(20);  // of a side chat, the SDK does not say how: what is kept here
+        }
+        size_t from = 0;
+        for (size_t i = 0; good && i < line->body.size(); i++) {
+            if (line->body[i] != '\n') continue;
+            if (i > from && i - from <= Chat::kMostLine) chat_->event(std::string(line->body.begin() + long(from), line->body.begin() + long(i)));
+            from = i + 1;
+        }
+        line->body.erase(line->body.begin(), line->body.begin() + long(from));
+        if (cut || f.end || line->body.size() > Chat::kMostLine) {
+            if (!cut && !f.end) link_.reset(Service::Daemon, line->stream);
+            // Refused for this device, or not there: it is asked for again much later. Otherwise soon.
+            followNext_ = net::monotonic() + (line->status == 401 || line->status == 403 || line->status == 404 ? 300 : followWait_);
+            followWait_ = std::min(60., followWait_ * 2);
+            step("the chat's events ended (HTTP " + std::to_string(line->status) + ")");
+            follow_ = {};
+            chat_->unfollowed();
+        }
+        return true;
+    }
+    const size_t most = line == &past_ ? 4u << 20 : 1u << 20;
+    if (line->body.size() > most) link_.reset(Service::Daemon, line->stream);
+    else if (!cut && !f.end) return true;
+    const std::string body(line->body.begin(), line->body.end());
+    const int status = cut || line->body.size() > most ? 0 : line->status;
+    if (line == &past_) {
+        past_ = {};
+        if (status >= 200 && status < 300) chat_->history(body);
+        else if (!pastAgain_) pastAgain_ = true, askPast(1);  // the only one that the SDK's firmware asks for
+    } else {
+        said_ = {};
+        chat_->answered(saying_, status, body);
+    }
+    return true;
+}
+
+void WifiTransport::chatEnd() {
+    if (said_.stream) chat_->answered(saying_, 0, "");
+    if (follow_.stream) chat_->unfollowed();
+    follow_ = {}, past_ = {}, said_ = {}, followSerial_ = -1, followNext_ = 0, followWait_ = 2, pastAgain_ = false;
+}
+
 void WifiTransport::askPart() {
     Copy& c = *taken_;
     if (!c.out && !(c.out = std::fopen(c.file.to.c_str(), "wb"))) return copyEnd("the file cannot be written");
@@ -289,6 +401,7 @@ void WifiTransport::run() {
         else finish(said == Waker::Answer::Asked || said == Waker::Answer::Held ? LinkError::Asleep : LinkError::Unreachable);
     }
     link_.close();
+    if (chat_) chatEnd();
     copyEnd("the link closed");
     Lock lock(mutex_);
     status_ = Status::Down;
@@ -387,6 +500,7 @@ bool WifiTransport::talk(const Vm& vm, Unreached& far) {
             Lock lock(mutex_);
             taken_ = std::move(copy_);
         }
+        if (chat_ && poll() == Status::Open) chatStep();
         if (taken_ && !taken_->asked) askPart();
         if (taken_ && net::monotonic() - taken_->heard > kCopySilence) copyEnd("the VM stopped answering");
         Frame frame;
@@ -401,6 +515,7 @@ bool WifiTransport::talk(const Vm& vm, Unreached& far) {
             copyFrame(frame);
             continue;
         }
+        if (chat_ && chatFrame(frame)) continue;
         if (frame.stream == me_ && me_) {
             me.insert(me.end(), frame.body.begin(), frame.body.end());
             if (frame.end && frame.kind != Frame::Kind::Reset) {

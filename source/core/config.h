@@ -19,12 +19,14 @@ struct Config {
     bool setupDone = false;  // the first-run assistant
     int volume = 80;         // 0 to 100
     int voiceVolume = 100;   // of Muse alone
+    int roomVolume = 100, ambienceVolume = 100;  // of the rooms' own music, and of what sounds in them
     int voiceTone = 0;       // semitones that its voice goes up or down here
     TalkMode talk = TalkMode::Open;
     int micGain = 0;         // how loud the microphone goes: 0 by itself, 1 lower, 2 as it is, 3 louder, 4 much louder
     std::string micName;     // which one; empty: the console's choice
     bool talkOver = false;   // the microphone stays open while Muse speaks, with the echo taken out
     bool captions = true;    // what Muse says, on the screen and nowhere else
+    bool keepChat = true;    // what is written and said in the chat stays on the card, encrypted
     bool immersive = false;  // at full screen nothing is over the room but what the user calls
     bool nightDim = true;    // in Companion, at night, the screen goes down
     bool liveCamera = true;  // in rooms with depth, the camera moves a little

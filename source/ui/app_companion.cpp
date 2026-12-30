@@ -144,7 +144,7 @@ void App::drawCompanion() {
     button({30, 26, 128, 46}, tr("B  Salir", "B  Leave"), kCompanionOut, false, a);
     // What is wanted in the middle of a conversation, in one glass: to talk, the microphone, the sound, another room and the settings.
     const bool can = vault_.has() || config_.demo, on = talking_ || demo_;
-    const float cell = 62, w = cell * (can ? 6 : 4) + 24, x0 = 640 - w / 2, y = 662;
+    const float cell = 62, w = cell * (can ? 7 : 5) + 24, x0 = 640 - w / 2, y = 662;
     canvas_.round({x0, y - 32, w, 64}, 32, Color{.05f, .07f, .12f, .72f * a}, Color{.03f, .05f, .09f, .78f * a});
     canvas_.outline({x0, y - 32, w, 64}, 32, 1.2f, Color{1, 1, 1, .14f * a});
     float x = x0 + 12 + cell / 2;
@@ -176,6 +176,8 @@ void App::drawCompanion() {
         canvas_.stroke({{v + 4, y}, {v + 14, y}}, 2.6f, ink, ink);
         if (side > 0) canvas_.stroke({{v + 9, y - 5}, {v + 9, y + 5}}, 2.6f, ink, ink);
     }
+    const float c = spot(kChatOpen);
+    canvas_.stroke({{c - 12, y - 10}, {c + 12, y - 10}, {c + 12, y + 5}, {c - 2, y + 5}, {c - 8, y + 11}, {c - 8, y + 5}, {c - 12, y + 5}, {c - 12, y - 10}}, 2.3f, ink, ink);
     const float k = spot(kQuickRoom);
     canvas_.stroke({{k - 12, y + 10}, {k - 12, y - 4}, {k, y - 13}, {k + 12, y - 4}, {k + 12, y + 10}, {k - 12, y + 10}}, 2.4f, ink, ink);
     canvas_.stroke({{k - 3, y - 3}, {k + 3, y + 2}, {k - 3, y + 7}}, 2.4f, ink, ink);

@@ -50,6 +50,7 @@ void App::toggleTalk() {
     o.outputLatency = output_.latency();
     o.idle = config_.hush, o.longest = config_.longest * 60;
     if (now_ - lastTalkAt_ < kSameTalk) o.thread = lastThread_;
+    if (const std::string side = chat_.currentId(); !side.empty()) o.thread = side;  // the one that is being written
     if (!voice_.start(o)) return say(tr("No se ha podido empezar", "It could not start"));
     session_.retryNow();  // whoever wants to talk does not wait for the next try of the link
     talking_ = true;
@@ -74,6 +75,7 @@ void App::toggleTalk() {
 
 void App::stopTalking() {
     const Client::Info i = voice_.info();
+    keepSaid();
     talking_ = false;
     calledAt_ = now_;
     if (!i.threadId.empty()) lastThread_ = i.threadId, lastTalkAt_ = now_;
@@ -147,6 +149,7 @@ void App::updateTalk() {
                 break;
             case K::Started:
                 replying_ = true;
+                keepSaid();
                 newCaption("");
                 break;
             case K::Done: replying_ = false; break;
@@ -161,6 +164,7 @@ void App::updateTalk() {
             case K::Flush:
             case K::UserSpeaks:
                 replying_ = false;
+                keepSaid();
                 newCaption("");
                 break;
             case K::Suppressed: say(tr("Muse no lo ha tomado como dirigido a ella", "Muse did not take that as said to it")); break;
@@ -239,6 +243,11 @@ std::vector<std::string> App::wrap(const std::string& s, Font font, float size, 
 }
 
 // The words arrive long before their sound: they come out at the pace of what is left to be heard.
+// What Muse has said in the call goes to the chat too.
+void App::keepSaid() {
+    if (talking_ && !caption_.empty()) chat_.heard(caption_, chat_.currentId());
+}
+
 void App::newCaption(const std::string& text) {
     if (text.compare(0, std::min(text.size(), size_t(captionShown_)), caption_, 0, std::min(text.size(), size_t(captionShown_))) != 0 || text.empty()) captionShown_ = 0, moodAt_ = 0;
     caption_ = text;

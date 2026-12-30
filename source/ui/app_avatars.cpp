@@ -112,7 +112,9 @@ App::Place App::placeOf(int index, const Rect& r) const {
     const Config::Room p = editing_ && index == draftAt_ ? Config::Room() : prefs(index);
     const float part = room.avatarSize * p.size, y0 = v.place(r, 0, 0).y;
     const SDL_FPoint feet = v.place(r, room.avatarX + p.x, room.avatarY + p.y + room.avatarSize * .5f);
-    return {feet.x, feet.y, v.place(r, 0, part).y - y0};
+    float x = feet.x;
+    if (index == fullRoom_ && chatAt_ > 0 && full_) x += (std::min(x, 360.f) - x) * ease(chatAt_);  // it makes room for what is written
+    return {x, feet.y, v.place(r, 0, part).y - y0};
 }
 
 void App::updateCast(float dt) {

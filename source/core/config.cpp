@@ -29,6 +29,9 @@ Config Config::load(const std::string& path) {
     c.micName = ini.get("mic_name");
     c.talkOver = ini.getBool("talk_over", c.talkOver);
     c.captions = ini.getBool("captions", c.captions);
+    c.keepChat = ini.getBool("keep_chat", c.keepChat);
+    c.roomVolume = ini.getInt("room_volume", c.roomVolume, 0, 100);
+    c.ambienceVolume = ini.getInt("ambience_volume", c.ambienceVolume, 0, 100);
     c.immersive = ini.getBool("immersive", c.immersive);
     c.nightDim = ini.getBool("night_dim", true);
     c.liveCamera = ini.getBool("live_camera", true);
@@ -114,6 +117,9 @@ bool Config::save(const std::string& path) const {
     ini.set("mic_name", micName);
     ini.set("talk_over", talkOver ? "1" : "0");
     ini.set("captions", captions ? "1" : "0");
+    ini.set("keep_chat", keepChat ? "1" : "0");
+    ini.set("room_volume", std::to_string(roomVolume));
+    ini.set("ambience_volume", std::to_string(ambienceVolume));
     ini.set("immersive", immersive ? "1" : "0");
     ini.set("night_dim", nightDim ? "1" : "0");
     ini.set("live_camera", liveCamera ? "1" : "0");

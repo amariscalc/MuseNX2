@@ -33,7 +33,7 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
 // The settings, by groups; the numbers are changeSetting()'s.
-const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24, 35}};
+const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 37, 38, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 36, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24, 35}};
 constexpr int kGroupCount = 4;
 
 int random100(int salt) {
@@ -107,6 +107,8 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
     addCommands();
     usePersonality();
     session_.setPaired(vault_.has());
+    chatPaired_ = vault_.has();
+    loadChat();
     mark("system");
     // Without it a call waits for the network instead of spending its tries.
     voice_.setOnline(true);
@@ -122,6 +124,7 @@ App::~App() {
     auto step = [&](const char* what) { if (closing_) closing_->step(what); };
     step("conversation");
     voice_.hangUp();
+    saveChat(true);
     output_.setEcho(nullptr);
     output_.setRoom(nullptr);
     step("microphone");
@@ -387,6 +390,13 @@ void App::changeSetting(int row, int step) {
             break;
         case 32: turn(config_.liveCamera); break;
         case 35: return startBench();
+        case 36:
+            turn(config_.keepChat);
+            if (!config_.keepChat) std::remove(platform::dataPath("chat.bin").c_str());
+            else chatSaved_ = 0;
+            break;
+        case 37: config_.roomVolume = std::clamp(config_.roomVolume + step * 10, 0, 100); break;
+        case 38: config_.ambienceVolume = std::clamp(config_.ambienceVolume + step * 10, 0, 100); break;
         case 34: turn(config_.nightDim); break;
         case 33: config_.paceDock = (config_.paceDock + step + 4) % 4; pace_.reset(); break;
         case 30:
@@ -447,6 +457,7 @@ void App::setPrefs(int index, const Config::Room& p) {
 }
 
 void App::act(int id) {
+    if (actChat(id)) return;
     if (id >= kGroups && id < kGroups + kGroupCount) return setSettingGroup(id - kGroups);
     if (id >= kAreas && id < kAreas + 10) {
         const auto all = diag::areas(report_);
@@ -619,6 +630,8 @@ void App::handleButton(Button b) {
         return;
     }
     if (full_) {
+        if (handleChat(b)) return;
+        if (b == Button::Up || (b == Button::Minus && !talking_)) return openChat(true);
         if (b == Button::Plus) return setCompanion(!companion_);
         if (companion_) {
             if (b == Button::B) return setCompanion(false);
@@ -746,7 +759,12 @@ void App::handleTouch(const Touch& t) {
         const float moved = scroll_ - dragFrom_;
         choose(int(std::lround(dragFrom_ + (std::fabs(moved) > .10f ? (moved > 0 ? std::ceil(moved) : std::floor(moved)) : 0.f))));
     }
-    if (dragged_ && full_ && fullAt_ >= 1 && std::fabs(t.x - touchX_) > 110) {  // one room for each swipe
+    if (chatOpen_ && full_ && touchX_ > 700) {  // the finger is on what has been said
+        if (dragged_) chatScroll_ = chatShown_ = std::max(0.f, chatScroll_ + t.y - lastY_), lastY_ = t.y;
+        if (dragged_ && t.kind == Touch::Kind::Up) touching_ = false;
+        if (dragged_) return;
+    }
+    if (dragged_ && full_ && !chatOpen_ && fullAt_ >= 1 && std::fabs(t.x - touchX_) > 110) {  // one room for each swipe
         nextRoom(t.x < touchX_ ? 1 : -1);
         touching_ = false;
         return;
@@ -891,14 +909,14 @@ void App::updateRooms() {
     }
     media::Player* heard = nullptr;
     if (!views_.empty() && !suspended_ && (screen_ == Screen::Rooms || fullAt_ > 0) && prefs(selected_).sound) heard = views_[size_t(selected_)]->player();
-    output_.setRoom(heard, kRoomSound + (1 - kRoomSound) * fullAt_);
+    output_.setRoom(heard, (kRoomSound + (1 - kRoomSound) * fullAt_) * float(config_.roomVolume) / 100);
     const bool there = !views_.empty() && !suspended_ && wizard_ < 0 && !intro_ && (screen_ == Screen::Rooms || fullAt_ > 0) && prefs(selected_).sound && config_.ambience;
     if (there) {
         const rooms::Room& q = views_[size_t(selected_)]->room();
         const Place p = placeOf(selected_, cameraRect());
         output_.setPlace((q.ambienceX - .5f) * 1.6f + cameraX_ * .12f, (p.x - 640) / 640 * .5f);
     }
-    output_.setAmbience(there ? views_[size_t(selected_)]->room().ambience != "none" ? views_[size_t(selected_)]->room().ambience : "" : "", kRoomSound + (1 - kRoomSound) * fullAt_, rooms::isNight(int(views_.empty() ? hour_ : views_[size_t(selected_)]->hour())));
+    output_.setAmbience(there ? views_[size_t(selected_)]->room().ambience != "none" ? views_[size_t(selected_)]->room().ambience : "" : "", (kRoomSound + (1 - kRoomSound) * fullAt_) * float(config_.ambienceVolume) / 100, rooms::isNight(int(views_.empty() ? hour_ : views_[size_t(selected_)]->hour())));
 }
 
 void App::runChecks() {
@@ -1099,6 +1117,7 @@ bool App::frame(const Input& input) {
     updateBench(dt);
     updateDemo();
     updateCompanion(dt);
+    updateChat(dt);
     if (config_.companion && !companionDone_ && !intro_ && wizard_ < 0 && now_ - introEndAt_ > 1 && now_ > 2) companionDone_ = true, safe_ ? void() : setCompanion(true);
     if (guard_ && (now_ > 8 || input.hidden) && !steadySaid_) guard_->steady(), steadySaid_ = true;
     if (guard_ && steadySaid_) guard_->doing(doing());
@@ -1438,7 +1457,7 @@ void App::drawFull() {
     canvas_.endScene();
     if (fullAt_ < 1) return;
     if (config_.monitor) drawStats();
-    if (companion_) return drawCompanion();
+    if (companion_) return drawCompanion(), drawChat();
     const float hud = float(clamp01(float(3.2 - (now_ - hudAt_)) / .4f)) * ease(float((now_ - hudAt_) / .2));
     const rooms::Room& room = views_[size_t(fullRoom_)]->room();
     // The state is always on the screen; the rest goes away.
@@ -1454,14 +1473,16 @@ void App::drawFull() {
         canvas_.fill({0, 560, 1280, 160}, Color{0, 0, 0, 0}, Color{.01f, .02f, .05f, .78f * hud});
         canvas_.text(40, 640, tr(room.titleEs.c_str(), room.titleEn.c_str()), Font::Bold, 26, kWhite.alpha(hud), Align::Left, 290);
         if (const rooms::Sky& s = views_[size_t(fullRoom_)]->sky(); s.real && room.weather == "sky") canvas_.text(40, 612, format("%.0f °C  ·  Open-Meteo.com", double(s.degrees)), Font::Regular, 15, kMuted.alpha(hud), Align::Left, 290);
-        if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"Y", tr("Datos", "Figures")}, {"+", "Companion"}}, hud);
+        if (!talking_) drawHints({{"B", tr("Volver", "Back")}, {"‹ ›", tr("Habitación", "Room")}, {"−", "Chat"}, {"Y", tr("Datos", "Figures")}, {"+", "Companion"}}, hud);
         else drawHints({{"X", tr("Colgar", "Hang up")}, {"−", tr("Micrófono", "Microphone")}, {"B", tr("Volver sin colgar", "Back, still talking")}}, hud);
         const Rect back{30, 28, 46, 46};
         canvas_.glass(back, 23, hud);
         canvas_.stroke({{57, 41}, {47, 51}, {57, 61}}, 3.4f, kWhite.alpha(hud), kWhite.alpha(hud));
         taps_.push_back({{10, 8, 90, 90}, kBack});
     }
-    drawTalk(hud);
+    drawTalk(hud * (1 - chatAt_));
+    if (hud > 0 && !chatOpen_) drawChatDot({1184, 88, 56, 56}, hud);
+    drawChat();
 }
 
 void App::drawStates(const Rect& panel, float a) {
@@ -1618,6 +1639,9 @@ void App::drawSettings(float a) {
         {tr("Rendimiento en el dock", "Performance in the dock"), config_.paceDock == 0 ? tr("Como en portátil", "As handheld") : config_.paceDock == 1 ? tr("Automático (60 fps)", "Automatic (60 fps)") : config_.paceDock == 2 ? tr("Calidad", "Quality") : tr("Ahorro (30 fps)", "Saving (30 fps)"), -1},
         {tr("Companion: bajar la luz de noche", "Companion: dim the screen at night"), yes(config_.nightDim), -1},
         {tr("Prueba de rendimiento", "Test of the pace"), tr("Un minuto", "A minute"), -1},
+        {tr("Guardar el chat, cifrado", "Keep the chat, encrypted"), yes(config_.keepChat), -1},
+        {tr("Música de las habitaciones", "The rooms' music"), std::to_string(config_.roomVolume) + " %", config_.roomVolume},
+        {tr("Volumen del ambiente", "Volume of the ambience"), std::to_string(config_.ambienceVolume) + " %", config_.ambienceVolume},
     };
     const int total = int(settingRows_.size()), at = int(std::find(settingRows_.begin(), settingRows_.end(), setting_) - settingRows_.begin());
     settingTop_ = std::clamp(settingTop_, std::max(0, at - kSettingRows + 1), std::min(at, std::max(0, total - kSettingRows)));

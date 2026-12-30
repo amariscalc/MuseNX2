@@ -80,7 +80,13 @@ class Muse:
                     if self.asked.count(f.value.path) == 1 and f.value.path.endswith("working"): await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(202, headers=[env.Header("Retry-After", "1")], end_body=True))); continue
                     await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(206, headers=[env.Header("Content-Range", f"bytes {a}-{a + len(part) - 1}/{len(data)}"), env.Header("ETag", '"1"')])))
                     await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(part, end_body=True)))
-                elif f.value.path == "/chat/stream": self.chats.append(json.loads(f.value.body)); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b"ok", end_body=True)))
+                elif f.value.path == "/chat/stream" and self.talker: await self.said(json.loads(f.value.body), f.stream_id, out, ws)
+                elif f.value.path == "/chat/subscribe" and self.talker:
+                    self.follows[f.stream_id] = json.loads(f.value.body).get("session_id", ""); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200)))
+                    await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(b'{"type":"event","event":"approvals.snapshot","payload":{"x":"' + b"y" * 17000 + b'"}}\n')))
+                elif f.value.path.startswith("/chat/history") and self.talker:
+                    self.pasts.append(f.value.path); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"chat_events": [{"event_name": "message.user", "role": "user", "message_id": "old-1", "display_text": "Good morning!"}, {"event_name": "message.assistant", "role": "assistant", "message_id": "assistant-msg-old-2", "display_text": "Good morning, Alberto. \u00bfUn caf\u00e9?"}]}}).encode(), end_body=True)))
+                elif f.kind == "request" and f.value.path == "/chat/stream": self.chats.append(json.loads(f.value.body)); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b"ok", end_body=True)))
                 elif f.value.path == "/api/gadget/control": stream = f.stream_id; await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
                 else: await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b'{"result":{"muse_name":"Jolly"}}', end_body=True)))
             elif f.kind == "body_chunk":
@@ -100,6 +106,27 @@ class Muse:
                         self.results.append(m)
                         if len(self.results) == 4 and self.drop_after: self.drop_after = False; await ws.close(); return
                         if len(self.results) == 4 and self.unpair: await out(env.ServiceFrame.body_chunk(stream, env.BodyChunk(msg({"event": "link.unpaired"}))))
+    async def said(self, body, stream, out, ws):
+        """What the SDK's clients expect of the chat: the acknowledgement, a status, the reply in pieces, and its row."""
+        self.chats.append(body); n = len(self.chats); side = body.get("session_id", "")
+        if body["message"].startswith("refuse"): return await out(env.ServiceFrame.response(stream, env.ApplicationResponse(422, body=b'{"ok":false}', end_body=True)))
+        if body["message"].startswith("cut"): return await ws.close()
+        where = [k for k, v in self.follows.items() if v == side]
+        async def line(event, **p):
+            self.seq += 1; p = {**p, **({"session_id": side} if side else {})}; data = json.dumps({"type": "event", "event": event, "seq": self.seq, "payload": p}, ensure_ascii=False).encode() + b"\n"
+            for k in [k for k, v in self.follows.items() if v == side][-1:]:
+                for i in range(0, len(data), 50): await out(env.ServiceFrame.body_chunk(k, env.BodyChunk(data[i:i + 50])))  # in pieces, and in the middle of a letter
+        await line("message.user", role="user", message_id=f"u{n}", display_text=body["message"])
+        await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"message_id": f"u{n}", "session_id": side or "main", "is_thread": bool(side)}}).encode(), end_body=True)))
+        async def answer():
+            if side: await asyncio.sleep(.6)
+            await line("agent.status", activity_code="thinking", activity_text="Looking at Mars", reply_to_message_id=f"u{n}"); await asyncio.sleep(1.6)
+            whole = "On Mars it is about -60 \u00b0C and very dry, with fine dust in the air. Today I would stay at home, by the window, with something warm."
+            await line("delta.message_start", message_id=f"r{n}", reply_to_message_id=f"u{n}")
+            for i in range(0, len(whole), 9): await line("delta.text_append", message_id=f"r{n}", text=whole[i:i + 9]); await asyncio.sleep(.03)
+            await line("message.assistant", role="assistant", message_id=f"assistant-msg-r{n}", display_text=whole); await line("task.status", status="completed", task_id="t"); await line("agent.status", activity_code="idle")
+        self.answers.append(asyncio.create_task(answer()))
+    talker, follows, seq = False, {}, 0
     unpair, files_, more, pause, look, same = False, {}, [], 0, {}, ()
 LOOK = "/api/gadget/identity/avatar?asset="
 class Caller(Muse):
@@ -196,6 +223,27 @@ class Sleeper:
                 b.close()
             await asyncio.gather(pipe(r, bw), pipe(br, w))
         except Exception: w.close()
+class Talker(Muse):
+    def __init__(self): super().__init__(); self.talker, self.follows, self.chats, self.pasts, self.answers = True, {}, [], [], []
+async def writing():
+    """The chat: the SDK's own examples of what a reply says, and then the application writing to the mock."""
+    cases = json.loads((SDK / "protocols/test-vectors/reply-text-v1.json").read_text())["cases"]
+    feed = "".join("new\n" + "".join(json.dumps({"type": "event", **e}) + "\n" for e in c["events"]) + "end\n" for c in cases)
+    got = subprocess.run([PROBE, "chat"], input=feed, capture_output=True, text=True).stdout.splitlines()
+    wrong = [c["name"] for c, g in zip(cases, got) if json.loads(g) != c["replies"]]
+    check(f"chat: Meta's {len(cases)} examples of the text of a reply", len(got) == len(cases) and not wrong)
+    for w in wrong: print("   ", w)
+    m = Talker()
+    async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s: out, err = await probe("writing", TMP / "ca.pem", s.sockets[0].getsockname()[1], 60)
+    check("chat: what was said before is there", value(out, "history") == "1 Good morning, Alberto. \u00bfUn caf\u00e9?" and m.pasts and m.pasts[0] == "/chat/history?limit=20")
+    check("chat: it goes as the SDK's client sends it", bool(m.chats) and m.chats[0] == {"message": "What is the weather like on Mars?", "output_modality": "text", "device_id": m.chats[0]["device_id"]} and m.chats[0]["device_id"].startswith("gadget-"))
+    check("chat: the character thinks, the reply comes in pieces, once, and it rests", value(out, "thinks") == "1" and value(out, "answer").startswith("1 On Mars it is about -60 \u00b0C") and value(out, "count") == "4" and value(out, "rests") == "1")
+    check("chat: one that is refused or cut is not sent again by itself", value(out, "refused") == "1" and value(out, "lost") == "1" and value(out, "back") == "1" and sum(c["message"].startswith(("refuse", "cut")) for c in m.chats) == 2)
+    check("chat: a side chat has its own id, in what is sent and in what is followed", value(out, "side").startswith("1 On Mars") and value(out, "thread") == m.chats[-1].get("session_id") and value(out, "thread") in m.follows.values())
+    check("chat: what is heard twice is one, and all is kept, encrypted, until the pairing goes", value(out, "aloud") == "3" and value(out, "kept").startswith("2 ") and value(out, "dropped") == "1")
+    check("chat: not a word in the log", not any(x in err for x in ("Mars", "refuse this", "a side of it")))
+    if bad: print(out, err[-1500:])
+    if os.environ.get("SHOTS"): [shutil.copy(f, os.environ["SHOTS"]) for f in (TMP / "data").glob("chat*.bmp")]
 async def sleepers():
     m = Muse(); s = Sleeper(m, takes=2, slow=.4)
     async with s as port: out, err = await probe("link", TMP / "ca.pem", port, 12)
@@ -466,7 +514,7 @@ async def main():
     check("weather: a town is found, and its sky comes", value(out, "place") == "1 Madrid, ES" and value(out, "sky") == "snow real 8.5" and value(out, "none") == "0"); asked = [p for p in m.seen if isinstance(p, str) and "forecast" in p]
     check("weather: what goes out is a position to ten kilometres and nothing else", asked == ["/v1/forecast?latitude=40.4&longitude=-3.7&current=temperature_2m,weather_code"] and "Madrid" not in err)
     await way_out()
-    await sleepers()
+    await writing(); await sleepers()
     await leaving()
     await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)

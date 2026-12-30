@@ -276,6 +276,7 @@ void Canvas::relief(SDL_Texture* texture, const Rect& r, const Rect& source, con
     constexpr int kA = Relief::kAcross, kD = Relief::kDown;
     if (!texture || alpha <= 0) return;
     if (d.near.size() != size_t((kA + 1) * (kD + 1))) return image(texture, r, 0, source, alpha, light);
+    if (SDL_RendererInfo info; alpha >= 1 && !SDL_GetRendererInfo(renderer_, &info) && (info.flags & SDL_RENDERER_SOFTWARE)) image(texture, r, 0, source, 1, light);  // SDL's own leaves seams between triangles
     const SDL_Color c = pack({light, light, light, alpha});
     std::vector<SDL_Vertex> v;
     std::vector<int> i;

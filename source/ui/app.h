@@ -85,6 +85,10 @@ public:
     void setStarted(double seconds) { startedIn_ = seconds; }  // what it took to get here, before the App
     std::string doing() const;                                 // in a word or two, for the watchdog and the guard
     muse::VoiceClient& voice() { return voice_; }
+    muse::Chat& chat() { return chat_; }
+    void openChat(bool open);
+    void sendChat(const std::string& text);
+    bool chatOpen() const { return chatOpen_; }
     void bench() { startBench(); }
     bool benching() const { return bench_ >= 0; }
     void setThing(int index) { propAt_ = index; }
@@ -251,6 +255,16 @@ private:
     std::string standIn() const;  // who is there in the place of the original Muse, when it has been chosen and has not come
     void useMicrophone();
     void testMicrophone();
+    void keepSaid();
+    void loadChat();
+    void saveChat(bool now);
+    void dropChat();
+    void writeChat();
+    void updateChat(float dt);
+    bool handleChat(Button button);  // true: it was for the chat
+    bool actChat(int id);
+    void drawChat();
+    void drawChatDot(const Rect& r, float alpha);
     void startBench();
     void endBench(bool whole);
     void updateBench(double passed);
@@ -286,6 +300,7 @@ private:
     net::Trust trust_;
     muse::Vault vault_;
     muse::Commands commands_;
+    muse::Chat chat_;                      // before the session, whose link moves it
     muse::WifiTransport* link_ = nullptr;  // the session's, when it is the real one
     muse::Session session_;
     muse::Pairing pairing_;
@@ -400,6 +415,21 @@ private:
     std::vector<float> benchTimes_;
     std::vector<std::string> benchLines_;
     std::pair<std::string, std::string> benchWas_;
+    struct Bubble {
+        std::string text, when;
+        std::vector<std::string> lines;
+        float wide = 0;
+        bool mine = false, voice = false, done = true;
+        int state = 0;
+    };
+    std::map<std::string, Bubble> chatLines_;
+    std::vector<std::string> chatOrder_;
+    std::string chatFelt_;
+    bool chatOpen_ = false, chatList_ = false, chatThinks_ = false, chatPaired_ = false;
+    float chatAt_ = 0, chatScroll_ = 0, chatShown_ = 0;
+    int chatPick_ = 0;
+    uint64_t chatSeen_ = 0, chatSaved_ = 0;
+    double chatSavedAt_ = 0;
     int way_ = -1;              // which bridge the assistant explains; -1: none in particular
     float night_ = 0;
     float cameraX_ = 0, cameraY_ = 0;

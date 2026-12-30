@@ -29,6 +29,7 @@ std::unique_ptr<muse::Transport> App::connectWith(std::unique_ptr<muse::Transpor
     if (given || !live) return given;
     auto real = std::make_unique<muse::WifiTransport>(vault_, trust_, [this] { return commands_.describe("MuseNX2", MUSENX2_VERSION); });
     real->setWaker(&waker_);
+    real->setChat(&chat_);
     link_ = real.get();
     return real;
 }

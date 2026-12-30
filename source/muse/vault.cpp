@@ -33,6 +33,11 @@ bool unhex(const std::string& s, uint8_t* p, size_t n) {
     }
     return true;
 }
+bool isThere(const std::string& path) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (f) std::fclose(f);
+    return f != nullptr;
+}
 bool setKey(Cipher& cipher, const uint8_t* salt) {
     std::string seed = "MuseNX2 vault v1|" + platform::deviceSecret() + "|";
     seed.append(reinterpret_cast<const char*>(salt), kSalt);
@@ -55,23 +60,15 @@ Vault::Vault(std::string path) : path_(std::move(path)) {
 }
 
 bool Vault::load() {
-    // The console's card does not replace a file: a cut between deleting the old one and naming the new one leaves this.
-    if (FILE* whole = std::fopen(path_.c_str(), "rb")) std::fclose(whole);
-    else std::rename((path_ + ".new").c_str(), path_.c_str());
-    FILE* f = std::fopen(path_.c_str(), "rb");
-    if (!f) return false;
-    Bytes file(65536), plain;
-    file.resize(std::fread(file.data(), 1, file.size(), f));
-    std::fclose(f);
+    if (!isThere(path_) && !isThere(path_ + ".new")) return false;
+    std::string plain;
     damaged_ = true;
-    Cipher cipher;
-    if (file.size() < 8 + kSalt + 16 || std::memcmp(file.data(), kMagic, 8) != 0 || !setKey(cipher, file.data() + 8) ||
-        !cipher.decrypt(Bytes(file.begin(), file.begin() + 8), file.data() + 8 + kSalt, file.size() - 8 - kSalt, plain)) {
+    if (!open(path_, plain, kMagic, 65536)) {
         logf("vault: it does not open on this machine");
         return false;
     }
-    Json j = parseJson(std::string(plain.begin(), plain.end()));
-    mbedtls_platform_zeroize(plain.data(), plain.size());
+    Json j = parseJson(plain);
+    mbedtls_platform_zeroize(&plain[0], plain.size());
     if (!j || !unhex(str(j.get(), "address"), address_.data(), 6)) return false;
     Secrets& s = secrets_;
     s.sdkToken = str(j.get(), "sdk_token");
@@ -104,24 +101,46 @@ bool Vault::save() {
     cJSON_AddNumberToObject(j.get(), "saved_at", secrets_.savedAt);
     cJSON_AddNumberToObject(j.get(), "refresh_hold", secrets_.refreshHold);
     cJSON_AddNumberToObject(j.get(), "flags", secrets_.flags);
-    std::string body = text(j.get());
+    if (!keep(path_, text(j.get()), kMagic)) return false;
+    damaged_ = false;
+    return true;
+}
+
+bool Vault::keep(const std::string& path_, std::string body, const char* magic) {
     uint8_t salt[kSalt];
     Cipher cipher;
     Bytes sealed;
     bool ok = platform::randomBytes(salt, kSalt) && setKey(cipher, salt) &&
-              cipher.encrypt(Bytes(kMagic, kMagic + 8), Bytes(body.begin(), body.end()), sealed);
+              cipher.encrypt(Bytes(magic, magic + 8), Bytes(body.begin(), body.end()), sealed);
     mbedtls_platform_zeroize(&body[0], body.size());
     const std::string next = path_ + ".new";
     FILE* f = ok ? std::fopen(next.c_str(), "wb") : nullptr;
     if (!f) return false;
-    ok = std::fwrite(kMagic, 1, 8, f) == 8 && std::fwrite(salt, 1, kSalt, f) == kSalt && std::fwrite(sealed.data(), 1, sealed.size(), f) == sealed.size();
+    ok = std::fwrite(magic, 1, 8, f) == 8 && std::fwrite(salt, 1, kSalt, f) == kSalt && std::fwrite(sealed.data(), 1, sealed.size(), f) == sealed.size();
     ok = std::fclose(f) == 0 && ok;
 #ifdef __SWITCH__
     if (ok) std::remove(path_.c_str());
 #endif
-    ok = ok && std::rename(next.c_str(), path_.c_str()) == 0;
-    if (ok) damaged_ = false;
-    return ok;
+    return ok && std::rename(next.c_str(), path_.c_str()) == 0;
+}
+
+bool Vault::open(const std::string& path, std::string& body, const char* magic, size_t most) {
+    // The console's card does not replace a file: a cut between deleting the old one and naming the new one leaves this.
+    if (FILE* whole = std::fopen(path.c_str(), "rb")) std::fclose(whole);
+    else std::rename((path + ".new").c_str(), path.c_str());
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    Bytes file, plain;
+    uint8_t part[16384];
+    for (size_t n; file.size() <= most && (n = std::fread(part, 1, sizeof part, f)) > 0;) file.insert(file.end(), part, part + n);
+    std::fclose(f);
+    Cipher cipher;
+    if (file.size() > most || file.size() < 8 + kSalt + 16 || std::memcmp(file.data(), magic, 8) != 0 || !setKey(cipher, file.data() + 8) ||
+        !cipher.decrypt(Bytes(file.begin(), file.begin() + 8), file.data() + 8 + kSalt, file.size() - 8 - kSalt, plain))
+        return false;
+    body.assign(plain.begin(), plain.end());
+    mbedtls_platform_zeroize(plain.data(), plain.size());
+    return true;
 }
 
 Secrets Vault::get() const {

@@ -38,6 +38,9 @@ public:
     bool replace(const Credentials& c) override;
     bool erase() override;  // the pairing; the SDK token and the identity stay
 
+    // Another file, encrypted the same way: what was said in the chat. `magic`: eight characters that say which.
+    static bool keep(const std::string& path, std::string body, const char* magic);
+    static bool open(const std::string& path, std::string& body, const char* magic, size_t most);
     static bool validSdkToken(const std::string& token);  // the format gadgets.muse.ai gives
     bool setSdkToken(const std::string& token);
     // Takes the token from a text file and deletes the file. False when there is a file and it is no good.

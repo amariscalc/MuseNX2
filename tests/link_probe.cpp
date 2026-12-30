@@ -52,6 +52,15 @@ int FakeGatt::port = 0; std::string FakeGatt::undone;
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "", ca = argc > 2 ? argv[2] : "";
     const int port = argc > 3 ? std::atoi(argv[3]) : 0; const double seconds = argc > 4 ? std::atof(argv[4]) : 6;
+    if (mode == "chat") {  // the SDK's own examples of a chat: "new", events, "end", and the texts that are left
+        std::unique_ptr<muse::Chat> c;
+        for (std::string l; std::getline(std::cin, l);) {
+            if (l == "new") { c = std::make_unique<muse::Chat>(); c->followed(200); }
+            else if (l == "end") { Json j(cJSON_CreateArray()); for (const auto& m : c->current().messages) cJSON_AddItemToArray(j.get(), cJSON_CreateString(m.done ? m.text.c_str() : ("NOT DONE " + m.text).c_str())); say(text(j.get())); }
+            else c->event(l);
+        }
+        return 0;
+    }
     if (mode == "voice") {  // tests/voice_diff.py: one line in, what the protocol does with it out
         std::unique_ptr<muse::VoiceProtocol> v; bool dead = false;
         for (std::string l; std::getline(std::cin, l);) {
@@ -125,6 +134,22 @@ int main(int argc, char** argv) {
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2"); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Window* win = SDL_CreateWindow("m", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL); SDL_Renderer* r = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
         { Config c; c.setupDone = true; c.intro = false; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); for (const double e = clock.now() + 1; clock.now() < e;) a.frame({}); a.bench(); for (const double e = clock.now() + 120; a.benching() && clock.now() < e;) a.frame({}); say(a.benching() ? "cut" : "done"); }
         SDL_Quit(); return 0;
+    }
+    if (mode == "writing") {  // the application writing to the mock: writing CA PORT SECONDS
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
+        { Config c; c.setupDone = true; c.intro = false; c.language = Language::English; c.avatar = "candela-plush"; c.lastRoom = "0b-glasshouse"; c.save(platform::dataPath("config.ini")); muse::Vault v(platform::dataPath("vault.bin")); muse::Secrets s; s.access = "ACCESS-1"; s.refresh = "REFRESH-1"; s.savedAt = double(time(nullptr)); v.erase(); v.put(s); }
+        auto run = [&](bool again) { ui::App a(r, clock, nullptr, nullptr, true); net::Trust& tr = a.trust(); net::Trust::load(ca, tr); tr.routes = trust.routes; using St = muse::Chat::State;
+            auto until = [&](double s, auto done) { const double e = clock.now() + s; while (clock.now() < e && !done()) a.frame({}); return done(); };
+            auto all = [&] { return a.chat().current().messages; }; auto last = [&] { const auto m = all(); return m.empty() ? std::string() : m.back().text; }; auto shot = [&](const char* n) { SDL_SaveBMP(t, platform::dataPath(n).c_str()); };
+            auto tell = [&](const char* what, bool good, bool words = false) { say(std::string(what) + (good ? " 1" : " 0") + (words ? " " + last() : "")); }; auto rest = [&](double s) { until(s, [] { return false; }); };
+            if (again) { say("kept " + std::to_string(a.chat().talks().size()) + " " + last()); a.vault().erase(); rest(.6); tell("dropped", all().empty() && !isFile(platform::dataPath("chat.bin"))); return; }
+            tell("open", until(8, [&] { return a.session().state() == muse::SessionState::Open; })); tell("history", until(5, [&] { return all().size() >= 2; }), true); a.openChat(true); rest(1.5);
+            a.sendChat("What is the weather like on Mars?"); tell("sending", all().back().state == St::Sending); tell("thinks", until(5, [&] { return a.avatar().state() == avatar::State::Thinking; })); rest(.5); shot("chat-thinking.bmp");
+            tell("answer", until(8, [&] { const auto m = all(); return m.size() >= 4 && !m.back().mine && m.back().done; }), true); say("count " + std::to_string(all().size())); rest(1.2); shot("chat.bmp"); tell("rests", until(3, [&] { return a.avatar().state() == avatar::State::Idle; }));
+            a.sendChat("refuse this"); tell("refused", until(5, [&] { return all().back().state == St::Failed; })); rest(.5); a.sendChat("cut the link"); tell("lost", until(6, [&] { return all().back().state == St::Failed; })); tell("back", until(12, [&] { return a.chat().following(); }));
+            a.chat().start(); rest(.3); a.sendChat("a side of it"); tell("side", until(8, [&] { const auto m = all(); return m.size() >= 2 && m.back().done && !m.back().mine; }), true); say("thread " + a.chat().currentId());
+            a.chat().heard("Said aloud, once.", a.chat().currentId()); a.chat().heard("said aloud, once", a.chat().currentId()); say("aloud " + std::to_string(all().size())); { ui::Input i; i.pressed.push_back(ui::Button::L); a.frame(i); } rest(.6); shot("chat-list.bmp"); };
+        run(false); run(true); SDL_Quit(); return 0;
     }
     if (mode == "leave") {  // the way out in the middle of something: leave CA PORT SECONDS call|link|video. How long it takes, and that nothing stays
         struct Mic final : audio::CaptureDevice { Open open(std::string&) override { return Open::Ok; } void close() override { closed++; } int rate() const override { return 48000; } int channels() const override { return 1; } std::string name() const override { return "mock"; } bool read(std::vector<int16_t>& o) override { o.assign(480, 40); return true; } int closed = 0; };

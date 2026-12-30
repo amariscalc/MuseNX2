@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "muse/api.h"
+#include "muse/chat.h"
 #include "muse/noise_link.h"
 #include "muse/transport.h"
 #include "muse/waker.h"
@@ -44,6 +45,8 @@ public:
     LinkInfo info() const;
     static const char* phaseName(LinkPhase p);
     void setWaker(Waker* waker) { waker_ = waker ? waker : &own_; }  // before it starts
+
+    void setChat(Chat* chat) { chat_ = chat; }           // before it starts
 
     // Copies a file that Muse has in its VM (GET /fs/raw/ in parts, as the SDK's muse_apps_vm.c) to `to`. One at a time:
     // false when there is another, or no link. fetched() gives its end, with an error unless it is whole.
@@ -108,6 +111,24 @@ private:
     void askPart();
     void copyFrame(const Frame& frame);
     void copyEnd(const std::string& error);
+
+    // The chat: its subscription, its history once, and one message at a time.
+    Chat* chat_ = nullptr;
+    struct Line {
+        int64_t stream = 0;
+        int status = 0;
+        double at = 0;
+        Bytes body;
+    } follow_, past_, said_;
+    Chat::Out saying_;
+    std::string followId_;
+    int followSerial_ = -1;
+    bool pastAgain_ = false;
+    double followNext_ = 0, followWait_ = 2;
+    void chatStep();
+    bool chatFrame(const Frame& frame);  // true: it was the chat's
+    void chatEnd();
+    void askPast(int limit);
 
     NoiseLink link_;                     // the thread's
     std::string registerId_;
