@@ -25,6 +25,10 @@ Player::~Player() {
     {
         Lock lock(mutex_);
         stop_ = true;
+        // The pictures go first, so that the decoder has them all when its own thread closes it.
+        queue_.clear();
+        current_ = {};
+        hasFrame_ = false;
         changed_.wake();
     }
     if (thread_) SDL_WaitThread(thread_, nullptr);

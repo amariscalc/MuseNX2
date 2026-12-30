@@ -45,3 +45,10 @@ $(OUT)/%.c.o: %.c
 $(LIB): Makefile.host
 -include $(shell find $(OUT) -name '*.d' 2>/dev/null)
 .PHONY: all test interop fuzz
+
+# The console's decoder over a made-up one. HW and PLAYER, to try other versions of the two files.
+HW ?= source/platform/switch2_video_decoder.cpp
+PLAYER ?= source/media/player.cpp
+decoder: $(OUT)/link-probe
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(FLAGS) -D__SWITCH2__ -Isource -Itests/fake_console $(shell pkg-config --cflags $(PKG)) -o $(OUT)/decoder tests/decoder.cpp source/media/software_decoder.cpp $(HW) $(PLAYER) $(filter-out %/player.cpp.o %/software_decoder.cpp.o,$(LIB)) $(LIBS)
+	$(OUT)/decoder assets/rooms/1-aurora-loft/loop.mp4

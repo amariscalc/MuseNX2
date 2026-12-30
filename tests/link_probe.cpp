@@ -97,6 +97,9 @@ int main(int argc, char** argv) {
     }
     for (const char* h : {"api.muse.ai", "hatch.metaaivm.com"}) trust.routes[h] = {"127.0.0.1", port};
     muse::Vault vault(platform::dataPath("probe-vault.bin"));
+    if (mode == "stuck") {  // a way out that does not end: the program has to end all the same, and say where
+        Guard g; g.begin(platform::dataPath(""), platform::dataPath("musenx2.log"), "t"); logOpen(platform::dataPath("musenx2.log").c_str()); g.steady(); Closing c(g, 1); c.begin(); c.step("a thing that never ends"); for (;;) SDL_Delay(100);
+    }
     if (mode == "bust") {  // the character of the folder in argv 4, while it speaks: MUSENX2_DATA has it in avatars/snowy
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
         { Config c; c.setupDone = true; c.intro = false; c.avatar = "snowy"; c.lastRoom = "0b-glasshouse"; c.save(platform::dataPath("config.ini")); ui::App a(r, clock, nullptr, nullptr); auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto shot = [&](double s, const char* n) { for (const double e = clock.now() + s; clock.now() < e;) a.frame({}); SDL_SaveBMP(t, platform::dataPath(n).c_str()); };

@@ -15,7 +15,10 @@
 #include "audio/microphone.h"
 #include "core/log.h"
 
-extern "C" char* fake_heap_end;  // of libnx and newlib: where the heap ends
+extern "C" u32 __nx_applet_exit_mode;  // of libounce: 1, the end of the program is the end of the process
+u32 __nx_applet_exit_mode = 0;
+
+extern "C" __attribute__((weak)) void mi_process_info(size_t* elapsed, size_t* user, size_t* system, size_t* rss, size_t* peakRss, size_t* commit, size_t* peakCommit, size_t* faults);
 
 namespace mnx::platform {
 namespace {
@@ -23,6 +26,14 @@ constexpr char kData[] = "sdmc:/switch/MuseNX2/";
 bool romfs = false, nifm = false, psm = false, sockets = false;
 Result socketsResult = 0;
 SDL_atomic_t workers;
+// The console asks to close, from HOME: then the program has to end as an installed one does. Going back to the loader would
+// leave a black screen. Without the lock, the console ends a program at once and in the middle of whatever it does; with it, it
+// waits up to 15 seconds.
+AppletHookCookie hook;
+bool asked = false, locked = false;
+void heard(AppletHookType what, void*) {
+    if (what == AppletHookType_OnExitRequest) asked = true;
+}
 
 std::string code(Result rc) {
     char text[32];
@@ -32,6 +43,8 @@ std::string code(Result rc) {
 }  // namespace
 
 bool init() {
+    appletHook(&hook, heard, nullptr);
+    locked = R_SUCCEEDED(appletLockExit());
     romfs = R_SUCCEEDED(romfsInit());
     nifm = R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
     psm = R_SUCCEEDED(psmInitialize());
@@ -49,6 +62,16 @@ void exit() {
     if (nifm) nifmExit();
     if (romfs) romfsExit();
     psm = nifm = romfs = sockets = false;
+    appletUnhook(&hook);
+    if (asked) __nx_applet_exit_mode = 1;
+    if (locked) appletUnlockExit();
+    locked = false;
+}
+
+void abandon() {
+    if (locked) appletUnlockExit();
+    svcExitProcess();
+    for (;;) svcSleepThread(1'000'000'000);
 }
 
 const char* name() { return "Nintendo Switch 2"; }
@@ -109,12 +132,11 @@ bool memory(uint64_t& used, uint64_t& total) {
     if (R_FAILED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) ||
         R_FAILED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)))
         return false;
-    // The heap takes all the memory when the program starts, so to the system it is all in use: what malloc has yet to give
-    // is what is free.
-    const char* top = static_cast<const char*>(sbrk(0));
-    uint64_t spare = uint64_t(mallinfo().fordblks);
-    if (fake_heap_end && top != reinterpret_cast<const char*>(-1) && top < fake_heap_end) spare += uint64_t(fake_heap_end - top);
-    used -= std::min(used, spare);
+    // The heap takes all the memory when the program starts, so to the system it is all in use, and libounce's malloc is
+    // mimalloc, which knows how much of it has been given.
+    size_t none[5], given = 0;
+    if (mi_process_info) mi_process_info(&none[0], &none[1], &none[2], &none[3], &none[4], &given, &none[0], &none[1]);
+    if (given) used = std::min<uint64_t>(used, given);
     return true;
 }
 

@@ -2,6 +2,16 @@
 
 None of these versions has been run on a Nintendo Switch 2 yet: all are previews. What was tried, and how, is in each release's `test-results.txt`.
 
+## 0.7.2 (preview)
+
+The way out. On a Switch 2, 0.7.x could stay still after `+`, and hbmenu did not open again until the console was restarted.
+
+- **The console's decoder gets every picture back before it is closed.** The ones that were on their way to the screen were kept, against what libounce asks: with a made-up decoder that counts them (`make -f Makefile.host decoder`), 295 in 60 rooms left; now none.
+- **Closing from HOME ends the program as the console expects**, in place of going back to the loader. It asks for the time to do it well (`appletLockExit`).
+- **It cannot stay there for ever**: each step of the way out is written in `musenx2.log` before it is taken, and if all of them pass 9 seconds, the program ends as a process and the console takes everything back.
+- SDL's audio for the console waited with no limit (`UINT64_MAX`) for a speaker that may have been stopped, and looked at a buffer that does not exist (`tools/patches`). The first build makes SDL, FFmpeg and Mbed TLS again.
+- The memory in use comes now from libounce's own allocator. What 0.7.1 did for it had no effect.
+
 ## 0.7.1 (preview)
 
 After seeing 0.7.0 on a Switch 2, where videos, the original Muse, the frosted glass and the weather work.

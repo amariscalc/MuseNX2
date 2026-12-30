@@ -1,6 +1,7 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include <SDL2/SDL.h>
 
+#include "core/closing.h"
 #include "core/guard.h"
 #include "core/log.h"
 #include "core/version.h"
@@ -36,12 +37,14 @@ int main(int, char**) {
     SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, 0);
     if (!renderer) return fail("SDL_CreateRenderer");
+    Closing closing(guard, 9);  // the console waits for 15
     {
         SystemClock clock;
         ui::InputReader reader;
         const double before = double(SDL_GetPerformanceCounter() - born) / double(SDL_GetPerformanceFrequency());
         ui::App app(renderer, clock, nullptr, guard.safe() ? nullptr : audio::makeCaptureDevice(), true, &guard);
         app.setStarted(before);
+        app.setClosing(&closing);
         Watchdog watch;
         for (int n = 0;; n++) {
             const double began = clock.now();
@@ -56,13 +59,18 @@ int main(int, char**) {
             const double left = app.rest() - (clock.now() - began);
             if (left > .002) SDL_Delay(Uint32(left * 1000));
         }
+        closing.begin();
     }
-    guard.end();
+    closing.step("window");
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
+    closing.step("SDL");
+    SDL_Quit();
+    closing.step("services");
+    platform::exit();
+    closing.done();
+    guard.end();
     logf("closed");
     logClose();
-    SDL_Quit();
-    platform::exit();
     return 0;
 }

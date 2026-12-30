@@ -117,21 +117,33 @@ App::App(SDL_Renderer* renderer, const Clock& clock, std::unique_ptr<muse::Trans
 }
 
 App::~App() {
+    auto step = [&](const char* what) { if (closing_) closing_->step(what); };
+    step("conversation");
     voice_.hangUp();
+    output_.setEcho(nullptr);
+    output_.setRoom(nullptr);
+    step("microphone");
+    microphone_.stop();
+    step("speaker");  // before the rooms: nobody reads their sound any more
+    output_.close();
+    step("weather");
     weather_.stop();
+    step("pairing");
+    if (announcer_) SDL_WaitThread(announcer_, nullptr);
+    pairing_.close();
+    step("tests and copies");
+    if (importer_) SDL_WaitThread(importer_, nullptr);
+    checkup_.stop();
     media::PictureLoader::shared = nullptr;
+    step("characters");
+    castViews_.clear();
+    step("rooms");
+    views_.clear();
     for (auto& [id, t] : liveThumbs_)
         if (t.texture) SDL_DestroyTexture(t.texture);
-    output_.setEcho(nullptr);
-    if (announcer_) SDL_WaitThread(announcer_, nullptr);
-    if (importer_) SDL_WaitThread(importer_, nullptr);
     for (auto& [id, t] : previews_)
         if (t) SDL_DestroyTexture(t);
-    checkup_.stop();
-    pairing_.close();
-    microphone_.stop();
-    output_.setRoom(nullptr);
-    output_.close();
+    step("connection");
 }
 
 media::Clip::DecoderFactory App::hardware() const {

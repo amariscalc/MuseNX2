@@ -11,6 +11,7 @@
 #include "audio/vad.h"
 #include "avatar/avatar.h"
 #include "avatar/pack.h"
+#include "core/closing.h"
 #include "core/config.h"
 #include "core/events.h"
 #include "core/guard.h"
@@ -79,6 +80,7 @@ public:
     const Pace& pace() const { return pace_; }
     void setSettingGroup(int group);
     net::Weather& weather() { return weather_; }
+    void setClosing(Closing* closing) { closing_ = closing; }  // who is told of each step of the way out
     void setStarted(double seconds) { startedIn_ = seconds; }  // what it took to get here, before the App
     std::string doing() const;                                 // in a word or two, for the watchdog and the guard
     muse::VoiceClient& voice() { return voice_; }
@@ -358,6 +360,7 @@ private:
     std::atomic<bool> announced_{false};
     diag::Report announceReport_;
     // The characters, the library and the editor.
+    Closing* closing_ = nullptr;
     bool placing_ = false, mouthSaid_ = false;  // its owner is putting the mouth of a character; it has been told of it
     int castPage_ = 0, castAt_ = 0, personaAt_ = 0, placeRow_ = 0, pats_ = 0, shelf_ = 0, shelfAt_ = 0, editRow_ = 0, draftAt_ = 0;
     bool onlyHere_ = false, asleep_ = false, held_ = false, editing_ = false, eraseAsked_ = false, dragCast_ = false;

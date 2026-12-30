@@ -34,8 +34,12 @@ struct Core {
     Mutex mutex;
     std::vector<::VideoFrame> back;  // under the mutex, as `lent`
     int lent = 0;
+    // Every picture goes back before it closes: libounce asks for it, and the console's video service may wait for the ones
+    // that are missing.
     ~Core() {
-        if (open) videoDecoderClose(&decoder);
+        if (!open) return;
+        reclaim();
+        videoDecoderClose(&decoder);
     }
     void reclaim() {  // from the decoder's thread
         std::vector<::VideoFrame> all;

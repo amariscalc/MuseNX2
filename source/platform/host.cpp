@@ -26,6 +26,7 @@ bool init() {
     return true;
 }
 void exit() {}
+void abandon() { std::_Exit(70); }
 const char* name() { return "Computer (development)"; }
 std::string assetPath(const std::string& relative) { return variable("MUSENX2_ASSETS", "assets") + "/" + relative; }
 std::string dataPath(const std::string& relative) { return variable("MUSENX2_DATA", "build/host/data") + "/" + relative; }

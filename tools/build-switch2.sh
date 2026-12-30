@@ -8,7 +8,7 @@ SRC=${SRC:-/src} WORK=${WORK:-/tmp/work} JOBS=${JOBS:-6}
 export DEVKITPRO=/opt/devkitpro DEVKITA64=/opt/devkitpro/devkitA64
 export PATH=$DEVKITA64/bin:$DEVKITPRO/tools/bin:$PATH
 D=$SRC/.deps/switch2 O=$DEVKITPRO/libounce P=$DEVKITPRO/portlibs/switch2
-RECIPE=2   # change it when something below changes
+RECIPE=3   # change it when something below changes
 no() { echo "MuseNX2: $1" >&2; exit 1; }
 [[ -d $O ]] || no "la imagen no tiene libounce en $O: no es ounce-devkit"
 [[ -f $O/switch2_rules && -f $O/switch2_cpu.mk && -f $O/lib/libounce.a ]] || no "libounce no está entera en la imagen: vuelve a crearla con docker build --no-cache"
@@ -27,7 +27,7 @@ if [[ $(cat "$D/ready" 2>/dev/null) != "$RECIPE $(aarch64-none-elf-gcc -dumpvers
     CFLAGS="$A $C -O2 -ffunction-sections -fdata-sections -I$SRC/third_party/mbedtls -DMBEDTLS_USER_CONFIG_FILE='\"musenx2_mbedtls_config.h\"'"
   mkdir -p "$D/lib" "$D/include"; cp mbedtls-3.6.5/library/*.a "$D/lib/"; cp -r mbedtls-3.6.5/include/{mbedtls,psa} "$D/include/"
   echo ">>> SDL2"
-  (cd SDL-release-2.28.5 && git apply -p1 "$SRC/.deps/sdl.patch" && chmod +x configure build-scripts/* &&
+  (cd SDL-release-2.28.5 && git apply -p1 "$SRC/.deps/sdl.patch" && git apply -p1 "$SRC/tools/patches/sdl-switch-audio.patch" && chmod +x configure build-scripts/* &&
     CFLAGS="$A -O2 -ffunction-sections -fdata-sections" CPPFLAGS="$C -I$P/include" LDFLAGS="-L$P/lib -L$O/lib" LIBS=-lounce \
       ./configure -q --prefix="$D" --host=aarch64-none-elf --disable-shared --enable-static --disable-power --disable-filesystem &&
     make -s -j"$JOBS" && make -s install) >"$D/sdl.log" 2>&1 || { tail -30 "$D/sdl.log"; exit 1; }

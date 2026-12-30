@@ -168,6 +168,10 @@ class Whole(Caller):
         if req.path == "/v1/noise?vm_id=vm%201": self.paths.append(req.path); return None
         return await super().http(conn, req)
     async def ws(self, ws): await (Caller.ws if "app_id" in ws.request.path else Muse.ws)(self, ws)
+async def way_out():
+    data = TMP / "stuck"; data.mkdir(exist_ok=True); e = dict(os.environ, MUSENX2_DATA=str(data)); t = asyncio.get_event_loop().time()
+    p = await asyncio.create_subprocess_exec(PROBE, "stuck", str(ROOT / "assets/certs/ca.pem"), "0", "0", env=e, stderr=subprocess.DEVNULL); code = await asyncio.wait_for(p.wait(), 10)
+    check("way out: one that does not end is ended by force, and it is written where", code == 70 and asyncio.get_event_loop().time() - t < 5 and "a thing that never ends" in (data / "start.txt").read_text() and "by force" in (data / "musenx2.log").read_text())
 async def application():
     m = Whole(); m.asked, m.chats = [], []; white = lambda f: subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:320x320:r=24:d=1", "-i", str(ROOT / "assets/avatars/candela/preview.png"), "-filter_complex", f"overlay=14:'0+6*sin(6.28*t*{f})'", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(TMP / f"w{f}.mp4")], check=True) and (TMP / f"w{f}.mp4").read_bytes()
     def bust(ground):  # one that is all white, invented here: on white it is lost, so the one on black has to be chosen
@@ -401,6 +405,7 @@ async def main():
     async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s: out, err = await probe("weather", TMP / "ca.pem", s.sockets[0].getsockname()[1], 6)
     check("weather: a town is found, and its sky comes", value(out, "place") == "1 Madrid, ES" and value(out, "sky") == "snow real 8.5" and value(out, "none") == "0"); asked = [p for p in m.seen if isinstance(p, str) and "forecast" in p]
     check("weather: what goes out is a position to ten kilometres and nothing else", asked == ["/v1/forecast?latitude=40.4&longitude=-3.7&current=temperature_2m,weather_code"] and "Madrid" not in err)
+    await way_out()
     await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)
 def ph_has(ph): return False

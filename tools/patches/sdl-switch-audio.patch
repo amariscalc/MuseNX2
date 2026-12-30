@@ -1,0 +1,36 @@
+--- a/src/audio/switch/SDL_switchaudio.c
++++ b/src/audio/switch/SDL_switchaudio.c
+@@ -149,23 +149,28 @@
+ 
+     audrvUpdate(&this->hidden->driver);
+ 
++    /* MuseNX2: neither wait is for ever, and with nothing playing there is no buffer to look at. Before, a renderer that the
++     * console had stopped kept this thread here, and whoever closed the device waited for it. */
+     if (current >= 0) {
+-        while (this->hidden->buffer[current].state != AudioDriverWaveBufState_Playing) {
++        for (int n = 0; n < 100 && this->hidden->buffer[current].state != AudioDriverWaveBufState_Playing; n++) {
+             audrvUpdate(&this->hidden->driver);
+-            audrenWaitFrame();
++            if (R_FAILED(eventWait(audrenGetFrameEvent(), 20000000))) svcSleepThread(1000000);
+         }
+     }
+     else {
+-        current = -1;
+         for (int i = 0; i < 2; i++) {
+             if (this->hidden->buffer[i].state == AudioDriverWaveBufState_Playing) {
+                 current = i;
+                 break;
+             }
+         }
+-        while (this->hidden->buffer[current].state == AudioDriverWaveBufState_Playing) {
++        if (current < 0) {
++            svcSleepThread(5000000);
++            return;
++        }
++        for (int n = 0; n < 100 && this->hidden->buffer[current].state == AudioDriverWaveBufState_Playing; n++) {
+             audrvUpdate(&this->hidden->driver);
+-            audrenWaitFrame();
++            if (R_FAILED(eventWait(audrenGetFrameEvent(), 20000000))) svcSleepThread(1000000);
+         }
+     }
+ }

@@ -10,6 +10,7 @@
 namespace mnx::platform {
 bool init();
 void exit();
+[[noreturn]] void abandon();  // ends the process now: only when the way out does not end
 
 const char* name();
 std::string assetPath(const std::string& relative);  // read only: RomFS on the console
