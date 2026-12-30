@@ -551,12 +551,16 @@ std::string App::doesName(const std::string& s) {
 void App::creatorSay(int row, std::string& name, std::string& value) {
     const world::World& q = creatorView()->world();
     if (creatorMode_ == 1) {
-        const char* const es[] = {"Ventana", "Lámparas", "Color", "Encendidas", "Ver la hora", "Ver el tiempo"};
-        const char* const en[] = {"Window", "Lamps", "Colour", "They are lit", "See the hour", "See the weather"};
+        const char* const es[] = {"Ventana", "Lámparas", "Color", "Encendidas", "Ver la hora", "Tiempo"};
+        const char* const en[] = {"Window", "Lamps", "Colour", "They are lit", "See the hour", "Weather"};
         name = tr(es[row], en[row]);
         const char* const when[] = {tr("Al anochecer", "At nightfall"), tr("Siempre", "Always"), tr("Nunca", "Never")};
         const char* const hours[] = {tr("La real", "The real one"), "8:00", "13:00", "19:00", "23:00"};
         value = row == 0 ? format("%.0f %%", double(q.dayPower) * 100) : row == 1 ? format("%.0f %%", double(q.lampPower) * 100) : row == 2 ? std::to_string(creatorLamp_ + 1) + "/6" : row == 3 ? when[q.lampsWhen] : row == 4 ? hours[creatorHour_] : "";
+        if (row == 5) {
+            const char* const k[] = {tr("Despejado", "Clear"), tr("Nublado", "Cloudy"), tr("Niebla", "Fog"), tr("Lluvia", "Rain"), tr("Nieve", "Snow"), tr("Tormenta", "Storm")};
+            value = k[std::clamp(int(views_[size_t(creatorAt_)]->sky().kind), 0, 5)];
+        }
         return;
     }
     if (creatorMode_ == 2) {

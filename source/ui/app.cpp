@@ -1473,30 +1473,30 @@ void App::drawRooms(float a) {
     }
     taps_.push_back({{cx - 42, cy - 42, 84, 84}, kHomeTalk});
     for (int side : {-1, 1}) {
-        const float x = cx + float(side) * 82, q = float(side), dim = (side < 0 ? shown > 0 : shown + 1 < n) ? 1 : .3f;
+        const float x = cx + float(side) * 74, q = float(side), dim = (side < 0 ? shown > 0 : shown + 1 < n) ? 1 : .3f;
         for (int k = 0; k < 22; k++) canvas_.fill({x - q * 7 + q * float(k) * .667f - (side < 0 ? .667f : 0), cy - 11 + float(k) * .5f, .70f, 22 - float(k)}, ink.alpha(dim), ink.alpha(dim));
         canvas_.round({x + q * 9 - 1.7f, cy - 11, 3.4f, 22}, 1.7f, ink.alpha(dim), ink.alpha(dim));
-        taps_.push_back({{x - 36, cy - 36, 72, 72}, side < 0 ? kHomeBefore : kHomeNext});
+        taps_.push_back({{x - 28, cy - 36, 56, 72}, side < 0 ? kHomeBefore : kHomeNext});
     }
     const Config::Room p = prefs(shown);
-    const float hx = cx - 158, sx = cx + 158;
+    const float hx = cx - 134, sx = cx + 134;
     const Color pink = p.favourite ? Color{1, .48f, .58f, a} : ink.alpha(.75f);
     canvas_.stroke({{hx, cy + 11}, {hx - 11, cy - 1}, {hx - 11, cy - 7}, {hx - 6, cy - 10}, {hx, cy - 5}, {hx + 6, cy - 10}, {hx + 11, cy - 7}, {hx + 11, cy - 1}, {hx, cy + 11}}, p.favourite ? 5 : 2.4f, pink, pink);
     if (p.favourite) canvas_.ellipse(hx, cy - 1, 7, 6, pink, pink);
-    taps_.push_back({{hx - 34, cy - 36, 62, 72}, kHomeHeart});
+    taps_.push_back({{hx - 28, cy - 36, 56, 72}, kHomeHeart});
     canvas_.round({sx - 12, cy - 5, 7, 10}, 1.5f, ink, ink);
     for (int k = 0; k < 12; k++) canvas_.fill({sx - 6 + float(k) * .667f, cy - 5 - float(k) * .55f, .70f, 10 + float(k) * 1.1f}, ink, ink);
     if (p.sound) for (int k = 0; k < 2; k++) { const float q = 5 + 5 * float(k); canvas_.stroke({{sx + 4 + q * .5f, cy - q}, {sx + 4 + q, cy}, {sx + 4 + q * .5f, cy + q}}, 2.2f, ink, ink); }
     else canvas_.stroke({{sx + 6, cy - 5}, {sx + 15, cy + 5}}, 2.4f, ink, ink), canvas_.stroke({{sx + 15, cy - 5}, {sx + 6, cy + 5}}, 2.4f, ink, ink);
-    taps_.push_back({{sx - 30, cy - 36, 66, 72}, kHomeSound});
+    taps_.push_back({{sx - 28, cy - 36, 56, 72}, kHomeSound});
     // Writing to Muse at one end; and at the other, for a room of three dimensions, its editor.
-    const float wx = cx - 226, mx = cx + 226;
+    const float wx = cx - 190, mx = cx + 192;
     canvas_.stroke({{wx - 11, cy + 10}, {wx - 7, cy + 5}, {wx - 11, cy + 1}, {wx - 11, cy - 6}, {wx - 7, cy - 10}, {wx + 7, cy - 10}, {wx + 11, cy - 6}, {wx + 11, cy + 1}, {wx + 7, cy + 5}, {wx - 4, cy + 5}, {wx - 11, cy + 10}}, 2.4f, ink.alpha(.8f), ink.alpha(.8f));
     for (int k = -1; k <= 1; k++) canvas_.ellipse(wx + float(k) * 5, cy - 2.5f, 1.5f, 1.5f, ink, ink);
-    taps_.push_back({{wx - 34, cy - 36, 62, 72}, kHomeChat});
+    taps_.push_back({{wx - 30, cy - 36, 56, 72}, kHomeChat});
     if (v.world()) {
         for (const auto& [ax, ay, bx, by] : {std::array<float, 4>{0, -12, 11, -6}, {11, -6, 11, 6}, {11, 6, 0, 12}, {0, 12, -11, 6}, {-11, 6, -11, -6}, {-11, -6, 0, -12}, {-11, -6, 0, 0}, {0, 0, 11, -6}, {0, 0, 0, 12}}) canvas_.stroke({{mx + ax, cy + ay}, {mx + bx, cy + by}}, 2.2f, ink.alpha(.8f), ink.alpha(.8f));
-        taps_.push_back({{mx - 30, cy - 36, 66, 72}, kHomeMake});
+        taps_.push_back({{mx - 28, cy - 36, 58, 72}, kHomeMake});
     }
     // The rooms beside this one, small, in a strip at the right: the finger or the arrows go through them.
     for (int k = -3; k <= 3; k++) {

@@ -1,6 +1,35 @@
 # Changelog
 
-All of these versions are previews. 0.6.0, 0.7.0 and 0.7.1 have been run on a Nintendo Switch 2 by their owner; 0.7.2 and 0.8.0 have not been reported yet.
+All of these versions are previews. 0.6.0, 0.7.0 and 0.7.1 have been run on a Nintendo Switch 2 by their owner; 0.7.2, 0.8.0 and 0.9.0 have not been reported yet.
+
+## 0.9.0 — Aurora Interactive World (preview)
+
+### Writing to Muse
+- **A chat over the room**, with the requests of the SDK's own Linux client: the console's keyboard, the answer as it is being written, what came before, and side conversations. `−` or ▲ at full screen, or its button in Rooms.
+- **From writing to talking and back without losing the thread**: a call begins in the conversation that is open, and what Muse says in it stays written there.
+- It waits for a Muse that sleeps, and for the network. What could not go says so and has its button: **nothing is sent twice by itself**.
+- What is kept on the card is encrypted, and can be left out, or erased one at a time.
+
+### Rooms in three dimensions
+- **Aurora Loft 3D, Rainy Studio 3D and Moonlight Bedroom 3D**, drawn as they go: baked light that follows the hour, lamps that a finger lights, moving shadows, a floor that gives back the room, grains of dust, and a window with its city, its hills and its weather. The camera turns with two fingers or the right stick.
+- **The character lives there.** It walks round the furniture, sits, looks out, works, plays, and goes to bed; it leaves it all to listen to you, and then goes back. It goes where a finger says. What it does by itself, what you ask and what Muse asks are three different things, and each says which it is.
+- **Aurora Creator**: 23 things and your own `.glb`; three axes, size, groups, arranging, guides, lights, camera, points of interaction, 80 steps back, a draft that keeps itself, ZIP out and in. [The format](docs/WORLDS.md).
+
+### Characters
+- **Bring in a `.glb`, `.gltf` or `.vrm` as it is**: it becomes a character, with its movements and its mouth known by their names.
+- **The studio**: turn it, come near, size and place, which clip is each movement, which shape each part of the face, colours, and clothes. Candela 3D has 16 clips now.
+- Relief and roughness of the models' own pictures.
+
+### Companion
+- **The desk**, ▼: today, timers, alarms, notes, work and rest, and four faces for the clock. A good morning and a good night. It opens as it was left. Alarms only sound with MuseNX2 open, and what fell meanwhile is told when it comes back.
+- Muse can set a timer or a note, send the character somewhere and light the lamps, by the SDK's commands.
+
+### Interface
+- Rooms has a strip with the ones at each side, alive, and buttons for writing and for the creator. The volume of the voice, the room and the ambience, apart.
+
+### Under it
+- The test of the pace has two of the new rooms. New tests of the rooms, the ways through them, who lives there, the chat, the desk and the files of all of it, whole and broken.
+- The bridges have not changed: those of 0.7.0 go on. Vulkan was looked at again, and [why it waits](docs/PERFORMANCE.md#the-rooms-in-three-dimensions-090).
 
 ## 0.8.0 — Aurora Living Companion (preview)
 
