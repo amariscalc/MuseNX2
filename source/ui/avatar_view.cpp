@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "audio/shape.h"
 #include "core/log.h"
 #include "ui/figures.h"
 
@@ -15,15 +16,30 @@ const char* stateName(avatar::State s) {
     static const char* const names[] = {"idle", "listening", "thinking", "speaking", "connecting", "sad", "sad"};
     return names[size_t(s)];
 }
+// The part of a picture that has something, 0 to 1. The whole of it when it is empty or has no edge of its own.
+Rect filled(const uint8_t* rgba, int w, int h, int stride) {
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; y += 2)
+        for (int x = 0; x < w; x += 2)
+            if (rgba[size_t(y) * size_t(stride) + size_t(x) * 4 + 3] > 40) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    if (x1 < x0 || y1 < y0) return {0, 0, 1, 1};
+    return {float(x0) / float(w), float(y0) / float(h), float(std::min(w, x1 + 2) - x0) / float(w), float(std::min(h, y1 + 2) - y0) / float(h)};
+}
+bool whole(const Rect& b) { return b.w > .985f && b.h > .985f; }
+void to(float& v, float& speed, float goal, float stiff, float damp, float dt) {
+    for (int k = 0, n = std::max(1, int(std::ceil(dt / .004f))); k < n; k++) speed += ((goal - v) * stiff - speed * damp) * dt / float(n), v += speed * dt / float(n);
+}
 bool has(const std::vector<std::string>& list, const std::string& v) { return std::find(list.begin(), list.end(), v) != list.end(); }
 }  // namespace
 
 AvatarView::AvatarView(const avatar::Pack& pack, const Clock& clock, media::Clip::DecoderFactory hardware)
-    : pack_(pack), clock_(clock), hardware_(std::move(hardware)), last_(clock.now()), born_(clock.now()) {}
+    : pack_(pack), clock_(clock), hardware_(std::move(hardware)), rig_(pack_), due_(pack_.emitters.size()), last_(clock.now()), born_(clock.now()) {}
 
 AvatarView::~AvatarView() {
     for (auto& [name, c] : clips_) freeClip(c);
     for (SDL_Texture* t : layers_)
+        if (t) SDL_DestroyTexture(t);
+    for (SDL_Texture* t : bitPictures_)
         if (t) SDL_DestroyTexture(t);
 }
 
@@ -46,6 +62,8 @@ void AvatarView::react(const std::string& expression, double seconds) {
     reaction_ = expression;
     reactAt_ = clock_.now();
     reactEnd_ = reactAt_ + seconds;
+    squashSpeed_ += expression == "surprised" ? 2.4f : 1.5f;
+    rig_.hit(expression == "sad" ? 40.f : 140.f);
     if (auto i = clips_.find(expression); i != clips_.end()) i->second.began = reactAt_;
 }
 
@@ -56,8 +74,9 @@ void AvatarView::setPlaying(bool playing) {
         if (c.player && (!playing || name == showing_)) playing ? c.player->play() : c.player->pause();
 }
 
-SDL_Texture* AvatarView::texture(SDL_Renderer* renderer, media::Picture p, const media::Matte& matte, int& w, int& h) {
+SDL_Texture* AvatarView::texture(SDL_Renderer* renderer, media::Picture p, const media::Matte& matte, int& w, int& h, Rect* box) {
     if (!media::cutOut(matte, p.rgba, p.width, p.height)) error_ = "its background is not plain";
+    if (box) *box = filled(p.rgba.data(), p.width, p.height, p.width * 4);
     SDL_Texture* t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, p.width, p.height);
     if (!t) return nullptr;
     SDL_UpdateTexture(t, nullptr, p.rgba.data(), p.width * 4);
@@ -95,8 +114,13 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
     double at = 0;
     for (media::Picture& p : pictures) {
         const double seconds = p.seconds;
-        SDL_Texture* t = texture(renderer, std::move(p), an.matte, c.width, c.height);
+        Rect box;
+        SDL_Texture* t = texture(renderer, std::move(p), an.matte, c.width, c.height, an.kind == avatar::Animation::Kind::Sheet ? nullptr : &box);
         if (!t) break;
+        if (an.kind != avatar::Animation::Kind::Sheet) {
+            if (c.pictures.empty()) c.box = box;
+            c.sharp = !whole(box);
+        } else c.sharp = true;
         if (an.kind == avatar::Animation::Kind::Sheet) {
             c.sheet = t;
             c.width /= an.columns, c.height /= an.rows;
@@ -113,12 +137,9 @@ AvatarView::Clip* AvatarView::clip(const std::string& name, SDL_Renderer* render
     return &c;
 }
 
-float AvatarView::weight(const std::string& what) const {
-    if (what == "always") return 1;
-    if (what == "voice") return voice_;
-    if (what == "energy") return look_.energy;
-    auto i = weights_.find(what);
-    return i == weights_.end() ? 0 : i->second;
+void AvatarView::lookAt(float x, float y, double seconds) {
+    gazeX_ = std::clamp(x, -1.f, 1.f), gazeY_ = std::clamp(y, -1.f, 1.f);
+    gazeUntil_ = clock_.now() + seconds;
 }
 
 void AvatarView::update(SDL_Renderer* renderer) {
@@ -127,16 +148,37 @@ void AvatarView::update(SDL_Renderer* renderer) {
     last_ = now;
     voice_ += (look_.voice - voice_) * (1 - std::exp(-dt * (look_.voice > voice_ ? 38 : 16)));  // it opens sooner than it closes
     const std::string reaction = expression(), wanted = !reaction.empty() ? reaction : asleep_ ? "sleeping" : stateName(state_);
-    // Every state and expression comes and goes little by little.
-    for (const char* name : {"idle", "listening", "thinking", "speaking", "connecting", "sleeping", "happy", "surprised", "sad", "wave"}) {
-        float& w = weights_[name];
-        const bool on = wanted == name || (name == std::string(stateName(state_)) && !asleep_ && state_ != avatar::State::Idle);
-        w += ((on ? 1.f : 0.f) - w) * (1 - std::exp(-dt * 9));
+    // With nobody to look at, it looks around: a glance, a while, and back to the front.
+    if (now > gazeUntil_ && now - born_ > glanceAt_) {
+        seed_ = seed_ * 1103515245u + 12345u;
+        const bool away = gazeX_ == 0 && gazeY_ == 0 && !asleep_ && state_ != avatar::State::Listening;
+        gazeX_ = away ? float(int(seed_ >> 16) % 200 - 100) / 130 : 0;
+        gazeY_ = away ? float(int(seed_ >> 8) % 200 - 100) / 260 : 0;
+        glanceAt_ = now - born_ + (away ? .8 + double((seed_ >> 20) % 100) / 80 : 2.5 + double((seed_ >> 20) % 100) / 25);
     }
+    avatar::Rig::Now rig;
+    rig.expression = wanted;
+    rig.state = asleep_ || state_ == avatar::State::Idle ? "" : stateName(state_);
+    rig.energy = look_.energy, rig.voice = voice_, rig.low = look_.low, rig.mid = look_.mid, rig.high = look_.high;
+    rig.gazeX = asleep_ ? 0 : gazeX_, rig.gazeY = asleep_ ? 0 : gazeY_;
+    face(rig.eyes, rig.mouth);
+    rig_.update(dt, rig);
+    // A character of one piece: its weight goes up and down behind the voice, and it leans to where it looks.
+    to(squash_, squashSpeed_, voice_, 260, 17, dt);
+    to(lean_, leanSpeed_, rig.gazeX * .035f + .05f * weight("listening") - .03f * weight("sad") + .035f * weight("thinking") * float(std::sin(now * 1.3)), 60, 9, dt);
+    updateBits(dt);
     if (now - born_ > blinkAt_) {  // now and then, and sometimes twice
         blinks_ = blinks_ * 1103515245u + 12345u + uint32_t(now * 1000);
         blinkAt_ = now - born_ + ((blinks_ >> 16) % 6 == 0 ? .30 : 2.2 + double((blinks_ >> 16) % 300) / 100);
     }
+    if (bitPictures_.empty())
+        for (const avatar::Emitter& e : pack_.emitters) {
+            media::Picture p;
+            int w = 0, h = 0;
+            std::string error;
+            bitPictures_.push_back(!e.file.empty() && media::loadPicture(pack_.path + "/" + e.file, p, error) ? texture(renderer, std::move(p), {}, w, h) : nullptr);
+            bitSizes_.push_back({w, h});
+        }
     if (pack_.builtin >= 0) return;
     if (!pack_.layers.empty()) {
         if (!loaded_) {
@@ -158,7 +200,11 @@ void AvatarView::update(SDL_Renderer* renderer) {
     Clip* c = clip(name, renderer);
     if (c && c->player) {
         if (playing_) c->player->play();
-        if (c->player->update()) c->video.upload(renderer, *c->player->current());
+        if (c->player->update()) {
+            const media::VideoFrame& f = *c->player->current();
+            const bool first = !c->video.get();
+            if (c->video.upload(renderer, f) && first && f.format == media::PixelFormat::Rgba) c->box = filled(f.plane[0], f.width, f.height, f.stride[0]), c->sharp = !whole(c->box);
+        }
         if (c->player->state() == media::Player::State::Failed && !c->failed) c->failed = true, error_ = name + ": " + c->player->error();
     }
     const bool there = c && !c->failed && (!c->player || c->video.get());
@@ -219,76 +265,130 @@ bool AvatarView::drawClip(Canvas& canvas, const std::string& name, float x, floa
         if (c.sheet) from.x = n % a.columns * c.width, from.y = n / a.columns * c.height;
     }
     if (!t || !from.h) return false;
+    // Its size is that of what can be seen, and not of the empty space that its files bring. The quiet one gives the
+    // measure to the others, so that nobody grows when it raises an arm.
+    Rect box{0, 0, 1, 1};
+    if (pack_.trim) {
+        const auto q = clips_.find(pack_.nearest("idle"));
+        const bool same = q != clips_.end() && q->second.sharp && (q->second.player ? q->second.video.width() == from.w && q->second.video.height() == from.h : q->second.width == from.w && q->second.height == from.h);
+        box = same ? q->second.box : c.box;
+    }
     // A video or a picture has no joints: it breathes, leans, hops and beats with the voice as a whole, from its feet.
-    const float tt = float(std::fmod(clock_.now(), 3600.)), s = height / float(from.h);
+    const float tt = float(std::fmod(clock_.now(), 3600.)), s = height / (float(from.h) * box.h);
     const bool still = a.kind == avatar::Animation::Kind::Pictures && c.until.size() == 1;
-    const float breath = still ? .012f * std::sin(tt * (asleep_ ? 1.1f : 2.1f)) : 0;
-    const float hop = float(clock_.now() - reactAt_), jump = hop < .45f ? std::sin(hop / .45f * kTurn / 2) : 0;
-    const float sy = s * (1 + breath + .035f * voice_ + .05f * jump), sx = s * (1 - breath * .6f - .02f * voice_ - .03f * jump);
-    const float turn = .05f * weight("listening") * (still ? 1 : .4f) + .035f * weight("thinking") * std::sin(tt * 1.3f) * (still ? 1 : .3f);
-    const float cs = std::cos(turn), sn = std::sin(turn), w = float(from.w), h = float(from.h);
+    const float breath = still ? .012f * std::sin(tt * (asleep_ ? 1.1f : 2.1f)) : 0, much = pack_.bounce;
+    const float hop = float(clock_.now() - reactAt_), jump = hop < .45f ? std::sin(hop / .45f * kTurn / 2) * much : 0;
+    const float sy = s * (1 + breath + (.045f * squash_ + .05f * jump) * much), sx = s * (1 - breath * .6f - (.028f * squash_ + .03f * jump) * much);
+    const float turn = lean_ * much * (still ? 1 : .45f);
+    const float cs = std::cos(turn), sn = std::sin(turn), fx = float(from.w) * (box.x + box.w / 2), fy = float(from.h) * (box.y + box.h);
+    const float ground = y;
     y -= height * .05f * jump;
-    const Canvas::Affine m{cs * sx, sn * sx, -sn * sy, cs * sy, x - cs * sx * w / 2 + sn * sy * h, y - sn * sx * w / 2 - cs * sy * h};
-    canvas.sprite(t, m, from, alpha, light);
-    bounds_ = {x - w * sx / 2, y - h * sy, w * sx, h * sy};
+    const Canvas::Affine m{cs * sx, sn * sx, -sn * sy, cs * sy, x - cs * sx * fx + sn * sy * fy, y - sn * sx * fx - cs * sy * fy};
+    if (pack_.shadow.kind == avatar::Shadow::Kind::Shape && c.sharp) {
+        // Its own shape, laid on the floor away from the light, and a dark touch under its feet.
+        const float flat = .20f, slant = -side_ * .55f, dark = pack_.shadow.alpha * alpha * light;
+        const Canvas::Affine shade{m.a, m.b * flat, m.c - m.d * slant, m.d * flat, m.e - (m.f - ground) * slant, ground + (m.f - ground) * flat};
+        for (float w : {1.f, 1.03f}) canvas.sprite(t, {shade.a * w, shade.b, shade.c, shade.d, shade.e - (w - 1) * shade.a * fx, shade.f}, from, Color{0, 0, 0, dark * .42f});
+        canvas.ellipse(x, ground, height * box.w / box.h * float(from.w) / float(from.h) * .30f, height * .022f, Color{0, 0, 0, dark}, Color{0, 0, 0, 0});
+    } else drawShadow(canvas, x, ground, height, alpha * light);
+    canvas.sprite(t, m, from, Color{tint_.r * light, tint_.g * light, tint_.b * light, alpha});
+    const float w = float(from.w) * box.w * sx, h = float(from.h) * box.h * sy;
+    bounds_ = {x - w / 2, y - h, w, h};
+    canvas_ = {height / pack_.height, 0, 0, height / pack_.height, x - pack_.width * height / pack_.height / 2, y - height};
     return true;
 }
 
-void AvatarView::drawLayers(Canvas& canvas, float x, float y, float height, float alpha, float light) {
-    const float s = height / pack_.height, t = float(std::fmod(clock_.now() - born_, 3600.));
+void AvatarView::drawShadow(Canvas& canvas, float x, float y, float height, float alpha) {
+    if (pack_.shadow.kind == avatar::Shadow::Kind::None) return;
+    // It gets smaller and lighter as the body leaves the floor, and goes to the side that the light leaves.
+    const float up = clamp01(squash_ * .15f), w = height * pack_.shadow.wide * (1 - up * .3f), a = pack_.shadow.alpha * alpha * (1 - up * .4f);
+    canvas.ellipse(x - side_ * height * .10f, y - height * .008f, w * 1.15f, height * .040f, Color{0, 0, 0, a * .55f}, Color{0, 0, 0, 0});
+    canvas.ellipse(x - side_ * height * .03f, y - height * .012f, w * .72f, height * .026f, Color{0, 0, 0, a * .8f}, Color{0, 0, 0, 0});
+}
+
+void AvatarView::updateBits(float dt) {
+    auto chance = [&] { return float((seed_ = seed_ * 1103515245u + 12345u) >> 16 & 1023) / 1023; };
+    for (size_t i = 0; i < pack_.emitters.size(); i++) {
+        const avatar::Emitter& e = pack_.emitters[i];
+        due_[i] += e.rate * weight(e.with) * dt;
+        for (; due_[i] >= 1; due_[i] -= 1) {
+            if (bits_.size() >= 96) continue;
+            float x = e.x, y = e.y;
+            if (e.layer >= 0 && size_t(e.layer) < joints_.size() && canvas_.a > 0) {  // it comes out of a hand, wherever it is
+                const Canvas::Affine& j = joints_[size_t(e.layer)];
+                x += (j.e - canvas_.e) / canvas_.a, y += (j.f - canvas_.f) / canvas_.d;
+            }
+            const float k = chance() * 2 - 1;
+            bits_.push_back({int(i), x + k * e.spread, y + (chance() - .5f) * e.spread * .5f, e.speedX * (.7f + .6f * chance()) + k * std::fabs(e.speedY) * .25f, e.speedY * (.7f + .6f * chance()), 0, e.life * (.75f + .5f * chance()), chance() * 40 - 20, e.size * (.7f + .6f * chance())});
+        }
+    }
+    for (Bit& b : bits_) {
+        const avatar::Emitter& e = pack_.emitters[size_t(b.from)];
+        b.age += dt, b.vy += e.gravity * dt, b.x += b.vx * dt, b.y += b.vy * dt, b.turn += e.turn * dt;
+    }
+    bits_.erase(std::remove_if(bits_.begin(), bits_.end(), [](const Bit& b) { return b.age >= b.life; }), bits_.end());
+}
+
+void AvatarView::drawBits(Canvas& canvas, float alpha) {
+    for (const Bit& b : bits_) {
+        const avatar::Emitter& e = pack_.emitters[size_t(b.from)];
+        const float v = b.age / b.life, a = alpha * std::min(1.f, v * 6) * (1 - v * v), s = b.size * canvas_.a * (.6f + .4f * std::min(1.f, v * 5));
+        const float x = canvas_.a * (b.x + std::sin(b.age * 3 + b.size) * 4) + canvas_.e, y = canvas_.d * b.y + canvas_.f;
+        if (SDL_Texture* t = bitPictures_[size_t(b.from)]) {
+            const float k = s / float(std::max(1, bitSizes_[size_t(b.from)].y)), r = b.turn * kTurn / 360, cs = std::cos(r) * k, sn = std::sin(r) * k, w = float(bitSizes_[size_t(b.from)].x), h = float(bitSizes_[size_t(b.from)].y);
+            canvas.sprite(t, {cs, sn, -sn, cs, x - (cs * w - sn * h) / 2, y - (sn * w + cs * h) / 2}, {0, 0, int(w), int(h)}, a);
+        } else drawBit(canvas, e.shape, x, y, s, b.turn, Color{e.r, e.g, e.b, a});
+    }
+}
+
+// Which eyes and which mouth.
+void AvatarView::face(std::string& eyes, std::string& mouth) const {
     const std::string reaction = expression();
-    // Which eyes and which mouth.
     const float toBlink = float(blinkAt_ - (clock_.now() - born_));
-    std::string eyes = asleep_ && reaction.empty() ? "closed" : reaction == "happy" || reaction == "wave" ? "happy" : reaction == "surprised" ? "wide" : reaction == "sad" ? "sad"
-                     : state_ == avatar::State::Thinking ? "up" : state_ == avatar::State::Error || state_ == avatar::State::Disconnected ? "sad" : "open";
+    eyes = asleep_ && reaction.empty() ? "closed" : reaction == "happy" || reaction == "wave" ? "happy" : reaction == "surprised" ? "wide" : reaction == "sad" ? "sad"
+         : state_ == avatar::State::Thinking ? "up" : state_ == avatar::State::Error || state_ == avatar::State::Disconnected ? "sad" : "open";
     if (toBlink < .13f && eyes != "happy") eyes = "closed";
-    std::string mouth = reaction == "surprised" ? "o" : reaction == "happy" || reaction == "wave" ? "happy" : reaction == "sad" || eyes == "sad" ? "sad" : asleep_ ? "sleep" : "closed";
-    if (state_ == avatar::State::Speaking || voice_ > .08f) mouth = voice_ < .10f ? "closed" : voice_ < .32f ? "small" : voice_ < .62f ? "open" : "wide";
+    mouth = reaction == "surprised" ? "o" : reaction == "happy" || reaction == "wave" ? "happy" : reaction == "sad" || eyes == "sad" ? "sad" : asleep_ ? "sleep" : "closed";
     auto offered = [&](auto list, const std::string& v) {
         for (const avatar::Layer& l : pack_.layers)
             if (has(l.*list, v)) return true;
         return false;
     };
+    if (state_ == avatar::State::Speaking || voice_ > .08f) {
+        // The sound's own shape, for the characters that have those mouths; the others open more or less.
+        const audio::Mouth m{voice_, look_.low, look_.mid, look_.high};
+        const std::string shape = audio::Mouth::name(m.shape());
+        mouth = look_.low + look_.mid + look_.high > 0 && offered(&avatar::Layer::mouth, shape) ? shape : voice_ < .10f ? "closed" : voice_ < .32f ? "small" : voice_ < .62f ? "open" : "wide";
+    }
     if (!offered(&avatar::Layer::eyes, eyes)) eyes = "open";
     if (mouth == "wide" && !offered(&avatar::Layer::mouth, mouth)) mouth = "open";
     if (!offered(&avatar::Layer::mouth, mouth)) mouth = "closed";
-    const std::string now = !reaction.empty() ? reaction : asleep_ ? "sleeping" : stateName(state_);
+}
 
-    struct Joint {
-        Canvas::Affine m;
-        float alpha;
-    };
-    std::vector<Joint> joints(pack_.layers.size());
-    const Canvas::Affine root{s, 0, 0, s, x - pack_.width * s / 2, y - pack_.height * s};
+void AvatarView::drawLayers(Canvas& canvas, float x, float y, float height, float alpha, float light) {
+    const float s = height / pack_.height, t = float(std::fmod(clock_.now() - born_, 3600.));
+    const std::vector<avatar::Rig::Pose>& poses = rig_.poses();
+    std::vector<float> faded(poses.size());
+    joints_.resize(poses.size());
+    const Canvas::Affine root = canvas_ = {s, 0, 0, s, x - pack_.width * s / 2, y - pack_.height * s};
+    drawShadow(canvas, x, y, height, alpha * light);
     for (size_t i = 0; i < pack_.layers.size(); i++) {
         const avatar::Layer& l = pack_.layers[i];
-        float dx = 0, dy = 0, turn = 0, sx = 1, sy = 1, a = 0;
-        bool fades = false;
-        for (const avatar::Motion& m : l.motions) {
-            const float v = m.amount * weight(m.with) * (m.hz > 0 ? std::sin(kTurn * (m.hz * t + m.phase)) : 1);
-            switch (m.what) {
-                case avatar::Motion::What::X: dx += v; break;
-                case avatar::Motion::What::Y: dy += v; break;
-                case avatar::Motion::What::Rotate: turn += v; break;
-                case avatar::Motion::What::ScaleX: sx += v; break;
-                case avatar::Motion::What::ScaleY: sy += v; break;
-                case avatar::Motion::What::Alpha: a += v, fades = true; break;
-            }
-        }
+        const avatar::Rig::Pose& q = poses[i];
         const bool child = l.parent >= 0;
-        const Canvas::Affine p = child ? joints[size_t(l.parent)].m : root;
+        const Canvas::Affine p = child ? joints_[size_t(l.parent)] : root;
         // The joint's place in its parent: both are given in the canvas, so what is said of one is easy to see in the art.
         const float px = child ? l.x - pack_.layers[size_t(l.parent)].x : l.x, py = child ? l.y - pack_.layers[size_t(l.parent)].y : l.y;
-        const float r = turn * kTurn / 360, cs = std::cos(r), sn = std::sin(r), jx = px + dx, jy = py + dy;
-        const Canvas::Affine own{cs * sx, sn * sx, -sn * sy, cs * sy, jx, jy};
-        joints[i].m = {p.a * own.a + p.c * own.b, p.b * own.a + p.d * own.b, p.a * own.c + p.c * own.d, p.b * own.c + p.d * own.d, p.a * own.e + p.c * own.f + p.e, p.b * own.e + p.d * own.f + p.f};
-        joints[i].alpha = (child ? joints[size_t(l.parent)].alpha : 1) * clamp01(fades ? l.alpha + a : l.alpha);
-        const bool shows = (l.eyes.empty() || has(l.eyes, eyes)) && (l.mouth.empty() || has(l.mouth, mouth)) && (l.only.empty() || has(l.only, now));
-        if (!shows || i >= layers_.size() || !layers_[i]) continue;
-        Canvas::Affine d = joints[i].m;
+        const float r = q.turn * kTurn / 360, cs = std::cos(r), sn = std::sin(r);
+        const Canvas::Affine own{cs * q.sx, sn * q.sx, -sn * q.sy, cs * q.sy, px + q.x, py + q.y};
+        joints_[i] = {p.a * own.a + p.c * own.b, p.b * own.a + p.d * own.b, p.a * own.c + p.c * own.d, p.b * own.c + p.d * own.d, p.a * own.e + p.c * own.f + p.e, p.b * own.e + p.d * own.f + p.f};
+        faded[i] = (child ? faded[size_t(l.parent)] : 1) * clamp01(q.alpha);
+        if (q.shown <= .01f || i >= layers_.size() || !layers_[i]) continue;
+        Canvas::Affine d = joints_[i];
         d.e -= d.a * l.pivotX + d.c * l.pivotY;
         d.f -= d.b * l.pivotX + d.d * l.pivotY;
-        canvas.sprite(layers_[i], d, {0, 0, sizes_[i].x, sizes_[i].y}, alpha * joints[i].alpha, light);
+        const float bend = l.bend * weight(l.bendWith) * (l.bendHz > 0 ? std::sin(kTurn * l.bendHz * t + l.x) : 1);
+        canvas.sprite(layers_[i], d, {0, 0, sizes_[i].x, sizes_[i].y}, Color{tint_.r * light, tint_.g * light, tint_.b * light, alpha * faded[i] * q.shown}, bend, l.pivotY);
     }
     bounds_ = {x - pack_.width * s / 2, y - height, pack_.width * s, height};
 }
@@ -306,15 +406,19 @@ void AvatarView::draw(Canvas& canvas, float x, float y, float height, float alph
         if (e == "happy" || e == "wave") look.openness = .1f, look.energy = 1;
         if (e == "sad") s = avatar::State::Error;
         drawLumi(canvas, x, y - height * .5f, height, look, s, clock_.now() - born_, alpha * light, pack_.builtin);
+        canvas_ = {height / pack_.height, 0, 0, height / pack_.height, x - pack_.width * height / pack_.height / 2, y - height};
+        drawBits(canvas, alpha);
         bounds_ = {x - height * .45f, y - height, height * .9f, height};
         return;
     }
-    const float w = height * .36f;
-    canvas.ellipse(x, y - height * .012f, w, height * .035f, Color{0, 0, 0, .34f * alpha * light}, Color{0, 0, 0, 0});
-    if (!pack_.layers.empty() && (pack_.animations.empty() || pack_.nearest(showing_).empty())) return drawLayers(canvas, x, y, height, alpha, light);
+    if (!pack_.layers.empty() && (pack_.animations.empty() || pack_.nearest(showing_).empty())) {
+        drawLayers(canvas, x, y, height, alpha, light);
+        return drawBits(canvas, alpha);
+    }
     const float v = before_.empty() ? 1 : ease(float((clock_.now() - changedAt_) / kFade));
     if (v < 1) drawClip(canvas, before_, x, y, height, alpha, light);
     drawClip(canvas, showing_, x, y, height, alpha * v, light);
+    drawBits(canvas, alpha);
 }
 
 AvatarView::Part AvatarView::hit(float px, float py) const {

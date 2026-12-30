@@ -28,6 +28,10 @@ struct Config {
     std::string avatar = "muse";     // the usual character, by id
     std::string personality;         // its id; empty: Muse as it is
     bool ambience = true;            // the sound of the rooms that are drawn
+    bool museSeen = false;           // the account's Muse has come once, and was put in its place
+    int longest = 15;                // minutes of a conversation without a pause
+    int sleepFps = 30;               // pictures a second while nobody is there; 0: always all
+    std::string profile;             // who is using it; empty: the first one
     bool touchTalk = true;           // holding a finger on the character begins a conversation
 
     struct Room {
@@ -37,6 +41,12 @@ struct Config {
         bool favourite = false;
         bool usual() const { return avatar.empty() && size == 1 && x == 0 && y == 0 && sound && !favourite; }
     };
+    struct Character {  // how its owner wants each one
+        float bounce = 1;   // how much it moves
+        std::string shadow; // empty: its own; shape, oval or none
+        bool usual() const { return bounce == 1 && shadow.empty(); }
+    };
+    std::map<std::string, Character> characters;
     std::map<std::string, Room> rooms;  // by id; only those that are not as usual
 
     // A missing file or a bad value gives the default; it never fails.

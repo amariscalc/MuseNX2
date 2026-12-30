@@ -49,6 +49,15 @@ bool isFolder(const std::string& path) {
     struct stat s;
     return stat(path.c_str(), &s) == 0 && S_ISDIR(s.st_mode);
 }
+bool copyFile(const std::string& from, const std::string& to) {
+    FILE *a = std::fopen(from.c_str(), "rb"), *b = a ? std::fopen(to.c_str(), "wb") : nullptr;
+    char d[16384];
+    bool ok = a && b;
+    for (size_t n; ok && (n = std::fread(d, 1, sizeof d, a)) > 0;) ok = std::fwrite(d, 1, n, b) == n;
+    if (a) std::fclose(a);
+    if (b) ok = std::fclose(b) == 0 && ok;
+    return ok;
+}
 size_t fileSize(const std::string& path) {
     struct stat s;
     return stat(path.c_str(), &s) == 0 ? size_t(s.st_size) : 0;

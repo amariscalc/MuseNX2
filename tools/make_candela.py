@@ -83,10 +83,32 @@ def gape(rx, ry):
     def draw(d): d.ellipse(p(CX - rx, 464 - ry * .5, CX + rx, 464 + ry * 1.5), fill=(*INK, 255)); d.pieslice(p(CX - rx * .66, 464 + ry * .55, CX + rx * .66, 464 + ry * 1.9), 180, 360, fill=(240, 104, 96, 255))
     return draw
 mouth("mouth-closed", ["closed"], lambda d: d.arc(p(CX - 24, 440, CX + 24, 474), 20, 160, fill=(*INK, 255), width=7 * S)); mouth("mouth-small", ["small"], gape(14, 9)); mouth("mouth-open", ["open"], gape(20, 17)); mouth("mouth-wide", ["wide"], gape(26, 27)); mouth("mouth-o", ["o"], lambda d: d.ellipse(p(CX - 15, 452, CX + 15, 490), fill=(*INK, 255)))
+mouth("mouth-aa", ["aa"], gape(23, 22)); mouth("mouth-ee", ["ee"], lambda d: (d.rounded_rectangle(p(CX - 30, 454, CX + 30, 480), 13 * S, fill=(*INK, 255)), d.rounded_rectangle(p(CX - 22, 456, CX + 22, 464), 4 * S, fill=(255, 250, 236, 255))))
+mouth("mouth-oo", ["oo"], lambda d: (d.ellipse(p(CX - 13, 450, CX + 13, 482), fill=(*INK, 255)), d.ellipse(p(CX - 7, 466, CX + 7, 478), fill=(240, 104, 96, 255))))
+mouth("mouth-ss", ["ss"], lambda d: (d.rounded_rectangle(p(CX - 24, 457, CX + 24, 473), 8 * S, fill=(*INK, 255)), d.rounded_rectangle(p(CX - 19, 460, CX + 19, 468), 4 * S, fill=(255, 250, 236, 255))))
 mouth("mouth-happy", ["happy"], lambda d: (d.pieslice(p(CX - 34, 424, CX + 34, 498), 0, 180, fill=(*INK, 255)), d.pieslice(p(CX - 20, 472, CX + 20, 512), 180, 360, fill=(240, 104, 96, 255))))
 mouth("mouth-sad", ["sad"], lambda d: d.arc(p(CX - 22, 462, CX + 22, 496), 200, 340, fill=(*INK, 255), width=7 * S)); mouth("mouth-sleep", ["sleep"], lambda d: d.ellipse(p(CX - 9, 458, CX + 9, 472), fill=(*INK, 255)))
+# What comes behind the rest, what bends, and what is nearer.
+for l in layers:
+    if l["name"].startswith("leaf"): l["spring"] = {"stiffness": 95, "damping": 5, "follow": 1.2, "limit": 38}; l["bend"] = {"amount": 9, "hz": .37}
+    if l["name"] == "rope": l["spring"] = {"stiffness": 140, "damping": 6, "follow": 1}
+    if l["name"].startswith("arm"): l["spring"] = {"stiffness": 60, "damping": 7, "follow": .5, "limit": 24}
+    if l["name"] in ("face",): l["depth"] = 16
+    if l["name"] == "cheeks": l["depth"] = -3
+    if l["name"].startswith("eyes"): l["depth"] = 5
+def track(layer, what, *keys): return {"layer": layer, "what": what, "keys": [list(k) for k in keys]}
+clips = {
+    "hop": {"with": "happy", "seconds": 1.1, "priority": 1, "blend": .08, "tracks": [track("hips", "scale_y", (0, 0), (.12, -.12, "out"), (.3, .08, "out"), (.62, -.07, "in"), (.82, .02), (1.1, 0)), track("hips", "y", (0, 0), (.12, 0), (.36, -58, "out"), (.62, 0, "in"), (1.1, 0))]},
+    "hello": {"with": "wave", "seconds": 1.6, "priority": 1, "tracks": [track("sway", "rotate", (0, 0), (.3, -7, "back"), (1.2, -5), (1.6, 0)), track("hips", "y", (0, 0), (.25, -16, "out"), (.5, 0, "bounce"))]},
+    "startle": {"with": "surprised", "seconds": .9, "priority": 2, "blend": .04, "tracks": [track("hips", "y", (0, 0), (.14, -44, "out"), (.42, 0, "bounce")), track("face", "y", (0, 0), (.12, -10, "out"), (.9, 0))]},
+    "sigh": {"with": "sad", "seconds": 1.6, "hold": True, "tracks": [track("hips", "scale_y", (0, 0), (.5, .03, "out"), (1.6, -.05)), track("face", "y", (0, 0), (1.4, 8))]},
+    "ponder": {"with": "thinking", "seconds": 4, "loop": True, "blend": .5, "tracks": [track("sway", "rotate", (0, 0), (1, 4), (2, 3), (3, -3), (4, 0))]}}
+warm = {"with": "happy", "layer": "sway", "x": 0, "y": -260, "spread": 110, "speed_y": -90, "life": 1.3}
+particles = [{**warm, "shape": "spark", "rate": 9, "size": 26, "color": "#FFD27A"}, {**warm, "shape": "heart", "rate": 2.5, "size": 30, "color": "#FF8A7A"},
+             {"shape": "z", "with": "sleeping", "x": 420, "y": 240, "rate": .7, "life": 2.6, "size": 34, "speed_x": 24, "speed_y": -46, "spread": 6, "color": "#FFE2B2"},
+             {"shape": "note", "with": "listening", "x": 470, "y": 300, "rate": .8, "life": 1.8, "size": 26, "speed_x": 20, "speed_y": -50, "spread": 20, "color": "#9BE0C8"}]
 for l in layers: l["parent"] = l.get("parent", ""); l["parent"] or l.pop("parent")
-(OUT / "avatar.json").write_text(json.dumps({"format": 1, "name": "Candela", "author": "@amariscalc", "license": "MIT", "accent": "#FFAA5C", "text": {"es": "Un espíritu que vive en un farolillo de papel", "en": "A spirit that lives in a paper lantern"}, "preview": "preview.png", "scale": 1.12, "head": .58, "canvas": {"width": W, "height": H}, "layers": layers}, ensure_ascii=False, indent=1) + "\n")
+(OUT / "avatar.json").write_text(json.dumps({"format": 1, "name": "Candela", "author": "@amariscalc", "license": "MIT", "accent": "#FFAA5C", "text": {"es": "Un espíritu que vive en un farolillo de papel", "en": "A spirit that lives in a paper lantern"}, "preview": "preview.png", "scale": 1.12, "head": .58, "canvas": {"width": W, "height": H}, "shadow": {"kind": "oval", "wide": .30}, "layers": layers, "clips": clips, "particles": particles}, ensure_ascii=False, indent=1) + "\n")
 pre = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 for l in layers:
     if "image" in l and ("eyes" not in l or "open" in l["eyes"]) and ("mouth" not in l or "closed" in l["mouth"]): pre.alpha_composite(Image.open(OUT / l["image"]), (l["x"] - l["pivot_x"], l["y"] - l["pivot_y"]))

@@ -60,6 +60,7 @@ private:
     size_t cueAt_ = 0;
     float ambient(size_t channel);
     std::string ambience_;
+    float snap_ = 0;
     float ambientTarget_ = 0, ambientGain_ = 0, nightGain_ = 0, wind_[2] = {}, slow_ = 0;
     bool ambientNight_ = false, struck_ = false;
     double ambientAt_ = 0, bellAt_ = -10, bellNext_ = 4;

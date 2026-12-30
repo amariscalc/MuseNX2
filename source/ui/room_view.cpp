@@ -1,6 +1,8 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "ui/room_view.h"
 
+#include "ui/figures.h"
+
 #include <algorithm>
 
 namespace mnx::ui {
@@ -9,7 +11,11 @@ constexpr double kFade = .35;
 }
 
 RoomView::RoomView(const rooms::Room& room, const Clock& clock, media::Clip::DecoderFactory hardware)
-    : room_(room), clock_(clock), hardware_(std::move(hardware)), live_(LiveScene::make(room.scene)) {}
+    : room_(room), clock_(clock), hardware_(std::move(hardware)), live_(LiveScene::make(room.scene)) {
+    if (live_) live_->setAccent({room_.r, room_.g, room_.b, 1});
+    props_.set(room_.props);
+    props_.folders({room_.path});
+}
 
 RoomView::Track* RoomView::track(const std::string& file) {
     auto& t = tracks_[file];
@@ -77,6 +83,7 @@ void RoomView::setPlaying(bool playing) {
 }
 
 void RoomView::update(SDL_Renderer* renderer) {
+    if (playing_) props_.update(clock_.now(), hour_);
     if (live_) return playing_ ? live_->update(clock_.now(), hour_) : void();
     for (auto& [file, t] : tracks_)
         if (t->player->update()) t->texture.upload(renderer, *t->player->current());
@@ -104,7 +111,43 @@ SDL_FPoint RoomView::place(const Rect& r, float u, float v) const {
     return {r.x + (u - c.x) / c.w * r.w, r.y + (v - c.y) / c.h * r.h};
 }
 
+Rect RoomView::all(const Rect& r) const {
+    const SDL_FPoint a = place(r, 0, 0), b = place(r, 1, 1);
+    return {a.x, a.y, b.x - a.x, b.y - a.y};
+}
+
+Color RoomView::light() const { return live_ ? mix(kWhite, live_->ambient().tint, .8f) : hour_ >= 19 || hour_ < 7 ? Color{.72f, .76f, .95f, 1} : kWhite; }
+
+namespace {
+struct Inside {  // nothing of a room is seen out of its place
+    SDL_Renderer* renderer;
+    Inside(Canvas& c, const Rect& r) : renderer(c.renderer()) {
+        const SDL_Rect clip{int(r.x * c.scale()), int(r.y * c.scale()), int(std::ceil(r.w * c.scale())), int(std::ceil(r.h * c.scale()))};
+        SDL_RenderSetClipRect(renderer, &clip);
+    }
+    ~Inside() { SDL_RenderSetClipRect(renderer, nullptr); }
+};
+Color dim(Color c, float l) { return {c.r * l, c.g * l, c.b * l, 1}; }
+}  // namespace
+
+void RoomView::drawFront(Canvas& canvas, const Rect& r, float l, float alpha) {
+    if (props_.props().empty()) return;
+    Inside inside(canvas, r);
+    props_.draw(canvas, all(r), true, dim(light(), l), alpha);
+}
+
 void RoomView::draw(Canvas& canvas, const Rect& r, float radius, float light, float alpha) {
+    struct Behind {  // whatever is drawn below, the things go over it
+        RoomView& v;
+        Canvas& c;
+        const Rect& r;
+        float l, a;
+        ~Behind() {
+            if (v.props_.props().empty() || !v.visible()) return;
+            Inside inside(c, r);
+            v.props_.draw(c, v.all(r), false, dim(v.light(), l), a);
+        }
+    } behind{*this, canvas, r, light, alpha};
     if (live_) return live_->draw(canvas, r, radius, light, alpha);
     if (!visible()) return;
     const float v = ease(float((clock_.now() - fadeAt_) / kFade));

@@ -96,6 +96,7 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
         out.g = float(g) / 255;
         out.b = float(b) / 255;
     }
+    out.props = loadProps(folder);
     out.drawnAvatar = ini.get("avatar") == "drawn";
     out.avatarX = number(ini, "avatar_x", out.avatarX, 0, 1);
     out.avatarY = number(ini, "avatar_y", out.avatarY, 0, 1);
@@ -116,7 +117,7 @@ bool saveRoom(const std::string& folder, const Room& r) {
     ini.set("accent", text);
     ini.set("avatar", r.drawnAvatar ? "drawn" : "");
     real("avatar_x", r.avatarX), real("avatar_y", r.avatarY), real("avatar_size", r.avatarSize);
-    return ini.save(folder + "/room.ini");
+    return ini.save(folder + "/room.ini") && saveProps(folder, r.props);
 }
 
 void Catalog::settle() {
@@ -132,6 +133,7 @@ void Catalog::settle() {
         const Room& from = rooms[size_t(b)];
         for (const auto& [name, file] : from.clips) r.clips[name] = "=" + from.path + "/" + file;
         r.scene = from.scene;
+        if (r.props.empty()) r.props = from.props;
         r.actions = from.actions;
         i++;
     }

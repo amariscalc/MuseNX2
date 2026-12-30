@@ -13,9 +13,7 @@
 
 namespace mnx::ui {
 namespace {
-constexpr int kAcross = 4, kDown = 2, kEditRows = 10;
-constexpr unsigned kAccents[] = {0x40D6C6, 0x68B8FF, 0x967AFF, 0xFF7FB2, 0xFF9E6B, 0xFFD166, 0x8BD96B, 0xE8EDF5};
-const char* const kAmbiences[] = {"", "garden", "rain", "night"};
+constexpr int kAcross = 4, kDown = 2;
 }  // namespace
 
 // The first picture of each room, decoded once by a thread: the library does not keep a video open for each one.
@@ -172,7 +170,7 @@ void App::drawLibrary(float a) {
         x += w + 10;
     }
     button({888, 96, 164, 42}, tr("Importar ZIP", "Bring in a ZIP"), kImport, false, a);
-    button({1064, 96, 172, 42}, tr("Nueva habitación", "New room"), kNew, true, a);
+    button({1064, 96, 172, 42}, isFile(platform::dataPath("draft/room.ini")) ? tr("Seguir borrador", "Go on") : tr("Nueva habitación", "New room"), kNew, true, a);
     const auto list = shelf();
     shelfAt_ = std::clamp(shelfAt_, 0, std::max(0, int(list.size()) - 1));
     if (list.empty()) canvas_.text(640, 360, shelf_ == 1 ? tr("Aún no hay favoritas", "No favourites yet") : tr("Aún no has hecho ninguna", "You have not made any yet"), Font::Bold, 24, kMuted.alpha(a), Align::Center);
@@ -194,154 +192,4 @@ void App::drawLibrary(float a) {
     drawHints({{"A", tr("Abrir", "Open")}, {"X", tr("Editar", "Edit")}, {"Y", tr("Favorita", "Favourite")}, {"−", tr("Importar", "Bring in")}, {"+", tr("Filtro", "Filter")}, {"B", tr("Habitaciones", "Rooms")}}, a);
 }
 
-// ---- The editor ----------------------------------------------------------------------------------------------------
-
-void App::startEditor(int index) {
-    if (views_.empty()) return;
-    draftAt_ = std::clamp(index, 0, int(views_.size()) - 1);
-    const rooms::Room& from = views_[size_t(draftAt_)]->room();
-    const Config::Room p = prefs(draftAt_);
-    draft_ = from;
-    draftAvatar_ = p.avatar;
-    // What was moved in Avatars becomes the room's own.
-    draft_.avatarX = std::clamp(draft_.avatarX + p.x, 0.f, 1.f), draft_.avatarY = std::clamp(draft_.avatarY + p.y + from.avatarSize * (1 - p.size) * .5f, 0.f, 1.f), draft_.avatarSize = std::clamp(draft_.avatarSize * p.size, .02f, 1.f);
-    if (!from.fromUser) {  // what comes with MuseNX2 is not changed: a new one leans on it
-        draft_.id.clear();
-        draft_.base = from.id;
-        draft_.titleEs += tr(" (mía)", " (mine)"), draft_.titleEn += " (mine)";
-        draft_.fromUser = true;
-    }
-    editRow_ = 0;
-    eraseAsked_ = false;
-    editing_ = true;
-}
-
-void App::changeDraft(int row, int step) {
-    if (row != 9) eraseAsked_ = false;
-    switch (row) {
-        case 0: {
-            if (draft_.base.empty()) return say(tr("Esta habitación tiene su propio vídeo", "This room has a video of its own"));
-            for (int k = 0, i = draftAt_; k < int(views_.size()); k++) {
-                i = (i + step + int(views_.size())) % int(views_.size());
-                const rooms::Room& r = views_[size_t(i)]->room();
-                if (!r.base.empty()) continue;  // only from the ones that have something of their own
-                draftAt_ = i;
-                draft_.base = r.id;
-                break;
-            }
-            break;
-        }
-        case 1: {
-            std::string s;
-            if (platform::askText(tr("Nombre de la habitación", "The room's name"), 40, s) && !s.empty()) draft_.titleEs = draft_.titleEn = s;
-            break;
-        }
-        case 2: {
-            int at = 0;
-            for (int i = 0; i < 8; i++)
-                if (std::fabs(float(kAccents[i] >> 16 & 255) / 255 - draft_.r) + std::fabs(float(kAccents[i] >> 8 & 255) / 255 - draft_.g) < .02f) at = i;
-            const unsigned c = kAccents[(at + step + 8) % 8];
-            draft_.r = float(c >> 16 & 255) / 255, draft_.g = float(c >> 8 & 255) / 255, draft_.b = float(c & 255) / 255;
-            break;
-        }
-        case 3: {  // "", the usual one, and then each character
-            int at = 0;
-            const int n = int(castOrder_.size()) + 1;
-            for (int i = 1; i < n; i++)
-                if (castOrder_[size_t(i - 1)] == draftAvatar_) at = i;
-            at = (at + step + n) % n;
-            draftAvatar_ = at ? castOrder_[size_t(at - 1)] : "";
-            draft_.drawnAvatar = draftAvatar_ != "none";
-            break;
-        }
-        case 4: draft_.avatarSize = std::clamp(draft_.avatarSize + float(step) * .02f, .08f, 1.f); break;
-        case 5: draft_.avatarX = std::clamp(draft_.avatarX + float(step) * .02f, 0.f, 1.f); break;
-        case 6: draft_.avatarY = std::clamp(draft_.avatarY - float(step) * .02f, 0.f, 1.f); break;
-        case 7: {
-            int at = 0;
-            for (int i = 0; i < 4; i++)
-                if (draft_.ambience == kAmbiences[i]) at = i;
-            draft_.ambience = kAmbiences[(at + step + 4) % 4];
-            break;
-        }
-        case 8: {
-            const std::string shelf = platform::dataPath("rooms");
-            ::mkdir(shelf.c_str(), 0777);
-            if (draft_.id.empty())
-                for (int n = 1; draft_.id.empty() || isFolder(shelf + "/" + draft_.id) || catalog_.find(draft_.id) >= 0; n++) draft_.id = "my-room-" + std::to_string(n);
-            ::mkdir((shelf + "/" + draft_.id).c_str(), 0777);
-            if (!draft_.base.empty()) draft_.scene.clear();  // the base gives it
-            if (!rooms::saveRoom(shelf + "/" + draft_.id, draft_)) return say(tr("No se ha podido guardar", "It could not be saved"));
-            editing_ = false;
-            const int i = placeRoom(draft_.id);
-            if (i < 0) return say(tr("No se ha podido guardar", "It could not be saved"));
-            Config::Room p = prefs(i);
-            p.avatar = draftAvatar_, p.size = 1, p.x = p.y = 0;
-            setPrefs(i, p);
-            choose(i);
-            return say(tr("Habitación guardada", "Room saved"));
-        }
-        case 9: {
-            if (draft_.id.empty()) return void(editing_ = false);
-            if (!eraseAsked_) return eraseAsked_ = true, say(tr("Pulsa otra vez para borrarla del todo", "Press again to delete it for good"));
-            const std::string id = draft_.id;
-            for (const rooms::Room& r : catalog_.rooms)
-                if (r.base == id) return say(tr("Otra habitación usa su vídeo", "Another room uses its video"));
-            editing_ = eraseAsked_ = false;
-            output_.setRoom(nullptr);
-            if (const int i = catalog_.find(id); i >= 0) views_[size_t(i)]->setPlaying(false), views_[size_t(i)]->release(true);
-            removeFolder(platform::dataPath("rooms/" + id));
-            config_.rooms.erase(id);
-            saveConfig();
-            placeRoom(id);
-            return say(tr("Habitación borrada", "Room deleted"));
-        }
-        default: break;
-    }
-}
-
-void App::handleEditor(Button b) {
-    if (b == Button::B) return void(editing_ = false);
-    if (b == Button::Up || b == Button::Down) editRow_ = (editRow_ + (b == Button::Down ? 1 : kEditRows - 1)) % kEditRows;
-    if (b == Button::Left || b == Button::Right) {
-        if (editRow_ < 8 && editRow_ != 1) changeDraft(editRow_, b == Button::Right ? 1 : -1);
-    }
-    if (b == Button::A) changeDraft(editRow_, 1);
-    if (b == Button::X) changeDraft(8, 1);
-    if (b == Button::Y && !draft_.id.empty()) exportFolder(platform::dataPath("rooms/" + draft_.id), draft_.id);
-}
-
-void App::drawEditor(float a) {
-    canvas_.text(46, 118, draft_.id.empty() ? tr("Nueva habitación", "New room") : tr("Editar habitación", "Edit the room"), Font::Bold, 26, kWhite.alpha(a));
-    drawThumb(draftAt_, kEditStage, 0, a);
-    if (views_[size_t(draftAt_)]->live() || views_[size_t(draftAt_)]->visible()) drawCharacter(draftAt_, kEditStage, 1, a);
-    else if (AvatarView* v = castView(characterOf(draftAt_))) {  // the video is not open: the picture has its shape
-        const float h = kEditStage.h * draft_.avatarSize;
-        v->draw(canvas_, kEditStage.x + kEditStage.w * draft_.avatarX, kEditStage.y + kEditStage.h * draft_.avatarY + h / 2, h, a);
-    }
-    canvas_.outline(kEditStage, 4, 2.4f, Color{draft_.r, draft_.g, draft_.b, a});
-    canvas_.text(kEditStage.x, kEditStage.y + kEditStage.h + 30, tr("Arrastra el personaje con el dedo para ponerlo en su sitio", "Drag the character with a finger to its place"), Font::Regular, 16, kMuted.alpha(a));
-    const rooms::Room& base = views_[size_t(draftAt_)]->room();
-    const int c = cast_.find(draftAvatar_);
-    const char* const sounds[] = {tr("Ninguno", "None"), tr("Jardín", "Garden"), tr("Lluvia", "Rain"), tr("Noche", "Night")};
-    int sound = 0;
-    for (int i = 0; i < 4; i++)
-        if (draft_.ambience == kAmbiences[i]) sound = i;
-    const struct { std::string name, value; } rows[kEditRows] = {
-        {tr("Fondo", "Background"), draft_.base.empty() ? tr("Su propio vídeo", "Its own video") : tr(base.titleEs.c_str(), base.titleEn.c_str())}, {tr("Nombre", "Name"), tr(draft_.titleEs.c_str(), draft_.titleEn.c_str())}, {tr("Color", "Colour"), ""},
-        {tr("Personaje", "Character"), draftAvatar_.empty() ? draft_.drawnAvatar ? tr("El de siempre", "The usual one") : tr("El del vídeo", "The video's") : c >= 0 ? tr(cast_.packs[size_t(c)].nameEs.c_str(), cast_.packs[size_t(c)].nameEn.c_str()) : draftAvatar_ == "none" ? tr("Nadie", "Nobody") : "Muse"},
-        {tr("Tamaño", "Size"), format("%.0f %%", double(draft_.avatarSize) * 100)}, {tr("Izquierda y derecha", "Left and right"), format("%.0f", double(draft_.avatarX) * 100)}, {tr("Abajo y arriba", "Down and up"), format("%.0f", 100 - double(draft_.avatarY) * 100)},
-        {tr("Ambiente", "Ambience"), sounds[sound]}, {tr("Guardar", "Save"), ""}, {draft_.id.empty() ? tr("Descartar", "Discard") : eraseAsked_ ? tr("¿Borrar de verdad?", "Really delete it?") : tr("Borrar", "Delete"), ""}};
-    for (int i = 0; i < kEditRows; i++) {
-        const Rect r{846, 96 + float(i) * 56, 394, 50};
-        canvas_.round(r, 17, (i == 8 ? accent_.alpha(.85f) : kPanel).alpha(a), (i == 8 ? accent_.alpha(.85f) : kPanel).alpha(a));
-        if (i == editRow_) canvas_.outline(r, 17, 2.2f, kWhite.alpha(.8f * a));
-        const Color ink = i == 8 ? Color{.03f, .07f, .12f, a} : i == 9 ? Color{1, .55f, .58f, a} : kWhite.alpha(a);
-        canvas_.text(r.x + 20, r.cy(), rows[i].name, Font::Bold, 17, ink);
-        if (i == 2) canvas_.ellipse(r.x + r.w - 34, r.cy(), 13, 13, Color{draft_.r, draft_.g, draft_.b, a}, Color{draft_.r, draft_.g, draft_.b, a});
-        else canvas_.text(r.x + r.w - 20, r.cy(), rows[i].value, Font::Regular, 16, kMuted.alpha(a), Align::Right, 200);
-        taps_.push_back({r, kEdit + i});
-    }
-    drawHints({{"‹ ›", tr("Cambiar", "Change")}, {"A", tr("Aceptar", "Accept")}, {"X", tr("Guardar", "Save")}, {"Y", tr("Exportar ZIP", "Take out a ZIP")}, {"B", tr("Salir sin guardar", "Leave without saving")}}, a);
-}
 }  // namespace mnx::ui

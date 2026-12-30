@@ -32,6 +32,7 @@ struct Behaviour {
 // A mixture of two behaviours, while one becomes the other.
 struct Look {
     float r = 0, g = 0, b = 0, energy = 0, openness = 1, voice = 0;
+    float low = 0, mid = 0, high = 0;  // the voice, by bands: audio::Mouth
 };
 
 class Machine {
@@ -45,7 +46,7 @@ public:
     // limit runs, and no sound marks each turn. A preview goes on.
     void converse(State state);
     void update();               // ends the states that have a limit
-    void setLevel(float level);  // 0 to 1: the sound that is heard or said now
+    void setLevel(float level, float low = 0, float mid = 0, float high = 0);  // 0 to 1: the sound that is heard or said now
     Look look() const;
     double secondsInState() const { return clock_.now() - entered_; }
 
@@ -74,7 +75,7 @@ private:
     State state_ = State::Idle, beforePreview_ = State::Idle;
     Look from_;
     double entered_ = 0;
-    float level_ = 0;
+    float level_ = 0, bands_[3] = {};
     bool previewing_ = false, quiet_ = false;
 };
 }  // namespace mnx::avatar

@@ -116,11 +116,27 @@ float Output::ambient(size_t channel) {
     }
     seed_ = seed_ * 1664525u + 1013904223u;
     const float noise = float(int32_t(seed_)) / 2147483648.f, t = float(ambientAt_ - bellAt_);
-    const bool rain = ambience_ == "rain";
+    const bool rain = ambience_ == "rain", night = ambience_ == "night" || ambience_ == "garden";
+    if (ambience_ == "space" || ambience_ == "city") {
+        // The hum of a ship, or a city far below: low notes that beat against each other under a breath of noise.
+        const double a = ambientAt_ * 2 * double(kPi), low = ambience_ == "space" ? 55 : 41;
+        wind_[channel] += (noise - wind_[channel]) * (.006f + .006f * slow_);
+        float v = .030f * float(std::sin(a * low) + .6 * std::sin(a * (low * 1.5 + .3 * double(channel)))) * (.7f + .3f * slow_) + wind_[channel] * (ambience_ == "city" ? .42f : .22f);
+        if (t < 3.5f) v += std::sin(2 * kPi * bellHz_ * .5f * t) * std::exp(-t * 2.2f) * std::min(1.f, t * 60) * .03f;
+        return v * 32767;
+    }
+    if (ambience_ == "fire") {  // a low roar, and wood that snaps now and then
+        wind_[channel] += (noise - wind_[channel]) * (.012f + .012f * slow_);
+        if ((seed_ >> 8) % 11000 == 0) snap_ = .25f + float(seed_ >> 24) / 512;
+        snap_ *= .9965f;
+        float v = wind_[channel] * .26f + noise * snap_ * snap_ * .16f;
+        if (t < 3.5f) v += std::sin(2 * kPi * bellHz_ * t) * std::exp(-t * 1.9f) * std::min(1.f, t * 300) * .03f;
+        return v * 32767;
+    }
     wind_[channel] += (noise - wind_[channel]) * (rain ? .35f : .018f + .02f * slow_);
     float v = wind_[channel] * (rain ? .05f : .20f * slow_);
     if (t < 3.5f) v += (std::sin(2 * kPi * bellHz_ * t) + .4f * std::sin(2 * kPi * bellHz_ * 2.76f * t) * std::exp(-t * 3)) * std::exp(-t * 1.7f) * std::min(1.f, t * 300) * .035f;
-    if (nightGain_ > .01f && !rain) {
+    if (nightGain_ > .01f && night) {
         const float c = float(std::fmod(ambientAt_ + double(channel) * .37, 1.9));
         if (c < .5f) v += nightGain_ * .012f * std::sin(2 * kPi * (4300 + 90 * float(channel)) * c) * std::max(0.f, std::sin(2 * kPi * 22 * c)) * std::sin(kPi * c / .5f);
     }

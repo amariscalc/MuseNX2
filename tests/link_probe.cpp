@@ -14,6 +14,7 @@
 #include "platform/platform.h"
 #include "core/zip.h"
 #include "ui/app.h"
+#include "ui/live_scene.h"
 using namespace mnx;
 static void say(const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); }
 int main(int argc, char** argv) {
@@ -124,6 +125,13 @@ int main(int argc, char** argv) {
             while (link.receive(m)) { const std::string r = c.invoke(std::string(m.begin(), m.end())); link.send({r.begin(), r.end()}); }
         }
         say("name " + link.info().museName); say("shown " + std::to_string(shown)); say("access " + vault.get().access); say("paired " + std::to_string(vault.has()));
+    } else if (mode == "scenes") {  // every drawn room, at the hours that are given: scenes CA PORT FOLDER HOUR...
+        SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(target);
+        { ui::Canvas canvas(r); for (const std::string& name : ui::LiveScene::names()) for (int i = 5; i < argc; i++) { auto s = ui::LiveScene::make(name); const double hour = std::atof(argv[i]); const bool poke = hour < 0;
+              for (int k = 0; k < 90; k++) { if (poke && k == 20) for (float u = .06f; u < 1; u += .11f) for (float v = .1f; v < 1; v += .2f) s->touch(u, v); s->update(100 + k / 30., std::fabs(hour)); }
+              canvas.begin(); const Uint64 a = SDL_GetPerformanceCounter(); s->draw(canvas, {0, 0, 1280, 720}, 0, 1, 1); SDL_RenderFlush(r); const double ms = double(SDL_GetPerformanceCounter() - a) * 1000 / double(SDL_GetPerformanceFrequency());
+              SDL_SaveBMP(target, (std::string(argv[4]) + "/" + name + "-" + argv[i] + ".bmp").c_str()); say(name + " " + argv[i] + " " + std::to_string(ms) + " ms"); } }
+        SDL_DestroyRenderer(r); SDL_FreeSurface(target);
     } else if (mode == "pair") {
         vault.erase(); vault.setSdkToken("mgst_" + std::string(42, 'T') + "A");
         { muse::Secrets c = vault.get(); c.bridgeCode = argc > 5 ? argv[5] : ""; vault.put(c); } muse::Pairing p(vault, trust, clock, 0, argc > 6 ? std::atoi(argv[6]) : muse::kFindPort); std::string e; if (!p.open(e)) return say("closed " + e), 1;

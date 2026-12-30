@@ -51,6 +51,8 @@ void Voice::clear() {
     position_ = heard_ = loudUntil_ = 0;
     idle_ = 0;
     level_ = 0;
+    mouth_ = {};
+    reader_.clear();
     sounding_ = ended_ = dry_ = false;
 }
 
@@ -59,6 +61,7 @@ size_t Voice::mix(int16_t* out, size_t frames) {
     const size_t ready = ring_.available();
     if (!sounding_) {
         level_ = 0;
+        mouth_ = {};
         if (!ready) {
             if (dry_) idle_ += double(frames) / kOut;
             return 0;
@@ -85,6 +88,7 @@ size_t Voice::mix(int16_t* out, size_t frames) {
         sum += double(block_[i]) * block_[i];
         for (size_t c = 0; c < 2; c++) out[i * 2 + c] = int16_t(std::clamp(int(out[i * 2 + c]) + block_[i], -32768, 32767));
     }
+    mouth_ = reader_.read(block_.data(), n);
     level_ = n ? float(std::sqrt(sum / double(n)) / 32768) : 0;
     return n;
 }
@@ -93,6 +97,7 @@ bool Voice::speaking() const { Lock lock(mutex_); return sounding_; }
 bool Voice::audible() const { Lock lock(mutex_); return heard_ < loudUntil_; }
 double Voice::waiting() const { Lock lock(mutex_); return double(ring_.available()) / kOut; }
 double Voice::wait() const { Lock lock(mutex_); return wait_; }
+Mouth Voice::mouth() const { Lock lock(mutex_); return mouth_; }
 float Voice::level() const { Lock lock(mutex_); return level_; }
 uint64_t Voice::gaps() const { Lock lock(mutex_); return gaps_; }
 }  // namespace mnx::audio

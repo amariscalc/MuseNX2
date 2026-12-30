@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "rooms/props.h"
+
 namespace mnx::rooms {
 // A room is a folder with room.ini and its videos, named as MuseRooms names them: loop (always there), and connect,
 // listen, think, speak and sleep if it has them, each also as NAME-night. The folder of a MuseRooms device is a room as it
@@ -19,13 +21,14 @@ struct Room {
     bool drawnAvatar = false;                  // the video has no avatar: MuseNX2 draws its own
     float avatarX = .5f, avatarY = .6f, avatarSize = .3f;  // in the video, 0 to 1; the size is of its height
     bool fromUser = false;
+    std::vector<Prop> props;           // what its owner has put in it
     std::vector<std::string> actions;  // videos that play once, by name (scene.action)
 
     // The file for a clip. At night the night one if there is one; empty if the room has none at all.
     std::string clip(const std::string& name, bool night) const;
 };
 
-// Writes a room of the user's, made with the editor: only room.ini.
+// Writes a room of the user's, made with the editor: room.ini and props.json.
 bool saveRoom(const std::string& folder, const Room& room);
 bool isNight(int hour);  // from 18 to 6, as in MuseRooms
 

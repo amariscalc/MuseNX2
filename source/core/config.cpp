@@ -32,6 +32,19 @@ Config Config::load(const std::string& path) {
     c.avatar = ini.get("avatar", c.avatar);
     c.personality = ini.get("personality");
     c.ambience = ini.getBool("ambience", c.ambience);
+    c.museSeen = ini.getBool("muse_seen", false);
+    c.longest = ini.getInt("longest", c.longest, 5, 60);
+    c.sleepFps = ini.getInt("sleep_fps", c.sleepFps, 0, 60);
+    c.profile = ini.get("profile");
+    for (const auto& [key, value] : ini.all())
+        if (key.rfind("character.", 0) == 0) {
+            Character k;
+            const size_t comma = value.find(',');
+            const float v = std::strtof(value.c_str(), nullptr);
+            if (v >= 0 && v <= 2) k.bounce = v;
+            if (comma != std::string::npos) k.shadow = value.substr(comma + 1);
+            if (!k.usual()) c.characters[key.substr(10)] = k;
+        }
     c.touchTalk = ini.getBool("touch_talk", c.touchTalk);
     // room.ID = avatar,sound,favourite,size,x,y. Until 0.3.0 it was only the first three, with a number for Lumi's look.
     static const char* const looks[] = {"", "lumi-sol", "lumi-nube", "lumi-gota"};
@@ -80,6 +93,15 @@ bool Config::save(const std::string& path) const {
     ini.set("avatar", avatar);
     ini.set("personality", personality);
     ini.set("ambience", ambience ? "1" : "0");
+    ini.set("muse_seen", museSeen ? "1" : "0");
+    ini.set("longest", std::to_string(longest));
+    ini.set("sleep_fps", std::to_string(sleepFps));
+    ini.set("profile", profile);
+    for (const auto& [id, k] : characters) {
+        char v[32];
+        std::snprintf(v, sizeof v, "%.2f,", double(k.bounce));
+        if (!k.usual()) ini.set("character." + id, v + k.shadow);
+    }
     ini.set("touch_talk", touchTalk ? "1" : "0");
     for (const auto& [id, r] : rooms)
         if (!r.usual()) {

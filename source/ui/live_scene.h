@@ -15,8 +15,16 @@ public:
     // The place where it is seen, 16:9 in a room's own measures (1280x720). `time` in seconds, `hour` with its minutes.
     virtual void update(double time, double hour) = 0;
     virtual void draw(Canvas& canvas, const Rect& r, float radius, float light, float alpha) = 0;
+    // The light that whoever stands there gets: its colour, and the side it comes from, -1 left to 1 right.
+    struct Light {
+        Color tint;
+        float side = 0;
+    };
+    virtual Light ambient() const { return {}; }
+    virtual void setAccent(Color) {}  // the room's own colour, for the scenes that are painted with it
     // A finger at (u, v), 0 to 1. The name of what it touched, or empty.
     virtual std::string touch(float u, float v) = 0;
     static std::unique_ptr<LiveScene> make(const std::string& name);  // null: there is none with that name
+    static const std::vector<std::string>& names();
 };
 }  // namespace mnx::ui

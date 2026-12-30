@@ -102,7 +102,16 @@ void App::updateCast(float dt) {
         i = now_ - i->second.used > 20 ? castViews_.erase(i) : std::next(i);
     }
     (void)dt;
-    if (avatarSync_.update(link_, session_.state() == muse::SessionState::Open, vault_.has())) loadCast();
+    if (avatarSync_.update(link_, session_.state() == muse::SessionState::Open, vault_.has())) {
+        // Your Muse has just come for the first time: it takes its place.
+        const bool before = cast_.find("muse") >= 0;
+        loadCast();
+        if (!before && cast_.find("muse") >= 0 && !config_.museSeen) {
+            config_.museSeen = true;
+            config_.avatar = "muse";
+            say(tr("Tu Muse ya está aquí", "Your Muse is here"));
+        }
+    }
     // A finger that stays on the character begins a conversation, or ends its rest.
     if (touching_ && !dragged_ && !held_ && now_ - touchAt_ > kHold && config_.touchTalk && full_ && fullAt_ >= 1 && !talking_ && !editing_) {
         AvatarView* v = castView(characterOf(fullRoom_));
@@ -139,6 +148,11 @@ void App::drawCharacter(int index, const Rect& r, float light, float alpha) {
     AvatarView* v = id.empty() ? nullptr : castView(id);
     if (!v || !views_[size_t(index)]->visible()) return;
     const Place p = placeOf(index, r);
+    // It is in the room's light: that of a drawn room, or, before a video, a little of the night.
+    const LiveScene* live = views_[size_t(index)]->live();
+    const LiveScene::Light there = live ? live->ambient() : LiveScene::Light{rooms::isNight(hour_) ? Color{.84f, .87f, 1, 1} : kWhite, 0};
+    v->setLight(mix(kWhite, there.tint, .62f), there.side);
+    if (touching_ && index == (full_ ? fullRoom_ : selected_) && v->bounds().w > 0) v->lookAt((touchX_ - v->bounds().cx()) / 400, (touchY_ - v->bounds().cy()) / 300, 1.5);
     v->draw(canvas_, p.x, p.y, p.height, alpha, light);
 }
 

@@ -6,6 +6,7 @@
 
 #include "avatar/avatar.h"
 #include "avatar/pack.h"
+#include "avatar/rig.h"
 #include "core/clock.h"
 #include "media/player.h"
 #include "ui/canvas.h"
@@ -26,6 +27,10 @@ public:
     std::string expression() const { return clock_.now() < reactEnd_ ? reaction_ : ""; }
     void setPlaying(bool playing);  // out of sight, its videos rest
     void update(SDL_Renderer* renderer);
+    // The light of the room where it stands: what it does to its colours, and from which side it comes (-1 to 1).
+    void setLight(Color tint, float side) { tint_ = tint, side_ = side; }
+    // Where it looks, -1 to 1. On its own it looks around now and then.
+    void lookAt(float x, float y, double seconds = 2.5);
     // Its feet are at (x, y). `height` is what the room gives it.
     void draw(Canvas& canvas, float x, float y, float height, float alpha = 1, float light = 1);
 
@@ -38,7 +43,9 @@ public:
     std::string showing() const { return showing_; }
     size_t bytes() const;
     int opens() const;  // videos opened since it was made
-    float weight(const std::string& what) const;
+    float weight(const std::string& what) const { return rig_.weight(what); }
+    const avatar::Rig& rig() const { return rig_; }
+    size_t particles() const { return bits_.size(); }
 
 private:
     struct Clip {
@@ -49,13 +56,18 @@ private:
         SDL_Texture* sheet = nullptr;
         int width = 0, height = 0;           // of one picture
         double began = 0;
-        bool failed = false;
+        bool failed = false, sharp = false;  // sharp: it has an edge of its own, and can throw its shape as a shadow
+        Rect box{0, 0, 1, 1};                // what is not empty, 0 to 1
         size_t bytes = 0;
     };
     Clip* clip(const std::string& name, SDL_Renderer* renderer);
     bool drawClip(Canvas& canvas, const std::string& name, float x, float y, float height, float alpha, float light);
     void drawLayers(Canvas& canvas, float x, float y, float height, float alpha, float light);
-    SDL_Texture* texture(SDL_Renderer* renderer, media::Picture picture, const media::Matte& matte, int& w, int& h);
+    SDL_Texture* texture(SDL_Renderer* renderer, media::Picture picture, const media::Matte& matte, int& w, int& h, Rect* box = nullptr);
+    void face(std::string& eyes, std::string& mouth) const;
+    void updateBits(float dt);
+    void drawBits(Canvas& canvas, float alpha);
+    void drawShadow(Canvas& canvas, float x, float y, float height, float alpha);
     void freeClip(Clip& c);
 
     const avatar::Pack pack_;
@@ -64,7 +76,21 @@ private:
     std::map<std::string, Clip> clips_;
     std::vector<SDL_Texture*> layers_;
     std::vector<SDL_Point> sizes_;
-    std::map<std::string, float> weights_;
+    avatar::Rig rig_;
+    struct Bit {  // a small thing in the air, in the character's own canvas
+        int from;
+        float x, y, vx, vy, age, life, turn, size;
+    };
+    std::vector<Bit> bits_;
+    std::vector<float> due_;
+    std::vector<SDL_Texture*> bitPictures_;
+    std::vector<SDL_Point> bitSizes_;
+    Color tint_{1, 1, 1, 1};
+    float side_ = 0, gazeX_ = 0, gazeY_ = 0, squash_ = 0, squashSpeed_ = 0, lean_ = 0, leanSpeed_ = 0;
+    double gazeUntil_ = -1, glanceAt_ = 3;
+    unsigned seed_ = 7;
+    std::vector<Canvas::Affine> joints_;
+    Canvas::Affine canvas_{};  // from the character's canvas to the screen, the last time
     avatar::State state_ = avatar::State::Idle;
     avatar::Look look_;
     bool asleep_ = false, playing_ = false, loaded_ = false;

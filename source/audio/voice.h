@@ -4,6 +4,7 @@
 
 #include "audio/pcm_ring.h"
 #include "audio/resampler.h"
+#include "audio/shape.h"
 
 namespace mnx::audio {
 // What Muse says: 24 kHz, mono, that comes in bursts, smoothed by a short wait and mixed by Output at 48 kHz. The wait
@@ -28,6 +29,7 @@ public:
     double waiting() const;  // seconds that have not sounded yet
     double wait() const;     // seconds that it keeps now before it starts
     float level() const;     // RMS of what sounds now, 0 to 1
+    Mouth mouth() const;     // and the mouth that says it
     uint64_t gaps() const;
 
 private:
@@ -38,6 +40,8 @@ private:
     int64_t position_ = 0, heard_ = 0, loudUntil_ = 0;  // in samples of 48 kHz since clear(): written, sounded, last loud one
     double wait_ = kWait, smooth_ = 0, idle_ = 0;
     float level_ = 0;
+    MouthReader reader_;
+    Mouth mouth_;
     uint64_t gaps_ = 0;
     bool sounding_ = false, ended_ = false, dry_ = false;  // dry: it stopped in the middle of a reply
 };

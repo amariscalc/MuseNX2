@@ -17,6 +17,7 @@ struct Input {
     std::vector<Button> pressed, released;
     std::vector<Touch> touches;
     bool quit = false, hidden = false, shown = false;
+    float pinch = 1, twist = 0;  // two fingers: how much they have parted, and turned in degrees, since the last picture
     bool lost = false;  // a controller went away: what it held is let go
     bool has(Button b) const {
         for (Button p : pressed)
@@ -40,6 +41,7 @@ private:
     std::vector<SDL_Joystick*> pads_;
     int stick_[2] = {};
     Uint64 repeatAt_ = 0;
-    SDL_FingerID finger_ = -1;
+    SDL_FingerID finger_ = -1, second_ = -1;
+    SDL_FPoint at_[2] = {};
 };
 }  // namespace mnx::ui

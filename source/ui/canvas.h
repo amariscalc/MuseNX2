@@ -56,7 +56,10 @@ public:
     // A whole texture (or `source` of it), moved by a matrix: its point (u, v), in its own pixels, goes to
     // (a u + c v + e, b u + d v + f). For the layers of a character.
     struct Affine { float a = 1, b = 0, c = 0, d = 1, e = 0, f = 0; };
-    void sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& source, float alpha = 1, float light = 1);
+    // `tint` multiplies its colours, and its a is how much it shows. `bend`: degrees that it curves from the row `from` to
+    // its far end, as a tail or a sleeve does.
+    void sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& source, Color tint, float bend = 0, float from = 0);
+    void sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& source, float alpha = 1, float light = 1) { sprite(texture, m, source, Color{light, light, light, alpha}); }
 
     float textWidth(const std::string& text, Font font, float size);
     // Cuts with an ellipsis at `width` (0: no limit). y is the middle of the letters.

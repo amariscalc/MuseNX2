@@ -152,7 +152,7 @@ bool AvatarSync::commit() {
         return f && std::fclose(f) == 0 && ok;
     };
     const std::string json = "{\"format\": 1, \"name\": {\"es\": \"Muse original\", \"en\": \"Original Muse\"}, \"author\": \"Meta\", \"license\": \"Only for its owner's devices\",\n"
-                             " \"text\": {\"es\": \"El aspecto de tu Muse, descargado de tu cuenta\", \"en\": \"Your Muse's own look, from your account\"},\n \"matte\": \"border\", \"scale\": 1.15"
+                             " \"text\": {\"es\": \"El aspecto de tu Muse, descargado de tu cuenta\", \"en\": \"Your Muse's own look, from your account\"},\n \"matte\": \"border\", \"trim\": true, \"scale\": 1.1"
                              + (still.empty() || still == "still.gif" ? "" : ", \"preview\": \"" + still + "\"") + ",\n \"animations\": {\n  " + animations + "}}\n";
     if (!write("avatar.json", json) || !write("revision", revision_)) return state_ = "the card is full", false;
     removeFolder(folder_);

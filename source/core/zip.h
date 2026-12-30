@@ -19,6 +19,7 @@ bool zipFolder(const std::string& folder, const std::string& path, std::string& 
 // Small helpers for folders.
 bool isFile(const std::string& path);
 bool isFolder(const std::string& path);
+bool copyFile(const std::string& from, const std::string& to);
 size_t fileSize(const std::string& path);
 std::vector<std::string> listFolder(const std::string& folder, bool folders);  // names, in order; none begins with a dot
 bool readFile(const std::string& path, std::vector<uint8_t>& out, size_t most);

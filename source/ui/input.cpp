@@ -1,6 +1,8 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "ui/input.h"
 
+#include <cmath>
+
 #include <cstdlib>
 
 namespace mnx::ui {
@@ -116,17 +118,31 @@ Input InputReader::read(float width, float height) {
             case SDL_KEYUP:
                 if (fromKey(e.key.keysym.sym, b)) input.released.push_back(b);
                 break;
-            case SDL_FINGERDOWN:  // one finger: the others are left out
+            case SDL_FINGERDOWN:  // one finger touches, and a second one can only pinch and turn with it
+                if (finger_ != -1 && second_ == -1 && finger_ != e.tfinger.fingerId) second_ = e.tfinger.fingerId, at_[1] = {e.tfinger.x * 16, e.tfinger.y * 9};
                 if (finger_ == -1) {
+                    at_[0] = {e.tfinger.x * 16, e.tfinger.y * 9};
                     finger_ = e.tfinger.fingerId;
                     touch(Touch::Kind::Down, e.tfinger.x, e.tfinger.y);
                 }
                 break;
             case SDL_FINGERMOTION:
-                if (finger_ == e.tfinger.fingerId) touch(Touch::Kind::Move, e.tfinger.x, e.tfinger.y);
+                if (e.tfinger.fingerId == finger_ || e.tfinger.fingerId == second_) {
+                    const SDL_FPoint o{at_[1].x - at_[0].x, at_[1].y - at_[0].y};
+                    at_[e.tfinger.fingerId == second_] = {e.tfinger.x * 16, e.tfinger.y * 9};
+                    const SDL_FPoint n{at_[1].x - at_[0].x, at_[1].y - at_[0].y};
+                    const float before = std::hypot(o.x, o.y), after = std::hypot(n.x, n.y);
+                    if (second_ != -1 && before > .5f && after > .5f) {
+                        input.pinch *= after / before;
+                        input.twist += std::remainder(std::atan2(n.y, n.x) - std::atan2(o.y, o.x), 6.2831853f) * 57.29578f;
+                    }
+                }
+                if (second_ == -1 && finger_ == e.tfinger.fingerId) touch(Touch::Kind::Move, e.tfinger.x, e.tfinger.y);
                 break;
             case SDL_FINGERUP:
+                if (second_ == e.tfinger.fingerId) second_ = -1;
                 if (finger_ == e.tfinger.fingerId) {
+                    second_ = -1;
                     finger_ = -1;
                     touch(Touch::Kind::Up, e.tfinger.x, e.tfinger.y);
                 }

@@ -8,6 +8,7 @@
 #include "rooms/room.h"
 #include "ui/canvas.h"
 #include "ui/live_scene.h"
+#include "ui/props_view.h"
 
 namespace mnx::ui {
 // One room on the screen: its players (one for each video that has been needed), its textures, and the fade between
@@ -40,6 +41,10 @@ public:
     bool failed() const;
     std::string error() const;
     LiveScene* live() const { return live_.get(); }
+    PropsView& props() { return props_; }
+    // What stands in the room before the character; draw() has drawn the rest.
+    void drawFront(Canvas& canvas, const Rect& r, float light, float alpha);
+    Color light() const;  // that of the room, for what stands in it
     void setHour(double hour) { hour_ = hour; }
     bool visible() const { return live_ || (shown_ && shown_->texture.get()); }
 
@@ -57,6 +62,8 @@ private:
     std::map<std::string, std::unique_ptr<Track>> tracks_;
     std::unique_ptr<LiveScene> live_;
     double hour_ = 12;
+    PropsView props_;
+    Rect all(const Rect& r) const;  // the whole room, when `r` is what is seen of it
     Track *shown_ = nullptr, *wanted_ = nullptr, *before_ = nullptr;
     double fadeAt_ = -10;
     bool playing_ = false;

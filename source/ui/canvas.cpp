@@ -319,19 +319,44 @@ void Canvas::hills(const std::vector<SDL_FPoint>& tops, float low, Color top, Co
     draw(nullptr, v, i, SDL_BLENDMODE_BLEND);
 }
 
-void Canvas::sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& s, float alpha, float light) {
-    if (!texture || alpha <= 0) return;
+void Canvas::sprite(SDL_Texture* texture, const Affine& m, const SDL_Rect& s, Color tint, float bend, float from) {
+    if (!texture || tint.a <= 0) return;
     int tw = 0, th = 0;
     SDL_QueryTexture(texture, nullptr, nullptr, &tw, &th);
-    const SDL_Color c = pack({light, light, light, clamp01(alpha)});
+    const SDL_Color c = pack({clamp01(tint.r), clamp01(tint.g), clamp01(tint.b), clamp01(tint.a)});
     const float w = float(s.w), h = float(s.h);
-    auto at = [&](float u, float v) {
-        return SDL_Vertex{{(m.a * u + m.c * v + m.e) * scale_, (m.b * u + m.d * v + m.f) * scale_}, c, {(float(s.x) + u) / float(tw), (float(s.y) + v) / float(th)}};
+    auto at = [&](float x, float y, float u, float v) {
+        return SDL_Vertex{{(m.a * x + m.c * y + m.e) * scale_, (m.b * x + m.d * y + m.f) * scale_}, c, {(float(s.x) + u) / float(tw), (float(s.y) + v) / float(th)}};
     };
-    const SDL_Vertex v[] = {at(0, 0), at(w, 0), at(w, h), at(0, h)};
-    const int i[] = {0, 1, 2, 0, 2, 3};
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    SDL_RenderGeometry(renderer_, texture, v, 4, i, 6);
+    if (std::fabs(bend) < .05f) {
+        const SDL_Vertex v[] = {at(0, 0, 0, 0), at(w, 0, w, 0), at(w, h, w, h), at(0, h, 0, h)};
+        const int i[] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(renderer_, texture, v, 4, i, 6);
+        return;
+    }
+    // Strips along an arc: straight before `from`, and then each one a little more turned than the last.
+    constexpr int kStrips = 12;
+    const float side = from < h / 2 ? 1.f : -1.f, start = std::clamp(from, 0.f, h), reach = side > 0 ? h - start : start, step = reach / kStrips;
+    SDL_Vertex v[(kStrips + 2) * 2];
+    int i[(kStrips + 1) * 6], n = 0, k = 0;
+    float x = w / 2, y = start, turn = 0;
+    auto row = [&](float v0) {
+        const float cs = std::cos(turn), sn = std::sin(turn);
+        v[n++] = at(x - cs * w / 2, y - sn * w / 2, 0, v0);
+        v[n++] = at(x + cs * w / 2, y + sn * w / 2, w, v0);
+    };
+    const float back = side > 0 ? 0 : h;
+    y = back, row(back);
+    y = start, row(start);
+    for (int j = 1; j <= kStrips; j++) {
+        turn = bend * 3.14159265f / 180 * (float(j) - .5f) / kStrips * side;
+        x -= std::sin(turn) * step * side, y += std::cos(turn) * step * side;
+        row(start + side * step * float(j));
+    }
+    for (int j = 0; j + 3 < n; j += 2)
+        for (int q : {j, j + 1, j + 3, j, j + 3, j + 2}) i[k++] = q;
+    SDL_RenderGeometry(renderer_, texture, v, n, i, k);
 }
 
 float Canvas::textWidth(const std::string& text, Font font, float size) {

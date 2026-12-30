@@ -308,6 +308,7 @@ void App::act(int id) {
         saveConfig();
         return say(tr("Muse la leerá en la guía del dispositivo", "Muse will read it in the device's guide"));
     }
+    if (id >= kThing) return editRow_ = id - kThing, changeThing(editRow_, 1);
     if (id >= kEdit) return editRow_ = id - kEdit, changeDraft(editRow_, 1);
     if (id >= kShelf) return shelf_ = id - kShelf, void(shelfAt_ = 0);
     if (id >= kPlace) return placeRow_ = (id - kPlace) / 2, movePlace(placeRow_, (id - kPlace) % 2 ? 1.f : -1.f);
@@ -332,7 +333,9 @@ void App::act(int id) {
             return say(onlyHere_ ? tr("Lo que elijas será solo para esta habitación", "What you choose will be for this room only") : tr("Lo que elijas será para todas", "What you choose will be for every room"));
         case kImport: return startImport();
         case kTell: return tellPersonality();
-        case kNew: return startEditor(selected_);
+        case kNew:
+            if (!resumeDraft()) startEditor(selected_);
+            return;
         case kExport: {
             const std::string who = castOrder_[size_t(castAt_)];
             const int i = cast_.find(who);
@@ -341,6 +344,12 @@ void App::act(int id) {
             return exportFolder(cast_.packs[size_t(i)].path, who);
         }
         case kEndPreview: return avatar_.endPreview();
+        case kUndo: return stepBack(false);
+        case kRedo: return stepBack(true);
+        case kEditRoom:
+        case kEditThings: return onThings_ = id == kEditThings, void(editRow_ = 0);
+        case kAddThing: return addThing();
+        case kRemoveThing: return removeThing();
         case kChecks: return startCheckup();
         case kPair:
             if (pairing_.state() == muse::Pairing::State::Closed || pairing_.state() == muse::Pairing::State::Failed || pairing_.state() == muse::Pairing::State::Paired) {
@@ -478,6 +487,7 @@ void App::handleTouch(const Touch& t) {
         touchAt_ = now_;
         awakeAt_ = asleep_ ? awakeAt_ : now_;
         dragCast_ = editing_ && kEditStage.has(t.x, t.y);
+        if (dragCast_) grab(t.x, t.y);
         touchX_ = lastX_ = t.x;
         touchY_ = lastY_ = t.y;
         dragFrom_ = scroll_;
@@ -496,8 +506,7 @@ void App::handleTouch(const Touch& t) {
     if (!touching_) return;
     if (!dragged_ && std::hypot(t.x - touchX_, t.y - touchY_) > kDragStart) dragged_ = true;
     if (dragCast_ && dragged_) {
-        draft_.avatarX = std::clamp((t.x - kEditStage.x) / kEditStage.w, 0.f, 1.f);
-        draft_.avatarY = std::clamp((t.y - kEditStage.y) / kEditStage.h, 0.f, 1.f);
+        carry(t.x, t.y);
     }
     if (dragged_ && !intro_ && !full_ && wizard_ < 0 && screen_ == Screen::Rooms && !views_.empty()) {
         scroll_ = std::clamp(dragFrom_ - (t.x - touchX_) / kStep, -.35f, float(views_.size()) - .65f);
@@ -531,13 +540,25 @@ void App::handleTouch(const Touch& t) {
         }
     if (full_ && fullAt_ >= 1) {
         if (touchCharacter(castView(characterOf(fullRoom_)), t.x, t.y)) return;
+        {  // what its owner has put there
+            RoomView& v = *views_[size_t(fullRoom_)];
+            const SDL_FPoint o = v.place({0, 0, 1280, 720}, 0, 0), e = v.place({0, 0, 1280, 720}, 1, 1);
+            const std::string did = v.props().touch(v.props().hit((t.x - o.x) / (e.x - o.x), (t.y - o.y) / (e.y - o.y)));
+            if (!did.empty()) {
+                if (config_.sound) output_.ring();
+                if (did == "wave") express("wave");
+                if (did == "talk") toggleTalk();
+                return;
+            }
+        }
         if (LiveScene* live = views_[size_t(fullRoom_)]->live()) {
             const SDL_FPoint o = views_[size_t(fullRoom_)]->place({0, 0, 1280, 720}, 0, 0), e = views_[size_t(fullRoom_)]->place({0, 0, 1280, 720}, 1, 1);
             const std::string what = live->touch((t.x - o.x) / (e.x - o.x), (t.y - o.y) / (e.y - o.y));
             if (!what.empty()) {
                 if (config_.sound) output_.ring();
-                if (what == "door") express("surprised");
-                if (what == "chime") express("happy");
+                if (what == "door" || what == "thunder") express("surprised");
+                if (what == "chime" || what == "flowers" || what == "fire") express("happy");
+                if (AvatarView* v = castView(characterOf(fullRoom_))) v->lookAt((t.x - v->bounds().cx()) / 400, (t.y - v->bounds().cy()) / 300);
                 return;
             }
         }
@@ -611,7 +632,7 @@ void App::updateRooms() {
     if (!views_.empty() && !suspended_ && (screen_ == Screen::Rooms || fullAt_ > 0) && prefs(selected_).sound) heard = views_[size_t(selected_)]->player();
     output_.setRoom(heard, kRoomSound + (1 - kRoomSound) * fullAt_);
     const bool there = !views_.empty() && !suspended_ && wizard_ < 0 && !intro_ && (screen_ == Screen::Rooms || fullAt_ > 0) && prefs(selected_).sound && config_.ambience;
-    output_.setAmbience(there ? views_[size_t(selected_)]->room().ambience : "", kRoomSound + (1 - kRoomSound) * fullAt_, night);
+    output_.setAmbience(there ? views_[size_t(selected_)]->room().ambience != "none" ? views_[size_t(selected_)]->room().ambience : "" : "", kRoomSound + (1 - kRoomSound) * fullAt_, night);
 }
 
 void App::runChecks() {
@@ -774,6 +795,7 @@ bool App::frame(const Input& input) {
         if (b == Button::A) holdButton_ = false;
     if (input.lost || input.hidden) holdButton_ = holdTouch_ = false;
     for (const Touch& t : input.touches) handleTouch(t);
+    if (editing_ && dragCast_ && touching_ && (input.pinch != 1 || input.twist != 0)) dragged_ = true, pinch(input.pinch, input.twist);
 
     if (intro_ && now_ > kIntro) leaveIntro();
     updateSystem();
@@ -789,10 +811,11 @@ bool App::frame(const Input& input) {
         if (now_ - wantAt_ > 4 || screen_ != Screen::Rooms || wantOpen_ != selected_) wantOpen_ = -1;
         else if (views_[size_t(wantOpen_)]->visible()) openRoom(wantOpen_), wantOpen_ = -1;
     }
-    if (talking_) avatar_.setLevel(output_.voice().speaking() ? std::min(1.f, output_.voice().level() * 5) : microphone_.level() * 6);
+    if (const audio::Mouth m = output_.voice().mouth(); output_.voice().speaking()) avatar_.setLevel(std::min(1.f, m.level), m.low, m.mid, m.high);
+    else if (talking_) avatar_.setLevel(output_.voice().speaking() ? std::min(1.f, output_.voice().level() * 5) : microphone_.level() * 6);
     else if (microphone_.state() == audio::Microphone::State::Recording) avatar_.setLevel(microphone_.level() * 6);
     // The preview of a voice: a made-up level, so that the mouth can be seen. It is only ever a preview.
-    else if (avatar_.previewing()) avatar_.setLevel(float(.45 + .35 * std::sin(now_ * 7) * std::sin(now_ * 2.3)));
+    else if (avatar_.previewing()) avatar_.setLevel(float(.45 + .35 * std::sin(now_ * 7) * std::sin(now_ * 2.3)), .5f, float(.3 + .3 * std::sin(now_ * 5)), .1f);
     else avatar_.setLevel(0);
     avatar_.update();
     bus_.dispatch();
@@ -951,6 +974,7 @@ void App::drawRoom(int index, const Rect& r, float radius, float light, float al
     RoomView& v = *views_[size_t(index)];
     v.draw(canvas_, r, radius, light, alpha);
     drawCharacter(index, r, light, alpha);
+    views_[size_t(index)]->drawFront(canvas_, r, light, alpha);
 }
 
 void App::drawRooms(float a) {

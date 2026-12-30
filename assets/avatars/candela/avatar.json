@@ -15,6 +15,10 @@
   "width": 600,
   "height": 720
  },
+ "shadow": {
+  "kind": "oval",
+  "wide": 0.3
+ },
  "layers": [
   {
    "name": "glow",
@@ -311,7 +315,13 @@
      "with": "thinking",
      "phase": 0
     }
-   ]
+   ],
+   "spring": {
+    "stiffness": 60,
+    "damping": 7,
+    "follow": 0.5,
+    "limit": 24
+   }
   },
   {
    "name": "arm-right",
@@ -385,7 +395,13 @@
      "with": "wave",
      "phase": 0
     }
-   ]
+   ],
+   "spring": {
+    "stiffness": 60,
+    "damping": 7,
+    "follow": 0.5,
+    "limit": 24
+   }
   },
   {
    "name": "body",
@@ -412,7 +428,12 @@
      "with": "always",
      "phase": 0
     }
-   ]
+   ],
+   "spring": {
+    "stiffness": 140,
+    "damping": 6,
+    "follow": 1
+   }
   },
   {
    "name": "leaf-left",
@@ -486,7 +507,17 @@
      "with": "thinking",
      "phase": -0.25
     }
-   ]
+   ],
+   "spring": {
+    "stiffness": 95,
+    "damping": 5,
+    "follow": 1.2,
+    "limit": 38
+   },
+   "bend": {
+    "amount": 9,
+    "hz": 0.37
+   }
   },
   {
    "name": "leaf-right",
@@ -560,7 +591,17 @@
      "with": "thinking",
      "phase": 0.25
     }
-   ]
+   ],
+   "spring": {
+    "stiffness": 95,
+    "damping": 5,
+    "follow": 1.2,
+    "limit": 38
+   },
+   "bend": {
+    "amount": 9,
+    "hz": 0.37
+   }
   },
   {
    "name": "face",
@@ -617,7 +658,8 @@
      "with": "surprised",
      "phase": 0
     }
-   ]
+   ],
+   "depth": 16
   },
   {
    "name": "cheeks",
@@ -643,7 +685,8 @@
      "with": "sad",
      "phase": 0
     }
-   ]
+   ],
+   "depth": -3
   },
   {
    "name": "eyes-open",
@@ -655,7 +698,8 @@
    "parent": "face",
    "eyes": [
     "open"
-   ]
+   ],
+   "depth": 5
   },
   {
    "name": "eyes-wide",
@@ -667,7 +711,8 @@
    "parent": "face",
    "eyes": [
     "wide"
-   ]
+   ],
+   "depth": 5
   },
   {
    "name": "eyes-up",
@@ -679,7 +724,8 @@
    "parent": "face",
    "eyes": [
     "up"
-   ]
+   ],
+   "depth": 5
   },
   {
    "name": "eyes-sad",
@@ -691,7 +737,8 @@
    "parent": "face",
    "eyes": [
     "sad"
-   ]
+   ],
+   "depth": 5
   },
   {
    "name": "eyes-closed",
@@ -703,7 +750,8 @@
    "parent": "face",
    "eyes": [
     "closed"
-   ]
+   ],
+   "depth": 5
   },
   {
    "name": "eyes-happy",
@@ -715,7 +763,8 @@
    "parent": "face",
    "eyes": [
     "happy"
-   ]
+   ],
+   "depth": 5
   },
   {
    "name": "mouth-closed",
@@ -778,6 +827,54 @@
    ]
   },
   {
+   "name": "mouth-aa",
+   "image": "mouth-aa.png",
+   "x": 300,
+   "y": 462,
+   "pivot_x": 29,
+   "pivot_y": 15,
+   "parent": "face",
+   "mouth": [
+    "aa"
+   ]
+  },
+  {
+   "name": "mouth-ee",
+   "image": "mouth-ee.png",
+   "x": 300,
+   "y": 462,
+   "pivot_x": 36,
+   "pivot_y": 14,
+   "parent": "face",
+   "mouth": [
+    "ee"
+   ]
+  },
+  {
+   "name": "mouth-oo",
+   "image": "mouth-oo.png",
+   "x": 300,
+   "y": 462,
+   "pivot_x": 19,
+   "pivot_y": 18,
+   "parent": "face",
+   "mouth": [
+    "oo"
+   ]
+  },
+  {
+   "name": "mouth-ss",
+   "image": "mouth-ss.png",
+   "x": 300,
+   "y": 462,
+   "pivot_x": 30,
+   "pivot_y": 11,
+   "parent": "face",
+   "mouth": [
+    "ss"
+   ]
+  },
+  {
    "name": "mouth-happy",
    "image": "mouth-happy.png",
    "x": 300,
@@ -812,6 +909,302 @@
    "mouth": [
     "sleep"
    ]
+  }
+ ],
+ "clips": {
+  "hop": {
+   "with": "happy",
+   "seconds": 1.1,
+   "priority": 1,
+   "blend": 0.08,
+   "tracks": [
+    {
+     "layer": "hips",
+     "what": "scale_y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.12,
+       -0.12,
+       "out"
+      ],
+      [
+       0.3,
+       0.08,
+       "out"
+      ],
+      [
+       0.62,
+       -0.07,
+       "in"
+      ],
+      [
+       0.82,
+       0.02
+      ],
+      [
+       1.1,
+       0
+      ]
+     ]
+    },
+    {
+     "layer": "hips",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.12,
+       0
+      ],
+      [
+       0.36,
+       -58,
+       "out"
+      ],
+      [
+       0.62,
+       0,
+       "in"
+      ],
+      [
+       1.1,
+       0
+      ]
+     ]
+    }
+   ]
+  },
+  "hello": {
+   "with": "wave",
+   "seconds": 1.6,
+   "priority": 1,
+   "tracks": [
+    {
+     "layer": "sway",
+     "what": "rotate",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.3,
+       -7,
+       "back"
+      ],
+      [
+       1.2,
+       -5
+      ],
+      [
+       1.6,
+       0
+      ]
+     ]
+    },
+    {
+     "layer": "hips",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.25,
+       -16,
+       "out"
+      ],
+      [
+       0.5,
+       0,
+       "bounce"
+      ]
+     ]
+    }
+   ]
+  },
+  "startle": {
+   "with": "surprised",
+   "seconds": 0.9,
+   "priority": 2,
+   "blend": 0.04,
+   "tracks": [
+    {
+     "layer": "hips",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.14,
+       -44,
+       "out"
+      ],
+      [
+       0.42,
+       0,
+       "bounce"
+      ]
+     ]
+    },
+    {
+     "layer": "face",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.12,
+       -10,
+       "out"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ]
+    }
+   ]
+  },
+  "sigh": {
+   "with": "sad",
+   "seconds": 1.6,
+   "hold": true,
+   "tracks": [
+    {
+     "layer": "hips",
+     "what": "scale_y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       0.5,
+       0.03,
+       "out"
+      ],
+      [
+       1.6,
+       -0.05
+      ]
+     ]
+    },
+    {
+     "layer": "face",
+     "what": "y",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       1.4,
+       8
+      ]
+     ]
+    }
+   ]
+  },
+  "ponder": {
+   "with": "thinking",
+   "seconds": 4,
+   "loop": true,
+   "blend": 0.5,
+   "tracks": [
+    {
+     "layer": "sway",
+     "what": "rotate",
+     "keys": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       4
+      ],
+      [
+       2,
+       3
+      ],
+      [
+       3,
+       -3
+      ],
+      [
+       4,
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ "particles": [
+  {
+   "with": "happy",
+   "layer": "sway",
+   "x": 0,
+   "y": -260,
+   "spread": 110,
+   "speed_y": -90,
+   "life": 1.3,
+   "shape": "spark",
+   "rate": 9,
+   "size": 26,
+   "color": "#FFD27A"
+  },
+  {
+   "with": "happy",
+   "layer": "sway",
+   "x": 0,
+   "y": -260,
+   "spread": 110,
+   "speed_y": -90,
+   "life": 1.3,
+   "shape": "heart",
+   "rate": 2.5,
+   "size": 30,
+   "color": "#FF8A7A"
+  },
+  {
+   "shape": "z",
+   "with": "sleeping",
+   "x": 420,
+   "y": 240,
+   "rate": 0.7,
+   "life": 2.6,
+   "size": 34,
+   "speed_x": 24,
+   "speed_y": -46,
+   "spread": 6,
+   "color": "#FFE2B2"
+  },
+  {
+   "shape": "note",
+   "with": "listening",
+   "x": 470,
+   "y": 300,
+   "rate": 0.8,
+   "life": 1.8,
+   "size": 26,
+   "speed_x": 20,
+   "speed_y": -50,
+   "spread": 20,
+   "color": "#9BE0C8"
   }
  ]
 }

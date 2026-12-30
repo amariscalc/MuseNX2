@@ -105,6 +105,35 @@ void drawLumi(Canvas& c, float x, float y, float size, const avatar::Look& look,
         }
 }
 
+void drawBit(Canvas& canvas, const std::string& shape, float x, float y, float size, float degrees, Color c) {
+    const float r = degrees * 3.14159265f / 180, cs = std::cos(r), sn = std::sin(r), s = size / 2;
+    auto at = [&](float u, float v) { return SDL_FPoint{x + (cs * u - sn * v) * s, y + (sn * u + cs * v) * s}; };
+    if (shape == "heart") {
+        const SDL_FPoint a = at(-.42f, -.25f), b = at(.42f, -.25f);
+        canvas.ellipse(a.x, a.y, s * .52f, s * .52f, c, c);
+        canvas.ellipse(b.x, b.y, s * .52f, s * .52f, c, c);
+        for (float k = 0; k < 1; k += .2f) canvas.stroke({at(-.72f + .72f * k, .08f + .1f * k), at(0, .85f - .35f * k), at(.72f - .72f * k, .08f + .1f * k)}, s * .34f, c, c);
+    } else if (shape == "note") {
+        const SDL_FPoint a = at(-.35f, .6f);
+        canvas.ellipse(a.x, a.y, s * .42f, s * .32f, c, c);
+        canvas.stroke({at(.02f, .55f), at(.02f, -.9f), at(.55f, -.55f)}, s * .18f, c, c);
+    } else if (shape == "bubble") {
+        canvas.ellipse(x, y, s, s, c.alpha(.08f), c.alpha(.55f));
+        canvas.ellipse(x - s * .35f, y - s * .38f, s * .2f, s * .16f, Color{1, 1, 1, c.a}, Color{1, 1, 1, 0});
+    } else if (shape == "leaf") {
+        canvas.stroke({at(-.8f, 0), at(0, -.22f), at(.8f, 0)}, s * .55f, c, c.alpha(.7f));
+    } else if (shape == "z") {
+        canvas.stroke({at(-.5f, -.6f), at(.5f, -.6f), at(-.5f, .6f), at(.5f, .6f)}, s * .24f, c, c);
+    } else {
+        const int points = shape == "star" ? 5 : 4;
+        canvas.glow(x, y, s * 1.6f, s * 1.6f, c.alpha(.45f));
+        for (int i = 0; i < points; i++) {
+            const float an = float(i) / float(points) * 6.2831853f - 1.5708f;
+            canvas.stroke({{x, y}, at(std::cos(an), std::sin(an))}, s * .34f, c, c.alpha(.2f));
+        }
+    }
+}
+
 void drawIndicator(Canvas& c, float x, float y, float radius, const avatar::Look& look, avatar::State state, double time, float alpha) {
     const float t = float(std::fmod(time, 3600.));
     const Color tone{look.r, look.g, look.b, alpha};

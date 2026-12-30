@@ -4,74 +4,25 @@
 #include <algorithm>
 #include <cmath>
 
-#include "ui/figures.h"
+#include "ui/scene_kit.h"
 
 namespace mnx::ui {
 namespace {
 constexpr float kPi = 3.14159265f;
-Color rgb(int v, float a = 1) { return {float(v >> 16 & 255) / 255, float(v >> 8 & 255) / 255, float(v & 255) / 255, a}; }
-float part(float v) { return v - std::floor(v); }
-float chance(int i, int salt) { return part(std::sin(float(i) * 127.1f + float(salt) * 311.7f) * 43758.547f); }
 
 // A study with tatami, a low desk, a wide window over a valley, and a round door that opens to other places. Everything
 // in it is MuseNX2's own.
-class Study final : public LiveScene {
-    double time_ = 0, last_ = 0;
-    float hour_ = 12, lamp_ = 0, door_ = 0, bell_ = 0, book_ = 0;
+class Study final : public Stage {
+    float door_ = 0, bell_ = 0, book_ = 0;
     bool lampOn_ = false, lampAsked_ = false, doorOpen_ = false;
-    int place_ = 0;
+    int place_ = 0, weather_ = 0, falls_ = 0;
     double doorAt_ = -100;
-    Rect r_;
-    float a_ = 1, l_ = 1, s_ = 1;
-    Canvas* c_ = nullptr;
-
-    float X(float x) const { return r_.x + x * s_; }
-    float Y(float y) const { return r_.y + y * s_; }
-    Color C(Color c) const { return {c.r * l_, c.g * l_, c.b * l_, c.a * a_}; }
-    void box(float x, float y, float w, float h, Color top, Color low, float radius = 0) {
-        const Rect b{X(x), Y(y), w * s_, h * s_};
-        radius < .5f ? c_->fill(b, C(top), C(low)) : c_->round(b, radius * s_, C(top), C(low));
-    }
-    void oval(float x, float y, float rx, float ry, Color in, Color out) { c_->ellipse(X(x), Y(y), rx * s_, ry * s_, C(in), C(out)); }
-    void light(float x, float y, float rx, float ry, Color c) { c_->glow(X(x), Y(y), rx * s_, ry * s_, C(c)); }
-    void line(std::vector<SDL_FPoint> p, float w, Color c) {
-        for (auto& q : p) q = {X(q.x), Y(q.y)};
-        c_->stroke(p, w * s_, C(c), C(c));
-    }
-    // Night 1, noon 0; and how much of the sunrise or the sunset there is.
-    float night() const { return hour_ < 12 ? 1 - ease((hour_ - 5.2f) / 2.2f) : ease((hour_ - 18.2f) / 2.4f); }
-    float dusk() const { return std::max(0.f, 1 - std::fabs(hour_ - 6.6f) / 1.4f) + std::max(0.f, 1 - std::fabs(hour_ - 19.1f) / 1.6f); }
+    Switch rain_;
+    void light(float x, float y, float rx, float ry, Color c) { shine(x, y, rx, ry, c); }
 
     void window(float x, float y, float w, float h) {
-        const float n = night(), d = std::min(1.f, dusk()), t = float(std::fmod(time_, 3600.));
-        const Color high = mix(mix(rgb(0x5AB2E8), rgb(0x6A5FA8), d * .8f), rgb(0x0B1230), n), low = mix(mix(rgb(0xCDEBF5), rgb(0xFFB27A), d), rgb(0x27325E), n);
-        box(x, y, w, h, high, low);
-        if (n > .3f)
-            for (int i = 0; i < 42; i++) {
-                const float glint = .55f + .45f * std::sin(t * (1 + chance(i, 3) * 2) + float(i));
-                oval(x + chance(i, 1) * w, y + chance(i, 2) * h * .6f, 1.5f, 1.5f, rgb(0xFFFFFF, glint * (n - .3f) * 1.4f), rgb(0xFFFFFF, 0));
-            }
-        // The sun and the moon go over the valley as the hours pass.
-        const float sun = (hour_ - 5.5f) / 14, moon = part((hour_ + 24 - 18.5f) / 24) * 24 / 12;
-        if (sun > 0 && sun < 1) {
-            const float sx = x + w * (.06f + .88f * sun), sy = y + h * (.62f - .48f * std::sin(sun * kPi));
-            light(sx, sy, 90, 90, rgb(0xFFE2A0, .55f));
-            oval(sx, sy, 21, 21, rgb(0xFFF7DC), mix(rgb(0xFFDD88), rgb(0xFF9A5A), d));
-        }
-        if (moon > 0 && moon < 1) {
-            const float mx = x + w * (.08f + .84f * moon), my = y + h * (.58f - .42f * std::sin(moon * kPi));
-            light(mx, my, 70, 70, rgb(0xBFD4FF, .35f * n));
-            oval(mx, my, 18, 18, rgb(0xFFFDF0, n), rgb(0xDDE6FF, n));
-            oval(mx - 5, my + 3, 4, 3, rgb(0xC9D2EA, n * .7f), rgb(0xC9D2EA, 0));
-        }
-        const Color cloud = mix(mix(rgb(0xFFFFFF, .85f), rgb(0xFFC9A8, .8f), d), rgb(0x46507E, .5f), n);
-        for (int i = 0; i < 4; i++) {
-            const float cx = x - 80 + part(t * .0022f * (1 + float(i) * .35f) + chance(i, 5)) * (w + 160), cy = y + 26 + 30 * float(i);
-            for (int k = 0; k < 4; k++) {
-                const float px = cx + float(k - 1) * 24, fade = std::clamp(std::min(px - x, x + w - px) / 40, 0.f, 1.f);
-                if (fade > 0) oval(px, cy + float(k % 2) * 4, 26, 11 + float(k % 3) * 3, cloud.alpha(fade), cloud.alpha(fade * .2f));
-            }
-        }
+        const float n = night(), d = std::min(1.f, dusk()), t = Stage::t();
+        sky(x, y, w, h);
         // Three lines of mountains, a river, and the lights of a village.
         for (int k = 0; k < 3; k++) {
             const Color day[] = {rgb(0x8FB9CF), rgb(0x5E9C8D), rgb(0x3F7F5C)}, dark[] = {rgb(0x29345F), rgb(0x1B2A4C), rgb(0x122036)};
@@ -80,9 +31,9 @@ class Study final : public LiveScene {
             for (int i = 0; i <= 90; i++) {
                 const float v = float(i) / 90, top = std::sin(v * (5 + float(k) * 3) + float(k) * 2.1f) * (.09f - .02f * float(k)) + std::sin(v * 17 + float(k)) * .015f;
                 const float at = y + h * (.55f + .13f * float(k) - top);
-                tops.push_back({X(x + v * w), Y(at)});
+                tops.push_back({x + v * w, at});
             }
-            c_->hills(tops, Y(y + h), C(c), C(mix(c, dark[2], .15f)));
+            hills(tops, y + h, c, mix(c, dark[2], .15f));
         }
         for (int i = 0; i < 9 && n > .4f; i++) oval(x + w * (.12f + .09f * float(i)) + chance(i, 8) * 14, y + h * (.86f + .07f * chance(i, 9)), 2.6f, 2.6f, rgb(0xFFD98A, (n - .4f) * (1.1f + .3f * std::sin(t * 2 + float(i) * 2))), rgb(0xFFB050, 0));
         // A branch in flower crosses a corner; its petals fall with the wind, or fireflies go up at night.
@@ -101,11 +52,12 @@ class Study final : public LiveScene {
             if (n > .5f) light(px, py, 9, 9, rgb(0xC8FF7A, std::sin(go * kPi) * (.5f + .5f * std::sin(t * 3 + float(i) * 2))));
             else oval(px, py, 4, 2.6f, flower.alpha(std::sin(go * kPi)), flower.alpha(.4f));
         }
+        weather(x, y, w, h, rain_.v, Weather(falls_));
     }
 
     // What is behind the round door, each time another place.
     void beyond(float x, float y, float R) {
-        const float t = float(std::fmod(time_, 3600.));
+        const float t = Stage::t();
         static const int skies[][2] = {{0x101040, 0x5A2A7A}, {0x0C5A78, 0x79E0D0}, {0xF6A64A, 0xF6E2B0}};
         const float o = door_;
         const Color a = rgb(skies[place_][0], o), b = rgb(skies[place_][1], o);
@@ -133,12 +85,12 @@ class Study final : public LiveScene {
     }
 
 public:
-    void update(double time, double hour) override {
-        const float dt = std::clamp(float(time - last_), 0.f, .1f);
-        last_ = time_ = time;
-        hour_ = float(hour);
+    Study() { own(rain_).speed = 1.4f; }
+    Light ambient() const override { return {mix(day_, rgb(0xFFE0B0), lamp_ * night() * .75f), .75f}; }
+
+    void step(float dt) override {
         if (!lampAsked_) lampOn_ = night() > .45f;
-        if (doorOpen_ && time - doorAt_ > 9) doorOpen_ = false;
+        if (doorOpen_ && time_ - doorAt_ > 9) doorOpen_ = false;
         auto to = [&](float& v, float goal, float speed) { v += (goal - v) * (1 - std::exp(-dt * speed)); };
         to(lamp_, lampOn_ ? 1 : 0, 6);
         to(door_, doorOpen_ ? 1 : 0, 3.2f);
@@ -157,24 +109,17 @@ public:
         if (std::hypot(x - 905, y - 120) < 72) return lampOn_ = !lampOn_, lampAsked_ = true, "lamp";
         if (std::hypot(x - 250, y - 96) < 60) return bell_ = 1, "chime";
         if (x > 150 && x < 430 && y > 420 && y < 560) return book_ = 1, "desk";
+        if (x > 255 && x < 700 && y > 70 && y < 390) {  // the window: clear, rain, snow
+            weather_ = (weather_ + 1) % 3;
+            rain_.on = weather_ != 0;
+            if (weather_) falls_ = weather_;
+            return "window";
+        }
         return "";
     }
 
-    void draw(Canvas& canvas, const Rect& r, float radius, float lightness, float alpha) override {
-        // The scene fills `r` as a video does. With round corners it is drawn a little inside, over its own frame.
-        s_ = std::max(r.w / 1280, r.h / 720);
-        r_ = {r.cx() - 640 * s_, r.cy() - 360 * s_, 1280 * s_, 720 * s_};
-        c_ = &canvas, a_ = alpha, l_ = lightness;
-        const SDL_Rect clip{int(r.x * canvas.scale()), int(r.y * canvas.scale()), int(std::ceil(r.w * canvas.scale())), int(std::ceil(r.h * canvas.scale()))};
-        SDL_RenderSetClipRect(canvas.renderer(), &clip);
-        const float n = night(), d = std::min(1.f, dusk()), t = float(std::fmod(time_, 3600.));
-        const Color day = mix(mix(rgb(0xFFFFFF), rgb(0xFFC79A), d * .7f), rgb(0x5C68A0), n * .82f);  // the light of the hour
-        auto lit = [&](int c, float lamp = 0) {
-            Color k = rgb(c);
-            k = {k.r * day.r, k.g * day.g, k.b * day.b, 1};
-            const Color warm = rgb(c);
-            return mix(k, {std::min(1.f, warm.r * 1.02f), warm.g * .86f, warm.b * .66f, 1}, lamp_ * (.30f + .35f * lamp) * (.25f + .75f * n));
-        };
+    void paint() override {
+        const float n = night(), d = std::min(1.f, dusk()), t = Stage::t();
         box(0, 0, 1280, 500, lit(0xE9DEC6, .6f), lit(0xD9C8A8, .4f));                      // the wall
         for (int i = 0; i < 6; i++) box(0, 30 + float(i) * 78, 1280, 1.5f, lit(0xCDBB98).alpha(.35f), lit(0xCDBB98).alpha(.35f));
         box(0, 0, 1280, 26, lit(0x7A5440), lit(0x5E3E31));                                // beams
@@ -213,7 +158,7 @@ public:
                     box(x0, dy + v * R - R / 44 - .3f, wide, R / 22 + .6f, lit(0xB9583F, .5f), lit(0xB2523A, .5f));
                 }
             }
-        c_->outline({X(dx - R - 9), Y(dy - R - 9), (R + 9) * 2 * s_, (R + 9) * 2 * s_}, (R + 9) * s_, 17 * s_, C(lit(0x7A5440)));
+        ring(dx, dy, R + 9, 17, lit(0x7A5440));
         if (half > 14)
             for (float side : {-1.f, 1.f}) {
                 const float hx = dx + side * (R - half + 13);
@@ -260,18 +205,14 @@ public:
             const float lean = (float(i) - 3) * 17 + std::sin(t * .9f + float(i)) * 3;
             line({{1211, 542}, {1211 + lean * .6f, 490 - 8 * chance(i, 41)}, {1211 + lean * 1.5f, 452 - 26 * chance(i, 42)}}, 9, lit(i % 2 ? 0x4F8E5C : 0x3C7450, .2f));
         }
-        SDL_RenderSetClipRect(canvas.renderer(), nullptr);
-        if (radius > 1) corners(canvas, r, radius);
-    }
-
-private:
-    // The scene has square corners, and a card has round ones: they are painted with what is around.
-    void corners(Canvas& canvas, const Rect& r, float radius) {
-        const Color out{.055f, .085f, .165f, a_};
-        for (float w = 1; w < radius * .42f; w += 2) canvas.outline({r.x - w, r.y - w, r.w + 2 * w, r.h + 2 * w}, radius + w * 1.6f, 2.4f, out);
+        clock(1180, 120, 38, lit(0xFBF3DF, .3f), lit(0x5A3A2E));
     }
 };
 }  // namespace
 
-std::unique_ptr<LiveScene> LiveScene::make(const std::string& name) { return name == "study" ? std::make_unique<Study>() : nullptr; }
+const std::vector<std::string>& LiveScene::names() {
+    static const std::vector<std::string> all{"study", "hearth", "skyline", "moon-garden", "far-orbit", "rain-shelter", "blank-hour", "plain"};
+    return all;
+}
+std::unique_ptr<LiveScene> LiveScene::make(const std::string& name) { return name == "study" ? std::make_unique<Study>() : makeWorld(name); }
 }  // namespace mnx::ui

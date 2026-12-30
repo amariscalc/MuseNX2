@@ -26,6 +26,7 @@ interop: $(OUT)/link-probe
 	python3 tests/interop.py $(OUT)/link-probe
 	python3 tests/voice_diff.py $(OUT)/link-probe
 test: $(OUT)/tests
+	rm -rf $(OUT)/data
 	MUSENX2_DATA=$(OUT)/data $(OUT)/run-tests
 $(OUT)/%.cpp.o: %.cpp
 	@mkdir -p $(@D)

@@ -96,7 +96,10 @@ void Machine::update() {
     if (!previewing_ && b.limit > 0 && secondsInState() >= b.limit) enter(b.after);
 }
 
-void Machine::setLevel(float level) { level_ = std::clamp(level, 0.f, 1.f); }
+void Machine::setLevel(float level, float low, float mid, float high) {
+    level_ = std::clamp(level, 0.f, 1.f);
+    bands_[0] = low, bands_[1] = mid, bands_[2] = high;
+}
 
 void Machine::preview(State state) {
     if (!previewing_) beforePreview_ = state_;
@@ -116,6 +119,7 @@ Look Machine::look() const {
     v = v * v * (3 - 2 * v);
     return {mix(from_.r, b.r, v),           mix(from_.g, b.g, v),
             mix(from_.b, b.b, v),           mix(from_.energy, b.energy, v),
-            mix(from_.openness, b.openness, v), mix(from_.voice, b.followsVoice ? level_ : 0.f, v)};
+            mix(from_.openness, b.openness, v), mix(from_.voice, b.followsVoice ? level_ : 0.f, v),
+            b.followsVoice ? bands_[0] : 0, b.followsVoice ? bands_[1] : 0, b.followsVoice ? bands_[2] : 0};
 }
 }  // namespace mnx::avatar

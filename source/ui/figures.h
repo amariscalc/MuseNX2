@@ -19,6 +19,9 @@ constexpr int kStyles = 4;
 void drawLumi(Canvas& canvas, float x, float y, float size, const avatar::Look& look, avatar::State state, double time,
               float alpha = 1, int style = 0);
 
+// A small thing in the air: spark, heart, note, bubble, star, leaf or z.
+void drawBit(Canvas& canvas, const std::string& shape, float x, float y, float size, float degrees, Color color);
+
 // The small sign of a state: a dot and its rings, which move as the state does.
 void drawIndicator(Canvas& canvas, float x, float y, float radius, const avatar::Look& look, avatar::State state,
                    double time, float alpha = 1);

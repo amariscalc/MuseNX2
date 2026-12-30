@@ -46,6 +46,7 @@ std::string canonical(const std::string& name) {
             if (name == row[i]) return row[0];
     return name;
 }
+const std::map<std::string, Motion::What> kWhat{{"x", Motion::What::X}, {"y", Motion::What::Y}, {"rotate", Motion::What::Rotate}, {"scale_x", Motion::What::ScaleX}, {"scale_y", Motion::What::ScaleY}, {"alpha", Motion::What::Alpha}};
 }  // namespace
 
 std::string Pack::nearest(const std::string& name) const {
@@ -95,6 +96,14 @@ bool loadPack(const std::string& folder, Pack& out, std::string& error) {
     text("text", out.textEs, out.textEn);
     out.author = str(j, "author");
     out.license = str(j, "license");
+    out.trim = cJSON_IsTrue(get(j, "trim"));
+    out.bounce = real(j, "bounce", 1, 0, 2);
+    if (const cJSON* s = get(j, "shadow"); s) {
+        const std::string kind = cJSON_IsString(s) ? s->valuestring : str(s, "kind");
+        if (!kind.empty() && kind != "shape" && kind != "oval" && kind != "none") return no("shadow: shape, oval or none");
+        out.shadow.kind = kind == "oval" ? Shadow::Kind::Oval : kind == "none" ? Shadow::Kind::None : Shadow::Kind::Shape;
+        out.shadow.alpha = real(s, "alpha", .34f, 0, 1), out.shadow.wide = real(s, "wide", .36f, .05f, 1);
+    }
     out.scale = real(j, "scale", 1, .2f, 4);
     out.head = real(j, "head", .5f, 0, 1);
     if (const std::string p = str(j, "preview"); fine(p)) out.preview = p;
@@ -150,9 +159,8 @@ bool loadPack(const std::string& folder, Pack& out, std::string& error) {
         l.eyes = names(one, "eyes"), l.mouth = names(one, "mouth"), l.only = names(one, "only");
         const cJSON* m;
         cJSON_ArrayForEach(m, get(one, "motions")) {
-            static const std::map<std::string, Motion::What> what{{"x", Motion::What::X}, {"y", Motion::What::Y}, {"rotate", Motion::What::Rotate}, {"scale_x", Motion::What::ScaleX}, {"scale_y", Motion::What::ScaleY}, {"alpha", Motion::What::Alpha}};
-            auto w = what.find(str(m, "what"));
-            if (w == what.end() || l.motions.size() >= kMostMotions) return no("layer " + l.name + ": a motion is not right");
+            auto w = kWhat.find(str(m, "what"));
+            if (w == kWhat.end() || l.motions.size() >= kMostMotions) return no("layer " + l.name + ": a motion is not right");
             Motion x;
             x.what = w->second;
             if (const std::string with = str(m, "with"); !with.empty()) x.with = canonical(with);
@@ -161,7 +169,67 @@ bool loadPack(const std::string& folder, Pack& out, std::string& error) {
             x.phase = real(m, "phase", 0, -100, 100);
             l.motions.push_back(x);
         }
+        if (const cJSON* s = get(one, "spring")) {
+            l.spring = cJSON_IsNumber(s) ? std::clamp(float(s->valuedouble), 0.f, 900.f) : real(s, "stiffness", 90, 0, 900);
+            l.damping = real(s, "damping", 6, .2f, 60), l.follow = real(s, "follow", 1, 0, 3), l.swing = real(s, "limit", 40, 1, 180);
+        }
+        if (const cJSON* b = get(one, "bend")) {
+            l.bend = cJSON_IsNumber(b) ? std::clamp(float(b->valuedouble), -90.f, 90.f) : real(b, "amount", 0, -90, 90);
+            l.bendHz = real(b, "hz", .3f, 0, 30);
+            if (const std::string with = str(b, "with"); !with.empty()) l.bendWith = canonical(with);
+        }
+        l.depth = real(one, "depth", 0, -400, 400);
         out.layers.push_back(l);
+    }
+    auto layerOf = [&](const std::string& name) {
+        for (size_t i = 0; i < out.layers.size(); i++)
+            if (!name.empty() && out.layers[i].name == name) return int(i);
+        return -1;
+    };
+    cJSON_ArrayForEach(one, get(j, "clips")) {
+        if (!one->string || out.clips.size() >= kMostAnimations) break;
+        KeyClip c;
+        c.name = one->string;
+        const std::string with = str(one, "with");
+        c.with = canonical(with.empty() ? c.name : with);
+        c.seconds = real(one, "seconds", 1, .05f, 60), c.blend = real(one, "blend", .18f, 0, 3);
+        c.priority = int(real(one, "priority", 0, -100, 100));
+        c.loop = cJSON_IsTrue(get(one, "loop")), c.hold = cJSON_IsTrue(get(one, "hold"));
+        const cJSON *t, *k;
+        cJSON_ArrayForEach(t, get(one, "tracks")) {
+            Track track;
+            auto w = kWhat.find(str(t, "what"));
+            track.layer = layerOf(str(t, "layer"));
+            if (track.layer < 0 || w == kWhat.end() || c.tracks.size() >= kMostLayers) return no("clip " + c.name + ": a track is not right");
+            track.what = w->second;
+            cJSON_ArrayForEach(k, get(t, "keys")) {  // [seconds, value, "ease"]
+                const cJSON *at = cJSON_GetArrayItem(k, 0), *value = cJSON_GetArrayItem(k, 1), *ease = cJSON_GetArrayItem(k, 2);
+                static const std::map<std::string, Ease> kinds{{"linear", Ease::Linear}, {"smooth", Ease::Smooth}, {"in", Ease::In}, {"out", Ease::Out}, {"back", Ease::Back}, {"bounce", Ease::Bounce}, {"hold", Ease::Hold}};
+                if (!cJSON_IsNumber(at) || !cJSON_IsNumber(value) || !std::isfinite(value->valuedouble) || track.keys.size() >= 64) return no("clip " + c.name + ": keys are [seconds, value]");
+                auto e = kinds.find(cJSON_IsString(ease) ? ease->valuestring : "smooth");
+                if (e == kinds.end() || (!track.keys.empty() && float(at->valuedouble) <= track.keys.back().at)) return no("clip " + c.name + ": the keys' order or ease");
+                track.keys.push_back({float(at->valuedouble), std::clamp(float(value->valuedouble), -8192.f, 8192.f), e->second});
+            }
+            c.tracks.push_back(track);
+        }
+        out.clips.push_back(c);
+    }
+    cJSON_ArrayForEach(one, get(j, "particles")) {
+        if (out.emitters.size() >= 12) return no("too many particles");
+        Emitter e;
+        if (const std::string s = str(one, "shape"); !s.empty()) e.shape = s;
+        e.file = str(one, "image");
+        if (!e.file.empty() && !fine(e.file)) return no("particles: " + e.file + " is not in the folder");
+        static const char* const shapes[] = {"spark", "heart", "note", "bubble", "star", "leaf", "z"};
+        if (e.file.empty() && std::find(std::begin(shapes), std::end(shapes), e.shape) == std::end(shapes)) return no("particles: " + e.shape);
+        if (const std::string with = str(one, "with"); !with.empty()) e.with = canonical(with);
+        e.rate = real(one, "rate", 4, 0, 40), e.life = real(one, "life", 1.4f, .1f, 10), e.size = real(one, "size", 18, 1, 400);
+        e.x = real(one, "x", out.width / 2, -8192, 8192), e.y = real(one, "y", 0, -8192, 8192), e.spread = real(one, "spread", 40, 0, 4096);
+        e.speedX = real(one, "speed_x", 0, -4096, 4096), e.speedY = real(one, "speed_y", -60, -4096, 4096);
+        e.gravity = real(one, "gravity", 0, -4096, 4096), e.turn = real(one, "turn", 0, -720, 720);
+        e.layer = layerOf(str(one, "layer"));
+        if (const std::string c = str(one, "color"); c.size() == 7 && std::sscanf(c.c_str(), "#%2x%2x%2x", &r, &g, &b) == 3) e.r = float(r) / 255, e.g = float(g) / 255, e.b = float(b) / 255;
+        out.emitters.push_back(e);
     }
     if (out.layers.empty() && out.animations.empty())  // no list: the files' names say it
         for (const std::string& f : listFolder(folder, false)) {

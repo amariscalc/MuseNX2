@@ -73,6 +73,7 @@ public:
     bool asleep() const { return asleep_; }
     void setSleepAfter(double seconds) { sleepAfter_ = seconds; }
     void setHour(double hour) { fakeHour_ = hour, systemAt_ = -10; }  // for the tests: another time of the day
+    const rooms::Room& draft() const { return draft_; }
     bool editing() const { return editing_; }
     bool importing() const { return importer_ != nullptr; }
     muse::AvatarSync& avatarSync() { return avatarSync_; }
@@ -152,6 +153,19 @@ private:
     int placeRoom(const std::string& id);
     void handleLibrary(Button button);
     void startEditor(int index);
+    void remember();
+    void stepBack(bool forward);
+    void keepDraft();
+    void dropDraft();
+    bool resumeDraft();
+    std::string whereIs(const std::string& picture) const;
+    std::vector<std::string> pictures() const;
+    void addThing();
+    void changeThing(int row, int step);
+    void removeThing();
+    void grab(float x, float y);
+    void carry(float x, float y);
+    void pinch(float grow, float twist);
     void changeDraft(int row, int step);
     void handleEditor(Button button);
     struct Place {
@@ -270,6 +284,16 @@ private:
     double awakeAt_ = 0, patAt_ = -10, touchAt_ = 0, sleepAfter_ = 240;
     rooms::Room draft_;
     std::string draftAvatar_;
+    struct Step {
+        rooms::Room room;
+        std::string avatar;
+        int at, prop;
+    };
+    std::vector<Step> undo_, redo_;
+    int propAt_ = -1, grabbed_ = -1;  // the thing that is chosen, and the one that a finger carries (-1: the character)
+    float grabX_ = 0, grabY_ = 0;
+    bool onThings_ = false, draftChanged_ = false, grabbedYet_ = false;
+    double draftAtTime_ = 0;
     struct {
         std::vector<std::string> zips, avatars, rooms, failed;
         std::string problem;
