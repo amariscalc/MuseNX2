@@ -82,6 +82,89 @@ class Muse:
                         if len(self.results) == 4 and self.drop_after: self.drop_after = False; await ws.close(); return
                         if len(self.results) == 4 and self.unpair: await out(env.ServiceFrame.body_chunk(stream, env.BodyChunk(msg({"event": "link.unpaired"}))))
     unpair = False
+class Caller(Muse):
+    """The mock of a VM's voice: takes /voice/realtime and /voice/end-call. What it says is a tone made here."""
+    def __init__(self, plan=""):
+        super().__init__(); self.plan, self.calls, self.ends, self.paths = plan, [], [], []
+    async def http(self, conn, req):
+        self.paths.append(req.path)
+        if req.path.startswith("/v1/noise"):
+            if self.plan == "refused": return Response(403, "x", Headers({"Content-Length": "0", "Connection": "close"}), b"")
+            return None if req.path == "/v1/noise?vm_id=vm%201&app_id=hatch-web" else Response(400, "x", Headers({"Content-Length": "0"}), b"")
+        return await super().http(conn, req)
+    async def ws(self, ws):
+        import base64, math, time
+        r = noise_xx.NoiseXXResponder(); r.initialize()
+        await ws.send(r.read_message1_and_write_message2(await ws.recv())); r.read_message3(await ws.recv()); send, recv = r.split()
+        dec, buf, stream, number, lock = framing.NoiseFrameDecoder(), b"", None, 0, asyncio.Lock()
+        async def out(frame):
+            nonlocal number
+            async with lock:
+                data = env.encode_service_response(env.ServiceResponse(env.encode_service_frame(frame))); number += 1
+                await ws.send(send.encrypt_with_ad(b"", framing.encode_noise_frame(framing.NoiseTransportFrame(number, 0, 1, data))))
+        line = lambda **e: out(env.ServiceFrame.body_chunk(stream, env.BodyChunk((json.dumps(e) + "\n").encode())))
+        call = {"lines": [], "mic": [], "at": time.monotonic()}; self.calls.append(call); cancelled = asyncio.Event()
+        def sound(ms, n=0): return base64.b64encode(b"".join(struct.pack("<h", int(6000 * math.sin((n + i) * .1))) for i in range(24 * ms))).decode()
+        async def reply():
+            await line(type="input_audio_buffer.speech_started", item_id="i1"); await asyncio.sleep(.3)
+            await line(type="hatch.voice.turn_started", submission_message_id="m1", item_id="i1")
+            await line(type="response.created", response={"id": "r1", "submission_message_id": "m1"}); call["reply"] = time.monotonic()
+            await line(type="response.output_audio_transcript.delta", delta="PALABRA-PRIVADA")
+            for i in range(20 if self.plan != "interrupt" else 100):
+                if cancelled.is_set(): break
+                await line(type="continuous_audio_video.delta", response_id="p1", audio_delta={"audio_frames": sound(80, i * 1920), "format": {"type": "audio/pcm", "rate": 24000}, "num_channels": 1})
+                await asyncio.sleep(.07 if not (self.plan == "late" and i == 8) else .35)
+            await line(type="response.done", response={"id": "r1", "status": "cancelled" if cancelled.is_set() else "completed"}); await line(type="hatch.voice.turn_settled", response_message_id="m1", async_handoffs_pending=0); call["done"] = time.monotonic()
+            if self.plan == "cut" and len(self.calls) == 1: await ws.close()
+            if self.plan == "stop": await line(type="conversation.item.added", item={"type": "session_control", "call_id": "x", "name": "stop"})
+        job = None
+        async for raw in ws:
+            whole = dec.decode(recv.decrypt_with_ad(b"", raw))
+            if whole is None: continue
+            q = env.decode_service_request(whole); f = env.decode_service_frame(q.payload)
+            if f.kind == "request":
+                self.seen.append((int(q.service), f.value.verb, f.value.path))
+                if f.value.path.startswith("/voice/realtime"): stream = f.stream_id; call["path"] = f.value.path
+                else: self.ends.append((f.value.path, json.loads(f.value.body or b"{}"))); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b'{"ok":true,"result":{"ok":true}}', end_body=True)))
+            elif f.kind == "body_chunk" and f.stream_id == stream:
+                buf += f.value.data
+                *lines, buf = buf.split(b"\n")
+                for l in lines:
+                    e = json.loads(l)
+                    if e["type"] == "input_audio_buffer.append":
+                        pcm = base64.b64decode(e["audio"]); loud = max((abs(x[0]) for x in struct.iter_unpack("<h", pcm)), default=0); call["mic"].append((time.monotonic(), len(pcm) // 2, loud))
+                        if loud > 1000 and not job and self.plan != "quiet": job = asyncio.create_task(reply())
+                        continue
+                    call["lines"].append(e)
+                    if e["type"] == "response.cancel": cancelled.set()
+                    if len(call["lines"]) == 2:
+                        await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
+                        await line(type="hatch.voice.session", call_id=call["lines"][0]["call_id"], session_id="s", thread_id=call["lines"][0].get("thread_id", "thread-1"))
+async def talk(plan, does="", seconds=4):
+    m = Caller(plan)
+    async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s:
+        out, err = await probe("call", TMP / "ca.pem", s.sockets[0].getsockname()[1], seconds, *([does] if does else []))
+    return m, out, err
+def value(out, key): return next((l.split(" ", 1)[1] for l in out if l.startswith(key + " ")), "")
+async def voices():
+    m, out, err = await talk(""); c = m.calls[0] if m.calls else {}; start = (c.get("lines") or [{}])[0]
+    check("voice: a connection of its own, to the daemon", m.paths[-1:] == ["/v1/noise?vm_id=vm%201&app_id=hatch-web"] and (0, "POST", "/voice/realtime?call_id=" + start.get("call_id", "")) in m.seen)
+    check("voice: the admission is as Meta's client's, for a device with a screen", set(start) == {"type", "call_id", "device_id", "call_media_type", "proactive_greeting_enabled"} and c["lines"][1] == {"type": "hatch.voice.capability.offer", "end_call_stop": 1})
+    mic = c.get("mic", []); quiet = [x for x in mic if c["reply"] + .35 < x[0] < c["done"] - .1]; rate = sum(x[1] for x in mic if x[0] < c["reply"]) / max(.01, c["reply"] - mic[0][0]) if mic else 0
+    check("voice: 24 kHz in blocks of 40 ms, in real time (%.0f/s)" % rate, all(x[1] == 960 for x in mic) and 21000 < rate < 28500)
+    check("voice: half duplex, the microphone rests while Muse sounds", not quiet); check("voice: and comes back after", any(x[0] > c["done"] + .5 for x in mic))
+    check("voice: all the reply sounds, with no holes (%s)" % value(out, "heard"), 76000 < int(value(out, "heard")) < 77500 and value(out, "gaps") == "0")
+    check("voice: the user hangs up and Muse acknowledges it", value(out, "end") == "user" and value(out, "ack") == "1" and m.ends and m.ends[0][0] == "/voice/end-call" and m.ends[0][1]["thread_id"] == "thread-1" and m.ends[0][1]["call_ended_at"] > m.ends[0][1]["call_started_at"])
+    check("voice: the log has neither secrets nor what is said", not any(t in err for t in ("ACCESS-1", "REFRESH-1", "VMTOKEN", "PALABRA")) and "words PALABRA-PRIVADA" in out)
+    if bad: print("\n".join(out), err[-1500:], c.get("lines"))
+    m, out, _ = await talk("late"); check("voice: a reply that comes late breaks once, and goes on (%s)" % value(out, "gaps"), value(out, "gaps") == "1" and int(value(out, "heard")) > 76000)
+    m, out, _ = await talk("cut", seconds=5); check("voice: a call that is cut is made again, in the same thread", value(out, "calls") == "2" and len(m.calls) == 2 and m.calls[1]["lines"][0].get("thread_id") == "thread-1" and m.calls[1]["lines"][0]["call_id"] != m.calls[0]["lines"][0]["call_id"])
+    m, out, _ = await talk("stop", "wait"); check("voice: Muse hangs up, after what it was saying", value(out, "end") == "muse" and value(out, "ack") == "1" and int(value(out, "heard")) > 76000)
+    m, out, _ = await talk("interrupt", "interrupt"); check("voice: the user cuts Muse off", "flush" in out and {"type": "response.cancel", "response_id": "r1"} in m.calls[0]["lines"] and int(value(out, "heard")) < 96000)
+    m, out, _ = await talk("quiet", "idle"); check("voice: nobody speaks, and it ends", value(out, "end") == "idle" and value(out, "ack") == "1")
+    m, out, _ = await talk("quiet", "mute", 1.5); mic = m.calls[0]["mic"]; check("voice: muted, it sends silence and not the microphone", len(mic) > 25 and all(x[2] == 0 for x in mic[2:]))
+    m, out, _ = await talk("refused"); check("voice: refused, it does not insist", value(out, "end") == "refused" and len([p for p in m.paths if "noise" in p]) == 1)
+    m, out, _ = await talk("", "unpaired"); check("voice: with no pairing there is no call", value(out, "end") == "unpaired" and not m.paths)
 async def probe(*args, data=None):
     e = dict(os.environ, MUSENX2_DATA=str(TMP / "data"))
     p = await asyncio.create_subprocess_exec(PROBE, *map(str, args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e)
@@ -183,6 +266,7 @@ async def main():
             check("pairing: no secrets in the log", not any(x in e for x in ("ACCESS-NEW", "mgst_", "secret-wifi")))
         else: check("pairing: tokens that Muse refuses are not kept", "auth_failed" in states and "access " in o and "state paired" not in o)
         if bad: print(result.get("error"), states, "\n".join(o), e[-1200:])
+    await voices()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)
 def ph_has(ph): return False
 def feed(ph, bridge):

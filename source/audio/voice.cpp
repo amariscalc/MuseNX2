@@ -2,9 +2,15 @@
 #include "audio/voice.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace mnx::audio {
-Voice::Voice() { up_.open(kRate, 1, 48000, 1); }
+namespace {
+constexpr double kOut = 48000, kCalm = 10, kLate = .5;
+constexpr float kLoud = 300.f / 32768;  // what Meta's client takes as audible
+}  // namespace
+
+Voice::Voice() { up_.open(kRate, 1, int(kOut), 1); }
 
 bool Voice::take(PcmRing& microphone, std::vector<int16_t>& block) {
     if (microphone.available() < size_t(kBlock)) return false;
@@ -15,12 +21,21 @@ bool Voice::take(PcmRing& microphone, std::vector<int16_t>& block) {
 bool Voice::push(const int16_t* samples, size_t frames) {
     Lock lock(mutex_);
     if (ring_.space() < frames * 2 + 256) return false;
-    ended_ = false;
+    // It ran dry in the middle of a reply and the rest came soon after: the network was late, and the wait was short.
+    if (dry_ && idle_ < kLate) {
+        gaps_++;
+        wait_ = std::min(kMostWait, wait_ + .04);
+        smooth_ = 0;
+    }
+    if (dry_) idle_ = 0;
+    dry_ = ended_ = false;
     scratch_.clear();
     if (!up_.convert(samples, int(frames), scratch_)) return false;
-    if (!ring_.available()) position_ = 0;
     ring_.write(scratch_.data(), scratch_.size(), position_);
     position_ += int64_t(scratch_.size());
+    double sum = 0;
+    for (size_t i = 0; i < frames; i++) sum += double(samples[i]) * samples[i];
+    if (frames && std::sqrt(sum / double(frames)) / 32768 >= double(kLoud)) loudUntil_ = position_;
     return true;
 }
 
@@ -32,34 +47,52 @@ void Voice::finish() {
 void Voice::clear() {
     Lock lock(mutex_);
     ring_.clear();
-    position_ = 0;
-    sounding_ = ended_ = false;
+    up_.open(kRate, 1, int(kOut), 1);  // nothing of the reply that was cut stays in the filter
+    position_ = heard_ = loudUntil_ = 0;
+    idle_ = 0;
+    level_ = 0;
+    sounding_ = ended_ = dry_ = false;
 }
 
 size_t Voice::mix(int16_t* out, size_t frames) {
     Lock lock(mutex_);
     const size_t ready = ring_.available();
     if (!sounding_) {
-        if (!ready || (!ended_ && ready < size_t(48000 * kWait))) return 0;
+        level_ = 0;
+        if (!ready) {
+            if (dry_) idle_ += double(frames) / kOut;
+            return 0;
+        }
+        // A short word whose end nobody announces sounds too, a little later.
+        if (!ended_ && ready < size_t(kOut * wait_) && (idle_ += double(frames) / kOut) < wait_ * 2) return 0;
+        idle_ = 0;
+        dry_ = false;
         sounding_ = true;
     }
     block_.resize(frames);
     const size_t n = ring_.read(block_.data(), frames);
+    heard_ += int64_t(n);
     if (n < frames) {
         sounding_ = false;  // wait again, rather than one click for each block that comes late
-        if (!ended_) gaps_++;
+        dry_ = !ended_;
+        idle_ = double(frames - n) / kOut;
+    } else if ((smooth_ += double(n) / kOut) > kCalm) {
+        smooth_ = 0;
+        wait_ = std::max(kLeast, wait_ - .01);
     }
-    for (size_t i = 0; i < n; i++)
+    double sum = 0;
+    for (size_t i = 0; i < n; i++) {
+        sum += double(block_[i]) * block_[i];
         for (size_t c = 0; c < 2; c++) out[i * 2 + c] = int16_t(std::clamp(int(out[i * 2 + c]) + block_[i], -32768, 32767));
+    }
+    level_ = n ? float(std::sqrt(sum / double(n)) / 32768) : 0;
     return n;
 }
 
-bool Voice::speaking() const {
-    Lock lock(mutex_);
-    return sounding_;
-}
-uint64_t Voice::gaps() const {
-    Lock lock(mutex_);
-    return gaps_;
-}
+bool Voice::speaking() const { Lock lock(mutex_); return sounding_; }
+bool Voice::audible() const { Lock lock(mutex_); return heard_ < loudUntil_; }
+double Voice::waiting() const { Lock lock(mutex_); return double(ring_.available()) / kOut; }
+double Voice::wait() const { Lock lock(mutex_); return wait_; }
+float Voice::level() const { Lock lock(mutex_); return level_; }
+uint64_t Voice::gaps() const { Lock lock(mutex_); return gaps_; }
 }  // namespace mnx::audio

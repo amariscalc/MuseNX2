@@ -1,6 +1,7 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 // The real link and the real pairing, driven by tests/interop.py: servers and phone are the test's, on this machine.
 #include <SDL2/SDL.h>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -8,7 +9,7 @@
 #include "muse/commands.h"
 #include "muse/pairing.h"
 #include "muse/session.h"
-#include "muse/voice_protocol.h"
+#include "muse/voice_client.h"
 #include "muse/wifi_transport.h"
 #include "platform/platform.h"
 using namespace mnx;
@@ -55,7 +56,23 @@ int main(int argc, char** argv) {
     }
     for (const char* h : {"api.muse.ai", "hatch.metaaivm.com"}) trust.routes[h] = {"127.0.0.1", port};
     muse::Vault vault(platform::dataPath("probe-vault.bin"));
-    if (mode == "link") {
+    if (mode == "call") {  // argv[5]: what the user does. The microphone and the speaker are made up and go in real time
+        const std::string does = argc > 5 ? argv[5] : "";
+        muse::Secrets s; if (does != "unpaired") { s.access = "ACCESS-1"; s.refresh = "REFRESH-1"; s.savedAt = double(time(nullptr)); } vault.erase(); vault.put(s);
+        audio::Voice voice; muse::VoiceClient c(vault, trust, voice); muse::VoiceClient::Options o; o.idle = does == "idle" ? 1.2 : 45; o.tries = 2;
+        c.start(o); std::vector<int16_t> tone(480), out(2048); uint64_t mic = 0, spk = 0; size_t heard = 0; bool did = false; double live = 0; const double t0 = clock.now(); auto last = muse::VoiceClient::State::Off;
+        for (; clock.now() - t0 < 25 && c.active(); SDL_Delay(2)) {
+            const double t = clock.now() - t0; const auto i = c.info();
+            for (; mic < uint64_t(t * 50); mic++) { const double since = live ? clock.now() - live : -1; for (size_t k = 0; k < 480; k++) tone[k] = int16_t((since >= 0 && since < .6 && does != "idle" ? 6000 : 40) * std::sin(double(mic * 480 + k) * .115)); c.hear(tone.data(), 480); }
+            for (; spk < uint64_t(t * 48000 / 1024); spk++) { std::fill(out.begin(), out.end(), int16_t(0)); heard += voice.mix(out.data(), 1024); }
+            if (i.state != last) { last = i.state; if (last == muse::VoiceClient::State::Live) { live = clock.now(); say("live"); } }
+            muse::VoiceEvent e; while (c.next(e)) { using K = muse::VoiceEvent::Kind; if (e.kind == K::Words) say("words " + e.text); if (e.kind == K::Working) say(e.on ? "working" : "rests"); if (e.kind == K::Stop) say("stop"); if (e.kind == K::Flush) say("flush"); }
+            if (does == "mute") c.setSilent(true);
+            if (live && !did && does == "interrupt" && voice.speaking() && heard > 9600) { did = true; c.interrupt(); }
+            if (live && does != "wait" && clock.now() - live > seconds) c.hangUp();
+        }
+        const auto i = c.info(); say(std::string("end ") + muse::VoiceClient::endName(i.end)); say("ack " + std::to_string(i.acknowledged)); say("calls " + std::to_string(i.calls)); say("heard " + std::to_string(heard)); say("reply " + std::to_string(int(i.replyMs))); say("gaps " + std::to_string(voice.gaps()));
+    } else if (mode == "link") {
         muse::Secrets s; s.access = "ACCESS-1"; s.refresh = "REFRESH-1"; s.savedAt = argc > 5 ? 0 : double(time(nullptr)); vault.put(s);
         muse::Commands c; int shown = 0; c.setGuide("# MuseNX2");
         c.add("rooms.show", "Shows a room.", "{\"room\":{\"type\":\"string\",\"description\":\"Its id.\"}}", [&](const cJSON* p, cJSON* out) { shown++; cJSON_AddStringToObject(out, "room", str(p, "room").c_str()); return std::string(); });

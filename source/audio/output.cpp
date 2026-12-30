@@ -55,6 +55,21 @@ void Output::setVolume(float volume) {
     volume_ = std::clamp(volume, 0.f, 1.f);
 }
 
+void Output::setVoiceVolume(float volume) {
+    Lock lock(mutex_);
+    voiceVolume_ = std::clamp(volume, 0.f, 1.f);
+}
+
+void Output::setEcho(Echo* echo) {
+    Lock lock(mutex_);
+    echo_ = echo;
+}
+
+uint64_t Output::limited() const {
+    Lock lock(mutex_);
+    return limited_;
+}
+
 float Output::level() const {
     Lock lock(mutex_);
     return level_;
@@ -112,20 +127,31 @@ void Output::mix(int16_t* out, size_t frames) {
     double energy = 0;
     // The room steps back while Muse speaks.
     const float target = voice_.speaking() ? roomTarget_ * .25f : roomTarget_;
+    speech_.assign(frames * 2, 0);
+    const bool speech = voice_.mix(speech_.data(), frames) > 0;
+    // The sum may be more than fits. A limiter turns the whole down for a moment, and nothing is cut flat.
+    float top = 0;
+    sum_.resize(frames * 2);
     for (size_t i = 0; i < frames; i++) {
         roomGain_ += std::clamp(target - roomGain_, -kRamp, kRamp);  // no clicks
-        float cue = cueAt_ < cue_.size() ? float(cue_[cueAt_++]) : 0;
-        for (int c = 0; c < 2; c++) {
-            float v = (float(out[i * 2 + size_t(c)]) * roomGain_ + cue);
-            out[i * 2 + size_t(c)] = int16_t(std::clamp(v, -32768.f, 32767.f));
+        const float cue = cueAt_ < cue_.size() ? float(cue_[cueAt_++]) : 0;
+        for (size_t c = i * 2; c < i * 2 + 2; c++) {
+            sum_[c] = float(out[c]) * roomGain_ + cue + (speech ? float(speech_[c]) * voiceVolume_ : 0);
+            top = std::max(top, std::fabs(sum_[c]));
         }
     }
-    voice_.mix(out, frames);
-    for (size_t i = 0; i < frames * 2; i++) {
-        const float v = float(out[i]) * volume_;
-        out[i] = int16_t(v);
-        energy += double(v) * v;
+    const float from = limit_, goal = top > 32000 ? 32000 / top : 1;
+    limit_ = goal < from ? goal : std::min(goal, from + float(frames) / (kRate * .3f));  // down at once, up slowly
+    limited_ += goal < 1;
+    for (size_t i = 0; i < frames; i++) {
+        const float gain = limit_ < from ? limit_ : from + (limit_ - from) * float(i) / float(frames);
+        for (size_t c = i * 2; c < i * 2 + 2; c++) {
+            const float v = std::clamp(sum_[c] * gain, -32768.f, 32767.f) * volume_;
+            out[c] = int16_t(v);
+            energy += double(v) * v;
+        }
     }
+    if (echo_) echo_->played(out, frames);
     level_ = std::min(1.f, float(std::sqrt(energy / double(std::max<size_t>(1, frames * 2))) / 32768 * 4));
 }
 }  // namespace mnx::audio

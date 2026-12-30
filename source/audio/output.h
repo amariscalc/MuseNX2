@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/echo.h"
 #include "audio/voice.h"
 #include "avatar/avatar.h"
 #include "core/sync.h"
@@ -29,6 +30,10 @@ public:
     void play(avatar::Cue cue);
 
     Voice& voice() { return voice_; }
+    void setVoiceVolume(float volume);  // 0 to 1, of Muse alone
+    // What the speakers play also goes to `echo`; null: to nobody.
+    void setEcho(Echo* echo);
+    uint64_t limited() const;  // blocks that the limiter had to turn down
     double latency() const { return latency_; }  // seconds from the mix to the speaker, as SDL's buffers give it
     float level() const;                         // 0 to 1, of what sounds now
     uint64_t callbacks() const;
@@ -43,6 +48,11 @@ private:
     media::Player* room_ = nullptr;
     std::vector<int16_t> cue_;
     Voice voice_;
+    Echo* echo_ = nullptr;
+    std::vector<int16_t> speech_;
+    std::vector<float> sum_;
+    float voiceVolume_ = 1, limit_ = 1;
+    uint64_t limited_ = 0;
     size_t cueAt_ = 0;
     float volume_ = .8f, roomGain_ = 0, roomTarget_ = 1, level_ = 0;
     double latency_ = 0;

@@ -6,33 +6,39 @@
 #include "audio/resampler.h"
 
 namespace mnx::audio {
-// Both ways of a conversation, at the rate that Muse's realtime voice uses (24 kHz, mono, 16 bits). Up: the microphone
-// in blocks of 20 ms. Down: a reply that comes in bursts, smoothed by a short wait and mixed by Output at 48 kHz. The
-// call itself (/voice/realtime) is 0.3.0's: until then nobody feeds this but the tests.
+// What Muse says: 24 kHz, mono, that comes in bursts, smoothed by a short wait and mixed by Output at 48 kHz. The wait
+// adapts: a reply that breaks makes it longer, and a while without breaks makes it shorter again.
 class Voice {
 public:
     static constexpr int kRate = 24000, kBlock = kRate / 50;  // 20 ms
-    static constexpr double kWait = .12;                      // kept before a reply starts to sound
+    static constexpr double kWait = .12, kLeast = .08, kMostWait = .40, kRoom = 20;
 
     Voice();
-    // Up. False while there is less than a block.
+    // One block of a microphone's ring. False while there is less.
     static bool take(PcmRing& microphone, std::vector<int16_t>& block);
-    // Down, from any thread. Returns false when it has more than it can keep.
+    // From any thread. False when it has more than it can keep.
     bool push(const int16_t* samples, size_t frames);
     void finish();  // no more is coming: what is left sounds even if it is less than the wait
     void clear();
     // Adds 48 kHz stereo to `out`; from the audio thread. Returns the frames that had voice.
     size_t mix(int16_t* out, size_t frames);
-    bool speaking() const;
+
+    bool speaking() const;   // it sounds now
+    bool audible() const;    // something that can be heard sounds, or waits to: the microphone would hear it
+    double waiting() const;  // seconds that have not sounded yet
+    double wait() const;     // seconds that it keeps now before it starts
+    float level() const;     // RMS of what sounds now, 0 to 1
     uint64_t gaps() const;
 
 private:
     mutable Mutex mutex_;
-    PcmRing ring_{size_t(48000 * 4), 1};
+    PcmRing ring_{size_t(48000 * kRoom), 1};
     Resampler up_;
     std::vector<int16_t> scratch_, block_;
-    int64_t position_ = 0;
+    int64_t position_ = 0, heard_ = 0, loudUntil_ = 0;  // in samples of 48 kHz since clear(): written, sounded, last loud one
+    double wait_ = kWait, smooth_ = 0, idle_ = 0;
+    float level_ = 0;
     uint64_t gaps_ = 0;
-    bool sounding_ = false, ended_ = false;
+    bool sounding_ = false, ended_ = false, dry_ = false;  // dry: it stopped in the middle of a reply
 };
 }  // namespace mnx::audio
