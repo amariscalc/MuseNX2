@@ -96,6 +96,7 @@ private:
     const Glyph* glyph(Font font, int pixels, uint32_t code);
     void draw(SDL_Texture* texture, const std::vector<SDL_Vertex>& vertices, const std::vector<int>& indices,
               SDL_BlendMode mode);
+    void addEllipse(float cx, float cy, float rx, float ry, Color inside, Color edge);
     std::vector<SDL_FPoint> corners(const Rect& r, float radius) const;
 
     SDL_Renderer* renderer_;

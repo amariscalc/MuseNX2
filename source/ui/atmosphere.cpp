@@ -132,7 +132,11 @@ void Atmosphere::floating(Canvas& canvas, const Rect& r, const std::string& what
             const float go = part(t * (.05f + .05f * w) + u), sway = std::sin(t * (.8f + w) + float(i)), x = r.x + r.w * (part(v + go * .22f) * 1.1f - .05f) + 26 * s * sway, y = r.y + r.h * (go * 1.1f - .05f);
             const int tones[] = {0xE08A3C, 0xC85A32, 0xE8B84A, 0xFFC4D6, 0xFFE0EA, 0xF4A0BC};
             const Color c = rgb(tones[(leaf ? 0 : 3) + i % 3], .92f * a);
-            if (leaf) drawBit(canvas, "leaf", x, y, (20 + 12 * w) * s, 70 * sway + 360 * go, c);
+            if (leaf) {  // it turns as it falls: wide, and then on its edge
+                const float an = sway * 1.2f + go * 9, l = (8 + 5 * w) * s, cs = std::cos(an) * l, sn = std::sin(an) * l, flat = .35f + .65f * std::fabs(std::sin(go * 14 + float(i)));
+                canvas.stroke({{x - cs * 1.7f, y - sn * 1.7f}, {x - cs * .5f, y - sn * .5f}}, 1.6f * s, mix(c, rgb(0x5A2E18), .5f).alpha(a), c);
+                canvas.stroke({{x - cs * .6f, y - sn * .6f}, {x + cs * .6f, y + sn * .6f}}, l * 1.15f * flat, c, mix(c, rgb(0xFFE0A0), .25f));
+            }
             else canvas.ellipse(x, y, (5 + 3 * w) * s, (2.4f + 3.4f * std::fabs(sway)) * s, c, c);
         }
     }

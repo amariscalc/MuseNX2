@@ -34,13 +34,15 @@ def files(name, c, chain=()):
     p.write_bytes(b"".join(x.public_bytes(serialization.Encoding.PEM) for x in (c[0], *chain)) + c[1].private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     s = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); s.load_cert_chain(p); return s
 CA = cert(["Test CA"]); (TMP / "ca.pem").write_bytes(CA[0].public_bytes(serialization.Encoding.PEM))
-HOSTS = ["api.muse.ai", "hatch.metaaivm.com"]; GOOD = files("good.pem", cert(HOSTS, CA))
+HOSTS = ["api.muse.ai", "hatch.metaaivm.com", "api.open-meteo.com", "geocoding-api.open-meteo.com"]; GOOD = files("good.pem", cert(HOSTS, CA))
 class Muse:
     """The mock: HTTP and WebSocket on one port."""
     def __init__(self): self.seen, self.refuse_upgrade, self.results, self.registered, self.drop_after = [], [], [], None, False
     async def http(self, conn, req):
         self.seen.append(req.path); auth = req.headers.get("Authorization", "")
         def answer(status, body): d = json.dumps(body).encode(); return Response(status, "x", Headers({"Content-Length": str(len(d)), "Connection": "close"}), d)
+        if req.path.startswith("/v1/search?"): return answer(200, {"results": [{"name": "Madrid", "latitude": 40.4165, "longitude": -3.70256, "country_code": "ES"}]} if "name=Madrid&" in req.path else {})
+        if req.path.startswith("/v1/forecast?"): return answer(200, {"current": {"time": "2026-12-30T12:00", "temperature_2m": 8.5, "weather_code": 71}})
         if req.path == "/fetch_vms":
             if auth not in ("Bearer ACCESS-1", "Bearer ACCESS-2", "Bearer ACCESS-NEW") or (auth == "Bearer ACCESS-1" and self.expired): return answer(401, {})
             return answer(200, {"vm_list": [{"vm_id": "other", "vm_url": "wss://x", "vm_auth_token": "n"}, {"vm_id": "vm 1", "vm_url": "wss://x", "vm_auth_token": "VMTOKEN", "default": True}]})
@@ -127,10 +129,11 @@ class Caller(Muse):
             await line(type="hatch.voice.turn_started", submission_message_id="m1", item_id="i1")
             await line(type="response.created", response={"id": "r1", "submission_message_id": "m1"}); call["reply"] = time.monotonic()
             await line(type="response.output_audio_transcript.delta", delta="PALABRA-PRIVADA")
-            for i in range(20 if self.plan != "interrupt" else 100):
+            for i in range(0 if self.plan == "flaky" else 20 if self.plan != "interrupt" else 100):
                 if cancelled.is_set(): break
                 await line(type="continuous_audio_video.delta", response_id="p1", audio_delta={"audio_frames": sound(80, i * 1920), "format": {"type": "audio/pcm", "rate": 24000}, "num_channels": 1})
                 await asyncio.sleep(.07 if not (self.plan == "late" and i == 8) else .35)
+            if self.plan == "flaky": return
             await line(type="response.done", response={"id": "r1", "status": "cancelled" if cancelled.is_set() else "completed"}); await line(type="hatch.voice.turn_settled", response_message_id="m1", async_handoffs_pending=0); call["done"] = time.monotonic()
             if self.plan == "cut" and len(self.calls) == 1: await ws.close()
             if self.plan == "stop": await line(type="conversation.item.added", item={"type": "session_control", "call_id": "x", "name": "stop"})
@@ -154,6 +157,8 @@ class Caller(Muse):
                         continue
                     call["lines"].append(e)
                     if e["type"] == "response.cancel": cancelled.set()
+                    if len(call["lines"]) == 2 and self.plan == "gone" and "thread_id" in call["lines"][0]: await ws.close(); continue
+                    if len(call["lines"]) == 2 and self.plan == "flaky" and len(self.calls) <= 12: asyncio.get_running_loop().call_later(.7, lambda: asyncio.create_task(ws.close()))
                     if len(call["lines"]) == 2:
                         await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
                         await line(type="hatch.voice.session", call_id=call["lines"][0]["call_id"], session_id="s", thread_id=call["lines"][0].get("thread_id", "thread-1"))
@@ -202,6 +207,10 @@ async def voices():
     m, out, _ = await talk("cut", seconds=5); check("voice: a call that is cut is made again, in the same thread", value(out, "calls") == "2" and len(m.calls) == 2 and m.calls[1]["lines"][0].get("thread_id") == "thread-1" and m.calls[1]["lines"][0]["call_id"] != m.calls[0]["lines"][0]["call_id"])
     m, out, _ = await talk("stop", "wait"); check("voice: Muse hangs up, after what it was saying", value(out, "end") == "muse" and value(out, "ack") == "1" and int(value(out, "heard")) > 76000)
     m, out, _ = await talk("interrupt", "interrupt"); check("voice: the user cuts Muse off", "flush" in out and {"type": "response.cancel", "response_id": "r1"} in m.calls[0]["lines"] and int(value(out, "heard")) < 96000)
+    m, out, _ = await talk("interrupt", "over"); c = m.calls[0]; i = next((k for k, x in enumerate(c["mic"]) if x[0] > c["reply"] + .1 and x[2] > 8000), None); check("voice: who speaks over Muse is heard from the first word", "flush" in out and any(l.get("type") == "response.cancel" for l in c["lines"]) and i is not None and sum(x[2] > 8000 for x in c["mic"][i:i + 10]) >= 9)
+    m, out, _ = await talk("flaky", "flaky", 16); check("voice: cut twelve times, it goes on in the same conversation (%s calls)" % value(out, "calls"), len(m.calls) >= 13 and int(value(out, "calls")) >= 13 and value(out, "end") == "user" and len({x["lines"][0].get("thread_id") for x in m.calls[1:]}) == 1)
+    m, out, _ = await talk("quiet", "before", 1); check("voice: a new call goes on with the conversation of before", m.calls[0]["lines"][0].get("thread_id") == "thread-9")
+    m, out, _ = await talk("gone", "before", 2); check("voice: and begins another if Muse no longer has it", value(out, "calls") == "1" and "thread_id" not in m.calls[-1]["lines"][0])
     m, out, _ = await talk("quiet", "idle"); check("voice: nobody speaks, and it ends", value(out, "end") == "idle" and value(out, "ack") == "1")
     m, out, _ = await talk("quiet", "mute", 1.5); mic = m.calls[0]["mic"]; check("voice: muted, it sends silence and not the microphone", len(mic) > 25 and all(x[2] == 0 for x in mic[2:]))
     m, out, _ = await talk("refused"); check("voice: refused, it does not insist", value(out, "end") == "refused" and len([p for p in m.paths if "noise" in p]) == 1)
@@ -386,6 +395,10 @@ async def main():
     else: print("no Java here: the Android bridge's link is not checked")
     done, o, r = await paired("mac"); check("macOS bridge's own link: it finds the console and pairs", done and r.get("forgets") is True)
     await voices()
+    m = Muse()
+    async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s: out, err = await probe("weather", TMP / "ca.pem", s.sockets[0].getsockname()[1], 6)
+    check("weather: a town is found, and its sky comes", value(out, "place") == "1 Madrid, ES" and value(out, "sky") == "snow real 8.5" and value(out, "none") == "0"); asked = [p for p in m.seen if isinstance(p, str) and "forecast" in p]
+    check("weather: what goes out is a position to ten kilometres and nothing else", asked == ["/v1/forecast?latitude=40.4&longitude=-3.7&current=temperature_2m,weather_code"] and "Madrid" not in err)
     await application()
     print(f"{total} interop checks, {bad} failed"); sys.exit(bad != 0)
 def ph_has(ph): return False

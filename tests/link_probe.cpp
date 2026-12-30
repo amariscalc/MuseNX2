@@ -24,6 +24,7 @@
 #include "muse/native_radio.h"
 #include "ui/app.h"
 #include "ui/live_scene.h"
+#include "ui/room_view.h"
 using namespace mnx;
 static void say(const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); }
 // A made-up GATT stack, as btdrv.h describes it: the number in the registration is junk, the server is the third, and what
@@ -83,6 +84,13 @@ int main(int argc, char** argv) {
     }
     platform::init(); SystemClock clock; net::Trust trust;
     if (!net::Trust::load(ca, trust)) return say("no ca"), 2;
+    if (mode == "weather") {  // the client of the weather against the mock
+        for (const char* h : {"api.open-meteo.com", "geocoding-api.open-meteo.com"}) trust.routes[h] = {"127.0.0.1", port};
+        net::Weather w(trust); net::Weather::Place p; bool ok = false; auto wait = [&] { for (int i = 0; i < 1000 && !w.found(p, ok); i++) SDL_Delay(5); };
+        w.find("Nowhere at all", "es"); wait(); say("none " + std::to_string(ok)); w.find("Madrid", "es"); wait(); say("place " + std::to_string(ok) + " " + p.name);
+        for (int i = 0; i < 1000 && !w.has(); i++) w.update(true, p, i * .005), SDL_Delay(5); for (int i = 0; i < 50; i++) w.update(true, p, 10 + i), SDL_Delay(2);
+        const auto s = w.sky(); char t[60]; std::snprintf(t, sizeof t, "sky %s %s %.1f", s.kind == rooms::Sky::Kind::Snow ? "snow" : "?", s.real ? "real" : "made up", double(s.degrees)); say(t); return 0;
+    }
     if (mode == "tls") {  // argv[5]: the name to check
         net::TlsStream t; std::string e; trust.routes[argv[5]] = {"127.0.0.1", port};
         say(t.open(argv[5], 443, trust, 5, nullptr, e) ? "ok " + t.info().version + " " + t.info().cipher : "refused " + e); return 0;
@@ -97,6 +105,12 @@ int main(int argc, char** argv) {
             for (const Put& q : {Put{6, .5f, .86f, 1.3f}, {8, .5f, .13f, .8f}, {3, .27f, .33f, 1.3f}, {7, .78f, .36f, .9f}, {1, .88f, .62f, 2.4f}, {0, .13f, .68f, 1.5f}, {2, .52f, .36f, .8f}}) { press(B::A); const float x = .3f + .1f * float(n++ % 5); for (int k = 0; k < q.kind; k++) press(B::Right); const auto f = go(x, .62f), t2 = go(q.x, q.y); ui::Input d; d.touches = {{ui::Touch::Kind::Down, f.x, f.y}, {ui::Touch::Kind::Move, t2.x, t2.y}}; a.frame(d); d = {}; d.pinch = q.grow; a.frame(d); d = {}; d.touches = {{ui::Touch::Kind::Up, t2.x, t2.y}}; a.frame(d); }
             shot(1, "things.bmp"); press(B::B); } press(B::R); press(B::Right); press(B::A); shot(.9, "avatars.bmp"); press(B::Y); press(B::Y); for (int i = 0; i < 3; i++) press(B::Down); press(B::A); shot(4, "personality.bmp"); press(B::B); for (int i = 0; i < 3; i++) press(B::Right); a.setHour(22.5); a.setSleepAfter(2); shot(1, "x.bmp"); press(B::A); shot(6, "night.bmp"); }
         SDL_Quit(); return 0;
+    }
+    if (mode == "props") {  // a sheet of all the things, by day and in the dark, for whoever draws them
+        SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(t);
+        { ui::Canvas c(r); const auto& kinds = rooms::propKinds(); for (int dark = 0; dark < 4; dark++) { rooms::Room room; room.scene = "plain"; room.shadows = true; room.light = dark ? "night" : ""; room.weather = dark == 2 ? "sky" : dark == 3 ? "leaves" : ""; for (size_t i = 0; i < kinds.size(); i++) { rooms::Prop p; p.kind = kinds[i]; p.x = .09f + .163f * float(i % 6); p.y = .2f + .3f * float(i / 6); p.size = .2f; room.props.push_back(p); }
+              ui::RoomView v(room, clock, {}); rooms::Sky s; s.kind = rooms::Sky::Kind::Rain; s.much = .8f; v.setPlaying(true); for (int k = 0; k < 40; k++) { v.setHour(dark == 1 ? 22 : 12); v.setSky(s); v.update(r); SDL_Delay(16); } c.begin(); v.draw(c, {0, 0, 1280, 720}, 0, 1, 1); v.drawAir(c, v.room(), {0, 0, 1280, 720}, 1, 1); SDL_RenderFlush(r); SDL_SaveBMP(t, platform::dataPath("props" + std::to_string(dark) + ".bmp").c_str()); } }
+        SDL_DestroyRenderer(r); SDL_FreeSurface(t); return 0;
     }
     if (mode == "app") {  // the whole application against the mock, with a made-up microphone: a conversation and a scene
         struct Mic final : audio::CaptureDevice {
@@ -132,7 +146,7 @@ int main(int argc, char** argv) {
     if (mode == "call") {  // argv[5]: what the user does. The microphone and the speaker are made up and go in real time
         const std::string does = argc > 5 ? argv[5] : "";
         muse::Secrets s; if (does != "unpaired") { s.access = "ACCESS-1"; s.refresh = "REFRESH-1"; s.savedAt = double(time(nullptr)); } vault.erase(); vault.put(s);
-        audio::Voice voice; muse::VoiceClient c(vault, trust, voice); muse::VoiceClient::Options o; o.idle = does == "idle" ? 1.2 : 45; o.tries = 2;
+        audio::Voice voice; muse::VoiceClient c(vault, trust, voice); muse::VoiceClient::Options o; o.idle = does == "idle" ? 1.2 : 45; o.tries = 2; if (does == "flaky") o.steady = .4; if (does == "before") o.thread = "thread-9";
         c.start(o); std::vector<int16_t> tone(480), out(2048); uint64_t mic = 0, spk = 0; size_t heard = 0; bool did = false; double live = 0; const double t0 = clock.now(); auto last = muse::VoiceClient::State::Off;
         for (; clock.now() - t0 < 25 && c.active(); SDL_Delay(2)) {
             const double t = clock.now() - t0; const auto i = c.info();
@@ -142,6 +156,7 @@ int main(int argc, char** argv) {
             muse::VoiceEvent e; while (c.next(e)) { using K = muse::VoiceEvent::Kind; if (e.kind == K::Words) say("words " + e.text); if (e.kind == K::Working) say(e.on ? "working" : "rests"); if (e.kind == K::Stop) say("stop"); if (e.kind == K::Flush) say("flush"); }
             if (does == "mute") c.setSilent(true);
             if (live && !did && does == "interrupt" && voice.speaking() && heard > 9600) { did = true; c.interrupt(); }
+            if (live && !did && does == "over" && voice.speaking() && heard > 9600) { did = true; std::vector<int16_t> said(9600); for (size_t k = 0; k < said.size(); k++) said[k] = int16_t(9000 * std::sin(double(k) * .1)); c.interrupt(said.data(), said.size()); }
             if (live && does != "wait" && clock.now() - live > seconds) c.hangUp();
         }
         const auto i = c.info(); say(std::string("end ") + muse::VoiceClient::endName(i.end)); say("ack " + std::to_string(i.acknowledged)); say("calls " + std::to_string(i.calls)); say("heard " + std::to_string(heard)); say("reply " + std::to_string(int(i.replyMs))); say("gaps " + std::to_string(voice.gaps()));

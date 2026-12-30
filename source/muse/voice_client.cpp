@@ -145,7 +145,7 @@ void VoiceClient::run() {
             over(End::User, "hung up");
             break;
         }
-        failed = net::monotonic() - at > 20 && info().state == State::Live ? 1 : failed + 1;
+        failed = net::monotonic() - at > options_.steady && info().state == State::Live ? 1 : failed + 1;
         if (failed > options_.tries) {
             over(info().calls ? End::Lost : End::Unreachable, "it could not be recovered");
             break;

@@ -294,21 +294,25 @@ void Canvas::outline(const Rect& r, float radius, float width, Color color) {
     draw(nullptr, v, i, SDL_BLENDMODE_BLEND);
 }
 
-void Canvas::ellipse(float cx, float cy, float rx, float ry, Color inside, Color edge) {
+void Canvas::addEllipse(float cx, float cy, float rx, float ry, Color inside, Color edge) {
     const float s = scale_, big = std::max(rx, ry) * s;
     if (rx <= 0 || ry <= 0) return;
-    const int each = big < 9 ? 6 : big < 40 ? 3 : big < 90 ? 2 : 1, n = kTurn / each;
+    const int each = big < 3 ? 9 : big < 9 ? 6 : big < 40 ? 3 : big < 90 ? 2 : 1, n = kTurn / each, base = int(v_.size());
     const Circle& o = circle();
     const SDL_Color out = pack(edge), none = pack(edge.alpha(0));
-    v_.clear(), i_.clear();
     v_.push_back({{cx * s, cy * s}, pack(inside), {}});
     for (int k = 0; k < n; k++) {
         const float c = o.c[k * each], d = o.s[k * each];
         v_.push_back({{cx * s + c * (rx * s - .7f), cy * s + d * (ry * s - .7f)}, out, {}});
         v_.push_back({{cx * s + c * (rx * s + .7f), cy * s + d * (ry * s + .7f)}, none, {}});
-        const int p = 1 + 2 * k, q = 1 + 2 * ((k + 1) % n);
-        for (int j : {0, p, q, p, p + 1, q + 1, p, q + 1, q}) i_.push_back(j);
+        const int p = base + 1 + 2 * k, q = base + 1 + 2 * ((k + 1) % n);
+        for (int j : {base, p, q, p, p + 1, q + 1, p, q + 1, q}) i_.push_back(j);
     }
+}
+
+void Canvas::ellipse(float cx, float cy, float rx, float ry, Color inside, Color edge) {
+    v_.clear(), i_.clear();
+    addEllipse(cx, cy, rx, ry, inside, edge);
     draw(nullptr, v_, i_, SDL_BLENDMODE_BLEND);
 }
 
@@ -326,26 +330,31 @@ void Canvas::stroke(const std::vector<SDL_FPoint>& p, float width, Color from, C
     for (size_t k = 1; k < p.size(); k++) total += std::hypot(p[k].x - p[k - 1].x, p[k].y - p[k - 1].y);
     if (total <= 0 || progress <= 0) return;
     float left = total * clamp01(progress), done = 0;
-    const float s = scale_;
+    const float s = scale_, half = width / 2, soft = .7f / s, off[] = {-half - soft, -half + soft, half - soft, half + soft};
+    const bool ends = width * s > 2.2f;  // of a hair, nobody sees whether they are round
+    v_.clear(), i_.clear();              // all of it in one go: with see-through colours its joints do not add up more than before
     for (size_t k = 1; k < p.size() && left > 0; k++) {
         const float dx = p[k].x - p[k - 1].x, dy = p[k].y - p[k - 1].y, d = std::hypot(dx, dy);
         if (d <= 0) continue;
         const float part = std::min(1.f, left / d), nx = -dy / d, ny = dx / d;
         const SDL_FPoint a = p[k - 1], b = {a.x + dx * part, a.y + dy * part};
         const Color ca = mix(from, to, done / total), cb = mix(from, to, (done + d * part) / total);
-        std::vector<SDL_Vertex> v;
-        const float half = width / 2, soft = .7f / s, off[] = {-half - soft, -half + soft, half - soft, half + soft};
+        const SDL_Color full[] = {pack(ca), pack(cb)}, none[] = {pack(ca.alpha(0)), pack(cb.alpha(0))};
+        const int base = int(v_.size());
         for (int t = 0; t < 4; t++) {
-            const float alpha = t == 0 || t == 3 ? 0.f : 1.f;
-            v.push_back({{(a.x + nx * off[t]) * s, (a.y + ny * off[t]) * s}, pack(ca.alpha(alpha)), {}});
-            v.push_back({{(b.x + nx * off[t]) * s, (b.y + ny * off[t]) * s}, pack(cb.alpha(alpha)), {}});
+            const bool out = t == 0 || t == 3;
+            v_.push_back({{(a.x + nx * off[t]) * s, (a.y + ny * off[t]) * s}, out ? none[0] : full[0], {}});
+            v_.push_back({{(b.x + nx * off[t]) * s, (b.y + ny * off[t]) * s}, out ? none[1] : full[1], {}});
         }
-        draw(nullptr, v, {0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 7, 4, 7, 6}, SDL_BLENDMODE_BLEND);
-        if (k == 1) ellipse(a.x, a.y, half, half, ca, ca);
-        ellipse(b.x, b.y, half, half, cb, cb);
+        for (int j : {0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 7, 4, 7, 6}) i_.push_back(base + j);
+        if (ends) {
+            if (k == 1) addEllipse(a.x, a.y, half, half, ca, ca);
+            addEllipse(b.x, b.y, half, half, cb, cb);
+        }
         left -= d;
         done += d;
     }
+    draw(nullptr, v_, i_, SDL_BLENDMODE_BLEND);
 }
 
 const Canvas::Glyph* Canvas::glyph(Font font, int pixels, uint32_t code) {

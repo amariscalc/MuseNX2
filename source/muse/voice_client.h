@@ -28,6 +28,7 @@ public:
         double ready = 35, endCall = 5;
         double offline = 60;                            // seconds that it waits for a network that went away
         std::string thread;                             // goes on with this conversation, if Muse still has it
+        double steady = 20;                             // a call that lasted this long was a good one: its tries begin again
         int tries = 3;                                  // calls again, one after another, before it gives up
     };
     struct Info {

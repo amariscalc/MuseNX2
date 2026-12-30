@@ -143,10 +143,12 @@ void drawKind(const Pen& p, const std::string& kind, float t, double hour, float
         p.plate(w - .22f, -.66f, .44f, .1f, p.c(0x3A2A28), p.c(0x2A1E1C)), p.plate(w - .22f, .74f, .44f, .1f, p.c(0x3A2A28), p.c(0x2A1E1C)), p.line({{w, .84f}, {w * 2, 1}}, .05f, p.c(0xE0A24A));
     } else if (kind == "neon") {
         const float beat = on * (.90f + .10f * std::sin(t * 23) * std::sin(t * 1.7f));
-        const std::vector<SDL_FPoint> house{{-.7f, .7f}, {-.7f, -.15f}, {0, -.72f}, {.7f, -.15f}, {.7f, .7f}}, heart{{0, .56f}, {-.34f, .18f}, {-.22f, -.08f}, {0, .08f}, {.22f, -.08f}, {.34f, .18f}, {0, .56f}};
+        const std::vector<SDL_FPoint> house{{-.7f, .7f}, {-.7f, -.15f}, {0, -.72f}, {.7f, -.15f}, {.7f, .7f}};
+        std::vector<SDL_FPoint> heart;
+        for (int i = 0; i <= 20; i++) { const float a = float(i) * .314159f, q = std::sin(a); heart.push_back({.021f * 16 * q * q * q, .16f - .021f * (13 * std::cos(a) - 5 * std::cos(2 * a) - 2 * std::cos(3 * a) - std::cos(4 * a))}); }
         for (const auto& [q, c] : {std::pair{&house, 0x46E0D0}, {&heart, 0xFF6FA8}}) {
             if (beat > .02f)
-                for (const SDL_FPoint& o : *q) p.glow(o.x, o.y, .62f, p.own(c, .30f * beat));
+                for (size_t i = 0; i < q->size(); i += q->size() > 9 ? 4 : 1) p.glow((*q)[i].x, (*q)[i].y, .62f, p.own(c, .30f * beat));
             p.line(*q, .13f, mix(p.c(0x4A4658), p.own(c), beat)), p.line(*q, .05f, mix(p.c(0x6A6478), p.own(0xFFFFFF), beat));
         }
     } else if (kind == "aquarium") {
