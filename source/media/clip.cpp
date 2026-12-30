@@ -3,6 +3,7 @@
 
 #include <SDL2/SDL_timer.h>
 #include <cmath>
+#include <cstdio>
 
 #include "core/log.h"
 
@@ -15,6 +16,25 @@ extern "C" {
 namespace mnx::media {
 namespace {
 constexpr int kMostWidth = 3840, kMostHeight = 2160;
+constexpr int kReadBytes = 64 << 10;
+
+// The file is read here and not by FFmpeg, for which "sdmc:/..." and "romfs:/..." are addresses of a protocol that does not
+// exist: with them, on the console, no video opened.
+int readFile(void* file, uint8_t* to, int size) {
+    const size_t n = std::fread(to, 1, size_t(size), static_cast<FILE*>(file));
+    return n ? int(n) : std::ferror(static_cast<FILE*>(file)) ? AVERROR(EIO) : AVERROR_EOF;
+}
+int64_t seekFile(void* file, int64_t to, int whence) {
+    FILE* f = static_cast<FILE*>(file);
+    if (whence & AVSEEK_SIZE) {
+        const long here = std::ftell(f);
+        if (here < 0 || std::fseek(f, 0, SEEK_END) != 0) return AVERROR(EIO);
+        const long size = std::ftell(f);
+        return std::fseek(f, here, SEEK_SET) == 0 ? int64_t(size) : AVERROR(EIO);
+    }
+    whence &= ~AVSEEK_FORCE;
+    return std::fseek(f, long(to), whence) == 0 ? int64_t(std::ftell(f)) : AVERROR(EIO);
+}
 }
 
 Clip::Clip() = default;
@@ -26,6 +46,9 @@ Clip::~Clip() {
     avcodec_free_context(&audio_);
     av_packet_free(&packet_);
     avformat_close_input(&format_);
+    if (io_) av_freep(&io_->buffer);
+    avio_context_free(&io_);
+    if (file_) std::fclose(file_);
 }
 
 Clip::Item Clip::fail(const char* what) {
@@ -39,7 +62,18 @@ bool Clip::open(const std::string& path, const DecoderFactory& hardware, std::st
         return false;
     };
     if (format_) return no("already open");
-    if (avformat_open_input(&format_, path.c_str(), nullptr, nullptr) < 0) return no("the video does not open");
+    if (file_) return no("already tried");
+    if (!(file_ = std::fopen(path.c_str(), "rb"))) return no("the video's file does not open");
+    uint8_t* buffer = static_cast<uint8_t*>(av_malloc(kReadBytes));
+    io_ = buffer ? avio_alloc_context(buffer, kReadBytes, 0, file_, readFile, nullptr, seekFile) : nullptr;
+    if (!io_) av_free(buffer);
+    if (!io_ || !(format_ = avformat_alloc_context())) return no("out of memory");
+    format_->pb = io_;
+    if (const int e = avformat_open_input(&format_, nullptr, nullptr, nullptr); e < 0) {  // which frees the context
+        char why[AV_ERROR_MAX_STRING_SIZE] = "";
+        av_strerror(e, why, sizeof(why));
+        return no(std::string("the video does not open: ") + why);
+    }
     if (avformat_find_stream_info(format_, nullptr) < 0) return no("the video cannot be read");
     videoStream_ = av_find_best_stream(format_, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     if (videoStream_ < 0) return no("no video in the file");

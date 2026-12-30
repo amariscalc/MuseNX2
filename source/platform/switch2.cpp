@@ -5,13 +5,17 @@
 #include <SDL2/SDL.h>
 #include <switch.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
 
 #include "audio/microphone.h"
 #include "core/log.h"
+
+extern "C" char* fake_heap_end;  // of libnx and newlib: where the heap ends
 
 namespace mnx::platform {
 namespace {
@@ -102,8 +106,16 @@ bool randomBytes(uint8_t* out, size_t size) {
 }
 
 bool memory(uint64_t& used, uint64_t& total) {
-    return R_SUCCEEDED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) &&
-           R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0));
+    if (R_FAILED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) ||
+        R_FAILED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)))
+        return false;
+    // The heap takes all the memory when the program starts, so to the system it is all in use: what malloc has yet to give
+    // is what is free.
+    const char* top = static_cast<const char*>(sbrk(0));
+    uint64_t spare = uint64_t(mallinfo().fordblks);
+    if (fake_heap_end && top != reinterpret_cast<const char*>(-1) && top < fake_heap_end) spare += uint64_t(fake_heap_end - top);
+    used -= std::min(used, spare);
+    return true;
 }
 
 int64_t freeSpace() {

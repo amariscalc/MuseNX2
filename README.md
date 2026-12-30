@@ -2,7 +2,7 @@
 
 # MuseNX2
 
-**Animated Muse rooms, native on Nintendo Switch 2** · 0.7.0 Aurora Companion (**preview**: not yet run on a console) · [Changelog](CHANGELOG.md) · [@amariscalc](https://github.com/amariscalc)
+**Animated Muse rooms, native on Nintendo Switch 2** · 0.7.0 Aurora Companion (**preview**: 0.6.0 has run on a console, 0.7.0 has not yet) · [Changelog](CHANGELOG.md) · [@amariscalc](https://github.com/amariscalc)
 
 ## Project overview
 MuseNX2 brings the idea of [MuseRooms](https://github.com/muserooms/android), an avatar that lives in an animated room, to a native homebrew application built with libounce. It speaks the Wi-Fi protocol of Meta's [Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk).
@@ -11,7 +11,8 @@ MuseNX2 brings the idea of [MuseRooms](https://github.com/muserooms/android), an
 | --- | --- |
 | Verified on a computer | Player, interface, avatar, vault, TLS, link and pairing against Meta's own code. The voice protocol gives the same as Meta's client in thousands of random calls. Whole conversations against a **mock server**, with a made-up microphone |
 | Compiled | The application for Switch 2, the Android bridge and the ESP32-S3 bridge |
-| To be verified on a console | Everything that runs on it: sound and microphone, the hardware decoder, the console's own Bluetooth |
+| Seen on a console, with 0.6.0 (firmware 20.0.0, handheld) | It starts and closes as it should, touch, buttons, sound out, microphone, Wi-Fi, TLS with Muse's servers, the encrypted vault, and the pairing: the session is registered with Muse |
+| To be verified on a console | All that is new in 0.7.0; videos, which 0.6.0 could not open; the hardware decoder; a whole conversation; the console's own Bluetooth |
 | To be verified with Muse | A real pairing, a real session and a real conversation: they need an SDK token |
 | Not possible | Pairing from the same phone that has the Muse app: [why](docs/BLUETOOTH.md) |
 
@@ -111,7 +112,7 @@ Touch, or: Left/Right choose, A enter, **B back**, L/R sections, + exit. At full
 **X talks to Muse**, and hangs up; so does a finger held on the character. In a conversation: speaking over Muse stops it, and so does A (or is held to speak, with push-to-talk), − closes the microphone, and B goes back without hanging up.
 
 ## Compatibility
-Nintendo Switch 2 with kaiHEN and hbmenu. Not yet tried on a console.
+Nintendo Switch 2 with kaiHEN and hbmenu. 0.6.0 has been tried on one, with firmware 20.0.0; 0.7.0 has not yet.
 
 ## Diagnostics
 If MuseNX2 closed suddenly, *How it ended the last time* says at which step, and `musenx2.log.previous` and `diagnostics.partial.txt` keep what there was. Settings › *Safe mode* asks for it by hand.
@@ -123,7 +124,7 @@ If MuseNX2 closed suddenly, *How it ended the last time* says at which step, and
 - The vault protects a lost card, not a console that others control: [how, and how to revoke](docs/SECURITY.md).
 - The Muse app's voice is the one that sounds: the SDK has no way to choose it from a device.
 - Characters are pictures and videos; there are no 3D models.
-- 60 pictures a second is the aim, and nobody has measured it on a console: [budgets](docs/PERFORMANCE.md).
+- 60 pictures a second is the aim, and has only been seen on a console in a drawn room of 0.6.0, with no video: [budgets](docs/PERFORMANCE.md).
 - Lips follow bands of the sound, not words.
 - The echo canceller, the noise reduction and the interruption have only been tried with a made-up room: with a loud speaker they may fail. Settings › Conversation turns them off.
 - The weather that is not of your town is made up.

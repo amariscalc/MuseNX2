@@ -1,5 +1,6 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
@@ -10,6 +11,7 @@
 
 struct AVCodecContext;
 struct AVFormatContext;
+struct AVIOContext;
 struct AVFrame;
 struct AVPacket;
 struct SwrContext;
@@ -63,6 +65,8 @@ private:
     bool seekStart();
     Item fail(const char* what);
 
+    FILE* file_ = nullptr;
+    AVIOContext* io_ = nullptr;
     AVFormatContext* format_ = nullptr;
     AVPacket* packet_ = nullptr;
     AVCodecContext* audio_ = nullptr;

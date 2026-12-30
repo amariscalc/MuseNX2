@@ -1,6 +1,6 @@
 # Budgets and measures
 
-**No figure here comes from a Switch 2.** The aim is 60 pictures a second; whether it is reached is not known until somebody runs Diagnostics on a console.
+**Only this one figure comes from a Switch 2**: 0.6.0, handheld, two minutes in *firefly-garden*, a drawn room, with no video playing: 60 pictures a second at 1920x1080, 1.2 ms to draw, worst picture 51 ms, 0.4 % over their time. The aim is 60 everywhere; with video, or with the frosted glass of 0.7.0, it is not known until somebody runs Diagnostics on a console.
 
 | Budget | Limit | Where it is seen |
 | --- | --- | --- |

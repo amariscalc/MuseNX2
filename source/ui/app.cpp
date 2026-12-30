@@ -919,7 +919,7 @@ void App::updateReport() {
     {
         const muse::VoiceClient::Info v = voice_.info();
         const std::string end = v.end == muse::VoiceClient::End::None ? "" : std::string(", ") + muse::VoiceClient::endName(v.end);
-        report_.set("voice", v.calls ? Status::Available : v.end == muse::VoiceClient::End::None ? Status::Pending : Status::Error,
+        report_.set("voice", v.calls ? Status::Available : v.end == muse::VoiceClient::End::None || v.end == muse::VoiceClient::End::User ? Status::Pending : Status::Error,
                     v.calls ? std::to_string(v.calls) + format(" calls, ready %.1f s, reply %.0f ms", v.readySeconds, v.replyMs) + ", up " + std::to_string(v.sent) + ", dropped " +
                                   std::to_string(v.dropped) + ", gaps " + std::to_string(output_.voice().gaps()) + format(", wait %.0f ms", output_.voice().wait() * 1000) + end
                             : v.end == muse::VoiceClient::End::None ? tr("X la empieza, en una habitación", "X starts one, in a room") : v.step + end);
@@ -933,7 +933,7 @@ void App::updateReport() {
         int playing = 0;
         for (const auto& r : views_)
             if (const media::Player* p = r->player(); p && p->playing()) busy += p->stats().decodeMs * p->info().fps / 10, playing++;
-        report_.set("cpu", Status::Available, std::to_string(SDL_GetCPUCount()) + format(" cores, %.0f videos: %.0f %% of one", double(playing), busy));
+        report_.set("cpu", Status::Available, format("%.0f videos: %.0f %% of one core", double(playing), busy));
         const float work = updateMs_ + drawMs_;
         report_.set("render", work < kBudgetMs ? Status::Available : Status::Error, format("%.1f ms to think, %.1f ms to draw", double(updateMs_), double(drawMs_)) + format(", of %.0f; %.1f %% over", double(kBudgetMs), frames_ ? 100. * double(late_) / double(frames_) : 0));
         size_t kept = 0;

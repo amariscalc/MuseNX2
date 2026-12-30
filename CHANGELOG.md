@@ -25,6 +25,11 @@ None of these versions has been run on a Nintendo Switch 2 yet: all are previews
 - The full test tries to make a server without announcing it, and says at which step it stopped.
 - The report no longer says that libounce cannot notify.
 
+### Mended with the first report from a real console (0.6.0, firmware 20.0.0)
+- **No video opened on the console.** FFmpeg took `sdmc:/` and `romfs:/` for protocols, so neither the original Muse's clips nor the rooms with a video were seen. The file is now read by MuseNX2 itself, and a test opens one under a folder called `sdmc:`. That it is seen on the console is still to be confirmed there.
+- The memory in use was always the whole of it, as the heap takes it all at the start; so the clips of the states were never kept ready.
+- To hang up before Muse answers is no longer an error, and the report says how far the call had come.
+
 ### Look
 - The room fills the home screen, with the hour in thin figures, and a card of **frosted glass** that blurs what is really behind it. The panels of the other sections are of the same glass. With the saving profile it is a plain dark pane.
 - **Winter Lounge** (day and night), **Rainy Attic** and **Glasshouse**: rooms modelled and rendered in 3D (Blender), with snow, rain or pollen composed behind or before the window, in loops with no cut, 1080p30.

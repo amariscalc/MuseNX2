@@ -8,6 +8,7 @@
 #include <random>
 #include <deque>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "core/guard.h"
 #include "core/pace.h"
 #include "core/watchdog.h"
@@ -78,6 +79,7 @@ static void session() {
     c.advance(1.1); s.update(); f.status = T::Down; f.why = muse::LinkError::Refused; s.update(); CHECK(std::fabs(s.secondsToRetry() - 15) < 1e-6); s.setNetwork(false); CHECK(s.state() == S::Offline);
     std::string d; CHECK(muse::LinkSetup::selfTest(d));
 }
+static void writeText(const std::string& path, const std::string& s);
 static void player() {
     ManualClock c; media::Player p(kRoom, c); p.play(); double last = -1; bool forward = true;
     for (int i = 0; i < 60 * 14; i++) {
@@ -87,6 +89,10 @@ static void player() {
     }
     auto s = p.stats(); CHECK(forward); CHECK(last > 13.8); CHECK(s.loops >= 2); CHECK(s.opens == 1); CHECK(s.dropped == 0 && s.slips == 0);
     p.pause(); double at = p.timeline(); c.advance(5); CHECK(!p.update() && p.timeline() == at); p.play(); c.advance(.04); CHECK(p.update());
+    {   // the console's paths begin like the address of a protocol: "sdmc:/..."
+        const std::string card = platform::dataPath("sdmc:"); ::mkdir(card.c_str(), 0755); std::vector<uint8_t> all; CHECK(readFile(kRoom, all, 64 << 20)); writeText(card + "/room.mp4", std::string(all.begin(), all.end())); char before[4096]; CHECK(getcwd(before, sizeof before) && chdir(platform::dataPath("").c_str()) == 0);
+        media::Clip clip; std::string e; CHECK(clip.open("sdmc:/room.mp4", {}, e)); CHECK(e.empty() && clip.info().width > 0); media::VideoFrame f; media::AudioChunk a; CHECK(clip.next(f, a) != media::Clip::Item::Error && clip.rewind()); CHECK(chdir(before) == 0);
+    }
     media::Player bad("missing.mp4", c); for (int w = 0; w < 500 && bad.state() == media::Player::State::Loading; w++) SDL_Delay(1); CHECK(bad.state() == media::Player::State::Failed && !bad.error().empty());
 }
 static void messages() {
@@ -217,7 +223,7 @@ static void shot(SDL_Renderer* r, const char* name) {
 static void application() {
     SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(target);
     std::remove(platform::dataPath("config.ini").c_str());
-    { SystemClock c; ui::App a(r, c, nullptr, nullptr);
+    { SystemClock c; ui::App a(r, c, nullptr, nullptr); a.setHour(12);
       auto run = [&](double s) { double e = c.now() + s; while (c.now() < e) a.frame({}); };
       auto press = [&](ui::Button b) { ui::Input i; i.pressed.push_back(b); a.frame(i); };
       run(1.7); CHECK(a.introShowing()); shot(r, "intro.bmp"); run(1.3); CHECK(!a.introShowing()); CHECK(a.wizardShowing()); run(.5); shot(r, "wizard.bmp");

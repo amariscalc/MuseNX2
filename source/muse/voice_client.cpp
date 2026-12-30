@@ -103,7 +103,8 @@ void VoiceClient::step(const std::string& what) {
 }
 
 VoiceClient::Outcome VoiceClient::over(End why, const std::string& what) {
-    step(what);
+    const std::string before = info().step;
+    step(why == End::User && !before.empty() ? what + ", after: " + before : what);  // how far it had come
     note([&](Info& i) { i.end = why; });
     return Outcome::Over;
 }
