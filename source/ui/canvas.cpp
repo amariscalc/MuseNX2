@@ -272,6 +272,27 @@ std::vector<SDL_FPoint> Canvas::corners(const Rect& r, float radius) const {
     return out;
 }
 
+void Canvas::relief(SDL_Texture* texture, const Rect& r, const Rect& source, const Relief& d, float cx, float cy, float alpha, float light) {
+    constexpr int kA = Relief::kAcross, kD = Relief::kDown;
+    if (!texture || alpha <= 0) return;
+    if (d.near.size() != size_t((kA + 1) * (kD + 1))) return image(texture, r, 0, source, alpha, light);
+    const SDL_Color c = pack({light, light, light, alpha});
+    std::vector<SDL_Vertex> v;
+    std::vector<int> i;
+    v.reserve(d.near.size()), i.reserve(size_t(kA * kD * 6));
+    constexpr float kMore = 1.028f;  // a little bigger than its place, so that its edges are never seen
+    for (int y = 0; y <= kD; y++)
+        for (int x = 0; x <= kA; x++) {
+            const float u = float(x) / kA, w = float(y) / kD, k = d.near[size_t(y * (kA + 1) + x)] - d.still;
+            v.push_back({{(r.x + r.w * (.5f + (u - .5f) * kMore) - cx * k * r.w * .030f) * scale_, (r.y + r.h * (.5f + (w - .5f) * kMore) - cy * k * r.h * .026f) * scale_}, c, {source.x + source.w * u, source.y + source.h * w}});
+            if (x < kA && y < kD) {
+                const int a = y * (kA + 1) + x, b = a + kA + 1;
+                i.insert(i.end(), {a, a + 1, b + 1, a, b + 1, b});
+            }
+        }
+    draw(texture, v, i, SDL_BLENDMODE_BLEND);
+}
+
 void Canvas::image(SDL_Texture* texture, const Rect& r, float radius, const Rect& source, float alpha, float light) {
     if (!texture && alpha <= 0) return;
     const float s = scale_, x = r.x * s, y = r.y * s, w = r.w * s, h = r.h * s;

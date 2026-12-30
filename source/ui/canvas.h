@@ -70,6 +70,14 @@ public:
     // What is between a line of tops and the height `low`: hills, water.
     void hills(const std::vector<SDL_FPoint>& tops, float low, Color top, Color bottom);
     // `source`, 0 to 1, is the part of the texture that shows.
+    // How near each part of a picture is, 0 to 1, in a small net. With it the camera moves in the picture: what is near goes
+    // further than what is far, and what is at `still` stays.
+    struct Relief {
+        static constexpr int kAcross = 48, kDown = 27;
+        std::vector<float> near;  // (kAcross + 1) x (kDown + 1)
+        float still = .5f;
+    };
+    void relief(SDL_Texture* texture, const Rect& r, const Rect& source, const Relief& depth, float x, float y, float alpha = 1, float light = 1);
     void image(SDL_Texture* texture, const Rect& r, float radius, const Rect& source, float alpha = 1, float light = 1);
 
     // A whole texture (or `source` of it), moved by a matrix: its point (u, v), in its own pixels, goes to

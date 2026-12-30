@@ -26,6 +26,8 @@ struct Config {
     bool talkOver = false;   // the microphone stays open while Muse speaks, with the echo taken out
     bool captions = true;    // what Muse says, on the screen and nowhere else
     bool immersive = false;  // at full screen nothing is over the room but what the user calls
+    bool nightDim = true;    // in Companion, at night, the screen goes down
+    bool liveCamera = true;  // in rooms with depth, the camera moves a little
     int videos = 0;          // how many may play at once; 0: MuseNX2 decides
     std::string lastRoom;
     std::string avatar = "muse";     // the usual character, by id
@@ -39,6 +41,7 @@ struct Config {
     bool bargeIn = true;             // speaking over Muse stops it
     enum class Quiet { Automatic, On, Off } quiet = Quiet::Automatic;  // lowers the steady noise of the microphone
     enum class Pace { Automatic, Quality, Saver } pace = Pace::Automatic;
+    int paceDock = 0;                // the same in the dock: 0 as the other, then automatic, quality, saver
     bool weather = false;            // the sky of the rooms is that of `place`
     std::string place;               // a town, and where Open-Meteo says that it is
     float latitude = 0, longitude = 0;

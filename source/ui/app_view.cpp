@@ -14,14 +14,14 @@ namespace mnx::ui {
 // ---- The pace ------------------------------------------------------------------------------------------------------
 
 float App::quality() const {
-    if (config_.pace == Config::Pace::Quality) return 1;
-    return config_.pace == Config::Pace::Saver ? .72f : pace_.scale();
+    if (profile() == Config::Pace::Quality) return 1;
+    return profile() == Config::Pace::Saver ? .72f : pace_.scale();
 }
-float App::effects() const { return config_.pace == Config::Pace::Quality ? 1 : config_.pace == Config::Pace::Saver ? .4f : pace_.scale() > .9f ? 1 : .6f; }
+float App::effects() const { return profile() == Config::Pace::Quality ? 1 : profile() == Config::Pace::Saver ? .4f : pace_.scale() > .9f ? 1 : .6f; }
 
 double App::rest() const {
     if (touching_) return 0;
-    if (config_.pace == Config::Pace::Saver) return 1. / 30;
+    if (profile() == Config::Pace::Saver) return 1. / 30;
     return config_.sleepFps && !talking_ && !demo_ && (suspended_ || asleep_) ? 1. / config_.sleepFps : 0;
 }
 

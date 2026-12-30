@@ -41,6 +41,7 @@ std::vector<Prop> loadProps(const std::string& folder) {
         p.x = real("x", .5f, -.2f, 1.2f), p.y = real("y", .5f, -.2f, 1.2f), p.size = real("size", .2f, .02f, 1.5f);
         p.turn = real("turn", 0, -360, 360), p.alpha = real("alpha", 1, .05f, 1);
         p.front = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(one, "front"));
+        p.group = int(real("group", 0, 0, 5));
         if (const std::string m = str(one, "moves"); known(propMoves(), m)) p.moves = m;
         if (const std::string t = str(one, "touch"); known(propTouches(), t)) p.touch = t;
         out.push_back(p);
@@ -62,6 +63,7 @@ bool saveProps(const std::string& folder, const std::vector<Prop>& props) {
         if (p.kind == "image") cJSON_AddStringToObject(o, "image", p.file.c_str());
         real("x", p.x), real("y", p.y), real("size", p.size), real("turn", p.turn), real("alpha", p.alpha);
         cJSON_AddBoolToObject(o, "front", p.front);
+        if (p.group) cJSON_AddNumberToObject(o, "group", p.group);
         cJSON_AddStringToObject(o, "moves", p.moves.c_str());
         cJSON_AddStringToObject(o, "touch", p.touch.c_str());
     }

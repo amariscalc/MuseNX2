@@ -1,6 +1,8 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #include "ui/room_view.h"
 
+#include "core/zip.h"
+
 #include "ui/figures.h"
 
 #include <algorithm>
@@ -12,6 +14,7 @@ constexpr double kFade = .35;
 
 RoomView::RoomView(const rooms::Room& room, const Clock& clock, media::Clip::DecoderFactory hardware)
     : room_(room), clock_(clock), hardware_(std::move(hardware)), live_(LiveScene::make(room.scene)) {
+    if (const std::string d = room_.path + "/depth.png"; isFile(d)) depth_ = media::PictureLoader::want(d);
     if (live_) live_->setAccent({room_.r, room_.g, room_.b, 1});
     props_.set(room_.props);
     props_.folders({room_.path});
@@ -83,6 +86,26 @@ void RoomView::setPlaying(bool playing) {
 }
 
 void RoomView::update(SDL_Renderer* renderer) {
+    if (depth_ && depth_->done) {  // from a picture to a net: the nearest of each part, so that an edge goes with what is before
+        if (!depth_->pictures.empty()) {
+            const media::Picture& p = depth_->pictures[0];
+            constexpr int kA = Canvas::Relief::kAcross, kD = Canvas::Relief::kDown;
+            for (int y = 0; y <= kD; y++)
+                for (int x = 0; x <= kA; x++) {
+                    int most = 0;
+                    for (int j = -1; j <= 1; j++)
+                        for (int i = -1; i <= 1; i++) {
+                            const int px = std::clamp(x * (p.width - 1) / kA + i * p.width / kA / 3, 0, p.width - 1), py = std::clamp(y * (p.height - 1) / kD + j * p.height / kD / 3, 0, p.height - 1);
+                            most = std::max(most, int(p.rgba[size_t(py * p.width + px) * 4]));
+                        }
+                    relief_.near.push_back(float(most) / 255);
+                }
+            // Where the character stands does not move, so that it keeps its feet on the floor.
+            const int fx = std::clamp(int(room_.avatarX * kA), 0, kA), fy = std::clamp(int((room_.avatarY + room_.avatarSize / 2) * kD), 0, kD);
+            relief_.still = relief_.near[size_t(fy * (kA + 1) + fx)];
+        }
+        depth_ = nullptr;
+    }
     if (playing_) props_.update(clock_.now(), hour_, sky_), air_.update(clock_.now(), hour_, sky_);
     if (live_) return playing_ ? live_->update(clock_.now(), hour_) : void();
     for (auto& [file, t] : tracks_)
@@ -193,9 +216,13 @@ void RoomView::draw(Canvas& canvas, const Rect& r, float radius, float light, fl
     if (live_) return live_->draw(canvas, r, radius, light, alpha);
     if (!visible()) return;
     const float v = ease(float((clock_.now() - fadeAt_) / kFade));
-    if (before_ && before_->texture.get() && v < 1)
-        canvas.image(before_->texture.get(), r, radius, cover(before_->texture, r), alpha, light);
-    canvas.image(shown_->texture.get(), r, radius, cover(shown_->texture, r), before_ ? alpha * v : alpha, light);
+    const bool moves = deep() && radius < 1 && (cameraX_ != 0 || cameraY_ != 0);
+    auto picture = [&](Track* t, float a) {
+        if (moves) canvas.relief(t->texture.get(), r, cover(t->texture, r), relief_, cameraX_, cameraY_, a, light);
+        else canvas.image(t->texture.get(), r, radius, cover(t->texture, r), a, light);
+    };
+    if (before_ && before_->texture.get() && v < 1) picture(before_, alpha);
+    picture(shown_, before_ ? alpha * v : alpha);
 }
 
 int RoomView::texturesCreated() const {

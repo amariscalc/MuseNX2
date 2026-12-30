@@ -85,6 +85,8 @@ public:
     void setStarted(double seconds) { startedIn_ = seconds; }  // what it took to get here, before the App
     std::string doing() const;                                 // in a word or two, for the watchdog and the guard
     muse::VoiceClient& voice() { return voice_; }
+    void setThing(int index) { propAt_ = index; }
+    void changeThingRow(int row, int step) { changeThing(row, step); }
     const muse::AvatarSync& sync() const { return avatarSync_; }
     void refreshLook() { refreshMuse(); }
     muse::Vault& vault() { return vault_; }
@@ -200,6 +202,13 @@ private:
     bool resumeDraft();
     std::string whereIs(const std::string& picture) const;
     std::vector<std::string> pictures() const;
+    std::vector<rooms::Prop> shelfOfThings() const;
+    void putThing(int which);
+    std::vector<size_t> together(int index) const;
+    void arrange(int step);
+    void handleShelf(Button b);
+    void drawShelf(float a);
+    std::string thingName(const rooms::Prop& p) const;
     void addThing();
     void changeThing(int row, int step);
     void removeThing();
@@ -240,6 +249,9 @@ private:
     std::string standIn() const;  // who is there in the place of the original Muse, when it has been chosen and has not come
     void useMicrophone();
     void testMicrophone();
+    void updateCamera(float dt);
+    void drawNight(float dt);
+    Config::Pace profile() const { return docked_ && config_.paceDock ? Config::Pace(config_.paceDock - 1) : config_.pace; }
     void askPlace();
     void drawAreas(float alpha);
     void drawLiveThumb(int index, const Rect& r, float alpha);
@@ -372,6 +384,13 @@ private:
     Closing* closing_ = nullptr;
     bool placing_ = false, mouthSaid_ = false;  // its owner is putting the mouth of a character; it has been told of it
     audio::Gain gain_;
+    bool docked_ = false;
+    PropsView shelfView_;
+    bool choosing_ = false;
+    int chosenAt_ = 0, arrangeBy_ = 3;
+    float guideX_ = -1, guideY_ = -1;
+    float night_ = 0;
+    float cameraX_ = 0, cameraY_ = 0;
     float micLevel_ = 0;
     double micTest_ = -1;       // until when the microphone is open to look at its level, in the settings
     std::vector<std::string> micNames_;

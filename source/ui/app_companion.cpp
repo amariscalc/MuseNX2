@@ -118,7 +118,15 @@ Rect App::cameraRect() const {
     return {std::clamp(x, 1280 - w, 0.f), std::clamp(y, 720 - h, 0.f), w, h};  // the room always fills the screen
 }
 
+// At night, with nobody moving, the screen goes down by itself; a finger, a button or a voice bring it back.
+void App::drawNight(float dt) {
+    const bool dark = config_.nightDim && companion_ && (hourNow_ >= 22 || hourNow_ < 7), busy = talking_ || demo_ || touching_ || now_ - awakeAt_ < 25;
+    night_ += ((dark ? busy ? .25f : 1.f : 0.f) - night_) * (1 - std::exp(-dt * (busy ? 3.f : .7f)));
+    if (night_ > .01f) canvas_.fill({0, 0, 1280, 720}, Color{.05f, .02f, .0f, .58f * night_}, Color{.03f, .01f, .0f, .66f * night_});
+}
+
 void App::drawCompanion() {
+    drawNight(1.f / 60);
     drawCaption(700);
     const float in = ease(near_);
     if (microphone_.state() == audio::Microphone::State::Recording) {  // always, whatever else is hidden
@@ -133,9 +141,49 @@ void App::drawCompanion() {
     drawThread(in);
     const float a = clamp01(float(kChip - (now_ - chipAt_)) / .4f);
     if (a <= 0) return;
-    const Rect out{30, 26, 156, 46}, talk{200, 26, 176, 46};
-    button(out, tr("B  Salir", "B  Leave"), kCompanionOut, false, a);
-    if (vault_.has() || config_.demo) button(talk, talking_ || demo_ ? tr("X  Terminar", "X  End") : tr("X  Hablar", "X  Talk"), kTalk, true, a);
+    button({30, 26, 128, 46}, tr("B  Salir", "B  Leave"), kCompanionOut, false, a);
+    // What is wanted in the middle of a conversation, in one glass: to talk, the microphone, the sound, another room and the settings.
+    const bool can = vault_.has() || config_.demo, on = talking_ || demo_;
+    const float cell = 62, w = cell * (can ? 6 : 4) + 24, x0 = 640 - w / 2, y = 662;
+    canvas_.round({x0, y - 32, w, 64}, 32, Color{.05f, .07f, .12f, .72f * a}, Color{.03f, .05f, .09f, .78f * a});
+    canvas_.outline({x0, y - 32, w, 64}, 32, 1.2f, Color{1, 1, 1, .14f * a});
+    float x = x0 + 12 + cell / 2;
+    const Color ink = kWhite.alpha(a);
+    auto spot = [&](int id) {
+        const float at = x;
+        taps_.push_back({{x - cell / 2, y - 32, cell, 64}, id});
+        x += cell;
+        return at;
+    };
+    if (can) {
+        const float m = spot(kTalk);
+        canvas_.ellipse(m, y, 24, 24, on ? Color{.93f, .27f, .33f, a} : mix(accent_, kWhite, .2f).alpha(a), on ? Color{.93f, .27f, .33f, a} : accent_.alpha(a));
+        if (on) canvas_.stroke({{m - 11, y + 4}, {m - 9, y - 2}, {m, y - 5}, {m + 9, y - 2}, {m + 11, y + 4}}, 5.5f, ink, ink);
+        else {
+            const Color dark{.03f, .07f, .12f, a};
+            canvas_.round({m - 4.5f, y - 13, 9, 16}, 4.5f, dark, dark);
+            canvas_.stroke({{m - 9, y - 3}, {m - 7, y + 5}, {m, y + 8}, {m + 7, y + 5}, {m + 9, y - 3}}, 2.2f, dark, dark);
+        }
+        const float q = spot(kQuickMute);
+        if (muted_) canvas_.ellipse(q, y, 22, 22, Color{1, .47f, .50f, .9f * a}, Color{1, .47f, .50f, .9f * a});
+        canvas_.round({q - 4.5f, y - 13, 9, 16}, 4.5f, ink, ink);
+        canvas_.stroke({{q - 9, y - 3}, {q - 7, y + 5}, {q, y + 8}, {q + 7, y + 5}, {q + 9, y - 3}}, 2.2f, ink, ink);
+        canvas_.stroke({{q - 13, y - 13}, {q + 13, y + 13}}, 2.6f, ink, ink);
+    }
+    for (const int side : {-1, 1}) {
+        const float v = spot(side < 0 ? kQuickLess : kQuickMore);
+        canvas_.stroke({{v - 13, y - 4}, {v - 8, y - 4}, {v - 2, y - 10}, {v - 2, y + 10}, {v - 8, y + 4}, {v - 13, y + 4}, {v - 13, y - 4}}, 2.4f, ink, ink);
+        canvas_.stroke({{v + 4, y}, {v + 14, y}}, 2.6f, ink, ink);
+        if (side > 0) canvas_.stroke({{v + 9, y - 5}, {v + 9, y + 5}}, 2.6f, ink, ink);
+    }
+    const float k = spot(kQuickRoom);
+    canvas_.stroke({{k - 12, y + 10}, {k - 12, y - 4}, {k, y - 13}, {k + 12, y - 4}, {k + 12, y + 10}, {k - 12, y + 10}}, 2.4f, ink, ink);
+    canvas_.stroke({{k - 3, y - 3}, {k + 3, y + 2}, {k - 3, y + 7}}, 2.4f, ink, ink);
+    const float z = spot(kQuickSettings);
+    for (int n = -1; n <= 1; n++) {
+        const float yy = y + float(n) * 8, dot = z + (n == 0 ? 5 : -5);
+        canvas_.stroke({{z - 13, yy}, {z + 13, yy}}, 2.2f, ink, ink), canvas_.ellipse(dot, yy, 3.6f, 3.6f, ink, ink);
+    }
 }
 
 // What the conversation is doing, in a thread of light at the foot of the screen: it opens with the voice of who speaks,
@@ -179,7 +227,7 @@ void App::learnFromLastStart() {
             config_.radio = Config::Radio::Bridge;
             saveConfig();
             say(tr("La radio de la consola se quedó parada: queda apagada", "The console's radio got stuck: it is now off"));
-        } else if (where.rfind("decoder", 0) == 0 && (config_.decoder == DecoderChoice::Hardware || !config_.hardwareProved.empty())) {
+        } else if ((where.rfind("decoder", 0) == 0 || where == "closing: rooms" || where == "closing: characters") && (config_.decoder == DecoderChoice::Hardware || !config_.hardwareProved.empty())) {
             config_.decoder = DecoderChoice::Software;
             config_.hardwareProved.clear();
             saveConfig();

@@ -13,6 +13,7 @@ struct Prop {
     float turn = 0;              // degrees
     float alpha = 1;
     bool front = false;          // before the character
+    int group = 0;               // those of the same number move together; 0: by itself
     std::string moves = "still"; // still, sway, float, spin, pulse
     std::string touch = "none";  // none, switch, jump, spin, talk, wave, weather (the next one), sound (the room's, on and off)
 };

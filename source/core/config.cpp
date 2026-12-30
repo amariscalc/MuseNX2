@@ -30,6 +30,8 @@ Config Config::load(const std::string& path) {
     c.talkOver = ini.getBool("talk_over", c.talkOver);
     c.captions = ini.getBool("captions", c.captions);
     c.immersive = ini.getBool("immersive", c.immersive);
+    c.nightDim = ini.getBool("night_dim", true);
+    c.liveCamera = ini.getBool("live_camera", true);
     c.videos = ini.getInt("videos", c.videos, 0, 3);
     c.lastRoom = ini.get("last_room");
     c.avatar = ini.get("avatar", c.avatar);
@@ -46,6 +48,7 @@ Config Config::load(const std::string& path) {
     const std::string quiet = ini.get("quiet"), pace = ini.get("pace");
     c.quiet = quiet == "on" ? Quiet::On : quiet == "off" ? Quiet::Off : Quiet::Automatic;
     c.pace = pace == "quality" ? Pace::Quality : pace == "saver" ? Pace::Saver : Pace::Automatic;
+    c.paceDock = ini.getInt("pace_dock", 0, 0, 3);
     c.place = ini.get("place");
     c.latitude = std::strtof(ini.get("latitude").c_str(), nullptr), c.longitude = std::strtof(ini.get("longitude").c_str(), nullptr);
     if (!(c.latitude >= -90 && c.latitude <= 90 && c.longitude >= -180 && c.longitude <= 180)) c.place.clear();
@@ -112,6 +115,8 @@ bool Config::save(const std::string& path) const {
     ini.set("talk_over", talkOver ? "1" : "0");
     ini.set("captions", captions ? "1" : "0");
     ini.set("immersive", immersive ? "1" : "0");
+    ini.set("night_dim", nightDim ? "1" : "0");
+    ini.set("live_camera", liveCamera ? "1" : "0");
     ini.set("videos", std::to_string(videos));
     ini.set("last_room", lastRoom);
     ini.set("avatar", avatar);
@@ -125,6 +130,7 @@ bool Config::save(const std::string& path) const {
     ini.set("barge_in", bargeIn ? "1" : "0");
     ini.set("quiet", quiet == Quiet::On ? "on" : quiet == Quiet::Off ? "off" : "auto");
     ini.set("pace", pace == Pace::Quality ? "quality" : pace == Pace::Saver ? "saver" : "auto");
+    ini.set("pace_dock", std::to_string(paceDock));
     ini.set("weather", weather ? "1" : "0");
     if (!place.empty()) {
         char at[32];

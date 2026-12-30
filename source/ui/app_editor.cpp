@@ -14,7 +14,7 @@
 
 namespace mnx::ui {
 namespace {
-constexpr int kEditRows = 15, kSounds = 7, kThingRows = 9, kSeenRows = 10;
+constexpr int kEditRows = 15, kSounds = 7, kThingRows = 11, kSeenRows = 10, kShelfAcross = 4;
 // In which order the rows of a room are seen; the numbers are changeDraft()'s.
 constexpr int kOrder[kEditRows] = {0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 7, 8, 9};
 constexpr size_t kMostSteps = 60;
@@ -25,6 +25,11 @@ template <class T> int placeIn(const std::vector<T>& list, const T& v) {
     return i == list.end() ? 0 : int(i - list.begin());
 }
 template <class T> const T& turn(const std::vector<T>& list, const T& v, int step) { return list[size_t((placeIn(list, v) + step + int(list.size())) % int(list.size()))]; }
+const std::map<std::string, std::pair<const char*, const char*>>& kThingNames() {
+        static const std::map<std::string, std::pair<const char*, const char*>> names{{"plant", {"Planta", "Plant"}}, {"lamp", {"Lámpara", "Lamp"}}, {"clock", {"Reloj", "Clock"}}, {"picture", {"Cuadro", "Picture"}}, {"candle", {"Vela", "Candle"}}, {"cushion", {"Cojín", "Cushion"}}, {"rug", {"Alfombra", "Rug"}}, {"shelf", {"Estante", "Shelf"}}, {"lights", {"Guirnalda", "Lights"}}, {"mobile", {"Móvil", "Mobile"}}, {"vase", {"Jarrón", "Vase"}}, {"table", {"Mesa", "Table"}}, {"window", {"Ventana al cielo", "Window to the sky"}}, {"lantern", {"Farolillo", "Lantern"}}, {"neon", {"Neón", "Neon"}}, {"aquarium", {"Acuario", "Aquarium"}}, {"radio", {"Radio", "Radio"}}, {"fountain", {"Fuente", "Fountain"}}, {"weather", {"Cambia el tiempo", "The next weather"}}, {"sound", {"Sonido sí o no", "Sound on or off"}},
+            {"still", {"Quieto", "Still"}}, {"sway", {"Se mece", "It sways"}}, {"float", {"Flota", "It floats"}}, {"spin", {"Gira", "It spins"}}, {"pulse", {"Late", "It beats"}}, {"none", {"Nada", "Nothing"}}, {"switch", {"Se enciende", "On and off"}}, {"jump", {"Salta", "It jumps"}}, {"talk", {"Conversar", "Talk"}}, {"wave", {"Saluda", "A greeting"}}};
+    return names;
+}
 }  // namespace
 
 // ---- Steps back and forward, and the draft on the card -------------------------------------------------------------
@@ -62,6 +67,7 @@ void App::keepDraft() {
 }
 
 void App::dropDraft() {
+    choosing_ = false;
     editing_ = eraseAsked_ = false;
     removeFolder(platform::dataPath("draft"));
     if (draftAt_ < int(views_.size())) views_[size_t(draftAt_)]->props().set(views_[size_t(draftAt_)]->room().props);
@@ -225,10 +231,33 @@ std::vector<std::string> App::pictures() const {
     return out;
 }
 
+std::string App::thingName(const rooms::Prop& p) const {
+    if (p.kind == "image") return p.file.substr(0, p.file.rfind('.'));
+    const auto i = kThingNames().find(p.kind);
+    return i == kThingNames().end() ? p.kind : tr(i->second.first, i->second.second);
+}
+
+// The shelf: all that there is to put, seen as it is.
+std::vector<rooms::Prop> App::shelfOfThings() const {
+    std::vector<rooms::Prop> all;
+    for (const std::string& k : rooms::propKinds()) all.emplace_back().kind = k;
+    for (const std::string& f : pictures()) all.emplace_back().kind = "image", all.back().file = f;
+    return all;
+}
+
 void App::addThing() {
     if (draft_.props.size() >= rooms::kMostProps) return say(tr("No caben más objetos", "No more things fit"));
+    choosing_ = true;
+    chosenAt_ = std::clamp(chosenAt_, 0, int(shelfOfThings().size()) - 1);
+}
+
+void App::putThing(int which) {
+    const std::vector<rooms::Prop> all = shelfOfThings();
+    choosing_ = false;
+    if (which < 0 || which >= int(all.size()) || draft_.props.size() >= rooms::kMostProps) return;
+    chosenAt_ = which;
     remember();
-    rooms::Prop p;
+    rooms::Prop p = all[size_t(which)];
     p.x = .3f + .1f * float(draft_.props.size() % 5), p.y = .62f;
     draft_.props.push_back(p);
     propAt_ = int(draft_.props.size()) - 1;
@@ -261,6 +290,8 @@ void App::changeThing(int row, int step) {
         }
         case 6: p.moves = turn(rooms::propMoves(), p.moves, step); break;
         case 7: p.touch = turn(rooms::propTouches(), p.touch, step); break;
+        case 9: p.group = (p.group + step + 6) % 6; break;
+        case 10: arrange(step); break;
         case 8:
             if (step > 0 && draft_.props.size() < rooms::kMostProps) {
                 rooms::Prop copy = p;
@@ -273,10 +304,41 @@ void App::changeThing(int row, int step) {
     }
 }
 
+// Those of its group, or it alone.
+std::vector<size_t> App::together(int index) const {
+    std::vector<size_t> out;
+    if (index < 0 || index >= int(draft_.props.size())) return out;
+    const int g = draft_.props[size_t(index)].group;
+    for (size_t i = 0; i < draft_.props.size(); i++)
+        if (int(i) == index || (g && draft_.props[i].group == g)) out.push_back(i);
+    return out;
+}
+
+// The things of a group, one after another in the same way: on one floor, on one line, or with the same room between them.
+void App::arrange(int step) {
+    std::vector<size_t> all = together(propAt_);
+    if (all.size() < 2) return say(tr("Ponle antes el mismo grupo a dos objetos o más", "Give the same group to two things or more first"));
+    arrangeBy_ = (arrangeBy_ + step + 4) % 4;
+    std::sort(all.begin(), all.end(), [&](size_t a, size_t b) { return draft_.props[a].x < draft_.props[b].x; });
+    const rooms::Prop to = draft_.props[size_t(propAt_)];
+    const float first = draft_.props[all.front()].x, last = draft_.props[all.back()].x;
+    for (size_t k = 0; k < all.size(); k++) {
+        rooms::Prop& p = draft_.props[all[k]];
+        if (arrangeBy_ == 0) p.y = std::clamp(to.y + (to.size - p.size) / 2, 0.f, 1.f);
+        if (arrangeBy_ == 1) p.y = to.y;
+        if (arrangeBy_ == 2) p.x = to.x;
+        if (arrangeBy_ == 3) p.x = first + (last - first) * float(k) / float(all.size() - 1);
+    }
+    const char* const es[] = {"Apoyados a la misma altura", "Centrados en una línea", "Uno sobre otro", "Repartidos por igual"};
+    const char* const en[] = {"On the same floor", "On one line", "One over another", "The same room between them"};
+    say(tr(es[arrangeBy_], en[arrangeBy_]));
+}
+
 void App::removeThing() {
     if (propAt_ < 0 || propAt_ >= int(draft_.props.size())) return;
     remember();
-    draft_.props.erase(draft_.props.begin() + propAt_);
+    const std::vector<size_t> all = together(propAt_);
+    for (size_t k = all.size(); k-- > 0;) draft_.props.erase(draft_.props.begin() + long(all[k]));
     propAt_ = std::min(propAt_, int(draft_.props.size()) - 1);
 }
 
@@ -306,7 +368,18 @@ void App::carry(float x, float y) {
     if (!grabbedYet_) remember(), grabbedYet_ = true;
     const float u = (x - kEditStage.x) / kEditStage.w + grabX_, v = (y - kEditStage.y) / kEditStage.h + grabY_;
     if (grabbed_ >= 0 && grabbed_ < int(draft_.props.size())) {
-        draft_.props[size_t(grabbed_)].x = std::clamp(u, 0.f, 1.f), draft_.props[size_t(grabbed_)].y = std::clamp(v, 0.f, 1.f);
+        rooms::Prop& p = draft_.props[size_t(grabbed_)];
+        const std::vector<size_t> group = together(grabbed_);
+        // It catches on the middle, and on what the others have: their centres, and the floor where they stand.
+        float gx = std::clamp(u, 0.f, 1.f), gy = std::clamp(v, 0.f, 1.f), bestX = .012f, bestY = .016f;
+        guideX_ = guideY_ = -1;
+        auto tryX = [&](float line) { if (const float d = std::fabs(u - line); d < bestX) bestX = d, gx = guideX_ = line; };
+        auto tryY = [&](float line, float shift) { if (const float d = std::fabs(v + shift - line); d < bestY) bestY = d, gy = line - shift, guideY_ = line; };
+        tryX(.5f), tryY(.5f, 0);
+        for (size_t i = 0; i < draft_.props.size(); i++)
+            if (std::find(group.begin(), group.end(), i) == group.end()) tryX(draft_.props[i].x), tryY(draft_.props[i].y, 0), tryY(draft_.props[i].y + draft_.props[i].size / 2, p.size / 2);
+        const float dx = gx - p.x, dy = gy - p.y;
+        for (size_t i : group) draft_.props[i].x = std::clamp(draft_.props[i].x + dx, 0.f, 1.f), draft_.props[i].y = std::clamp(draft_.props[i].y + dy, 0.f, 1.f);
     } else {
         draft_.avatarX = std::clamp(u, 0.f, 1.f), draft_.avatarY = std::clamp(v, 0.f, 1.f);
     }
@@ -317,7 +390,13 @@ void App::pinch(float grow, float twist) {
     if (!grabbedYet_) remember(), grabbedYet_ = true;
     if (grabbed_ >= 0 && grabbed_ < int(draft_.props.size())) {
         rooms::Prop& p = draft_.props[size_t(grabbed_)];
-        p.size = std::clamp(p.size * grow, .02f, 1.5f), p.turn = std::remainder(p.turn + twist, 360.f);
+        const float cx = p.x, cy = p.y;
+        for (size_t i : together(grabbed_)) {  // the others go nearer or further from the one that is held
+            rooms::Prop& q = draft_.props[i];
+            q.size = std::clamp(q.size * grow, .02f, 1.5f);
+            if (&q == &p) q.turn = std::remainder(q.turn + twist, 360.f);
+            else q.x = std::clamp(cx + (q.x - cx) * grow, 0.f, 1.f), q.y = std::clamp(cy + (q.y - cy) * grow, 0.f, 1.f);
+        }
     } else {
         draft_.avatarSize = std::clamp(draft_.avatarSize * grow, .08f, 1.f);
     }
@@ -326,7 +405,50 @@ void App::pinch(float grow, float twist) {
 
 // ---- The screen ----------------------------------------------------------------------------------------------------
 
+void App::handleShelf(Button b) {
+    const int n = int(shelfOfThings().size()), side = b == Button::Right ? 1 : b == Button::Left ? -1 : 0, down = b == Button::Down ? 1 : b == Button::Up ? -1 : 0;
+    if (b == Button::B || b == Button::Plus) choosing_ = false;
+    if (side || down) chosenAt_ = std::clamp(chosenAt_ + side + down * kShelfAcross, 0, n - 1);
+    if (b == Button::A) putThing(chosenAt_);
+}
+
+void App::drawShelf(float a) {
+    const std::vector<rooms::Prop> all = shelfOfThings();
+    const Rect panel{846, 96, 394, 556};
+    canvas_.glass(panel, 24, a);
+    canvas_.text(panel.x + 22, panel.y + 28, tr("Biblioteca de objetos", "The shelf of things"), Font::Bold, 18, kWhite.alpha(a));
+    const int rows = 5, top = std::clamp(chosenAt_ / kShelfAcross - rows + 1, 0, std::max(0, (int(all.size()) + kShelfAcross - 1) / kShelfAcross - rows));
+    std::vector<rooms::Prop> shown;
+    std::vector<Rect> cells;
+    for (int k = 0; k < rows * kShelfAcross; k++) {
+        const int i = top * kShelfAcross + k;
+        if (i >= int(all.size())) break;
+        const Rect r{panel.x + 15 + float(k % kShelfAcross) * 92, panel.y + 52 + float(k / kShelfAcross) * 99, 88, 95};
+        canvas_.round(r, 14, Color{1, 1, 1, .07f * a}, Color{1, 1, 1, .05f * a});
+        if (i == chosenAt_) focus(r, 14, a);
+        taps_.push_back({r, kShelfThing + i});
+        cells.push_back(r);
+        rooms::Prop p = all[size_t(i)];
+        p.size = 1;
+        shown.push_back(p);
+    }
+    // Each one as large as its place lets it be: wide things by their width.
+    shelfView_.set(shown);
+    shelfView_.folders({platform::dataPath("props")});
+    shelfView_.update(now_, 21);
+    const Rect whole{panel.x, panel.y, panel.w, panel.h};
+    for (size_t i = 0; i < shown.size(); i++) {
+        const float wide = std::max(.2f, shelfView_.wide(int(i))), tall = std::min(62.f, 74 / wide);
+        shown[i].size = tall / whole.h, shown[i].x = (cells[i].cx() - whole.x) / whole.w, shown[i].y = (cells[i].y + 42 - whole.y) / whole.h;
+    }
+    shelfView_.set(shown);
+    shelfView_.draw(canvas_, whole, false, kWhite, a);
+    for (size_t i = 0; i < shown.size(); i++) canvas_.text(cells[i].cx(), cells[i].y + 84, thingName(shown[i]), Font::Regular, 12, kMuted.alpha(a), Align::Center, 82);
+    drawHints({{"A", tr("Poner", "Put")}, {"B", tr("Volver", "Back")}}, a);
+}
+
 void App::handleEditor(Button b) {
+    if (choosing_) return handleShelf(b);
     const int rows = onThings_ ? kThingRows : kEditRows;
     if (b == Button::B) return dropDraft();
     if (b == Button::L) return stepBack(false);
@@ -386,6 +508,11 @@ void App::drawEditor(float a) {
     button({454, 98, 114, 36}, tr("Rehacer", "Redo"), kRedo, false, redo_.empty() ? a * .4f : a);
     button({576, 98, 120, 36}, tr("Habitación", "Room"), kEditRoom, !onThings_, a);
     button({704, 98, 124, 36}, tr("Objetos", "Things") + std::string(draft_.props.empty() ? "" : " (" + std::to_string(draft_.props.size()) + ")"), kEditThings, onThings_, a);
+    if (onThings_ && touching_ && dragged_ && grabbed_ >= 0) {  // what it has caught on
+        if (guideX_ >= 0) canvas_.round({kEditStage.x + guideX_ * kEditStage.w - .75f, kEditStage.y, 1.5f, kEditStage.h}, .7f, kMint.alpha(.8f * a), kMint.alpha(.8f * a));
+        if (guideY_ >= 0) canvas_.round({kEditStage.x, kEditStage.y + guideY_ * kEditStage.h - .75f, kEditStage.w, 1.5f}, .7f, kMint.alpha(.8f * a), kMint.alpha(.8f * a));
+    }
+    if (choosing_) return drawShelf(a);
     struct Row {
         std::string name, value;
     };
@@ -393,11 +520,12 @@ void App::drawEditor(float a) {
     if (onThings_) {
         const bool some = propAt_ >= 0 && propAt_ < int(draft_.props.size());
         const rooms::Prop p = some ? draft_.props[size_t(propAt_)] : rooms::Prop();
-        static const std::map<std::string, std::pair<const char*, const char*>> names{{"plant", {"Planta", "Plant"}}, {"lamp", {"Lámpara", "Lamp"}}, {"clock", {"Reloj", "Clock"}}, {"picture", {"Cuadro", "Picture"}}, {"candle", {"Vela", "Candle"}}, {"cushion", {"Cojín", "Cushion"}}, {"rug", {"Alfombra", "Rug"}}, {"shelf", {"Estante", "Shelf"}}, {"lights", {"Guirnalda", "Lights"}}, {"mobile", {"Móvil", "Mobile"}}, {"vase", {"Jarrón", "Vase"}}, {"table", {"Mesa", "Table"}}, {"window", {"Ventana al cielo", "Window to the sky"}}, {"lantern", {"Farolillo", "Lantern"}}, {"neon", {"Neón", "Neon"}}, {"aquarium", {"Acuario", "Aquarium"}}, {"radio", {"Radio", "Radio"}}, {"fountain", {"Fuente", "Fountain"}}, {"weather", {"Cambia el tiempo", "The next weather"}}, {"sound", {"Sonido sí o no", "Sound on or off"}},
-            {"still", {"Quieto", "Still"}}, {"sway", {"Se mece", "It sways"}}, {"float", {"Flota", "It floats"}}, {"spin", {"Gira", "It spins"}}, {"pulse", {"Late", "It beats"}}, {"none", {"Nada", "Nothing"}}, {"switch", {"Se enciende", "On and off"}}, {"jump", {"Salta", "It jumps"}}, {"talk", {"Conversar", "Talk"}}, {"wave", {"Saluda", "A greeting"}}};
-        auto name = [&](const std::string& k) { auto i = names.find(k); return i == names.end() ? k : std::string(tr(i->second.first, i->second.second)); };
+        auto name = [&](const std::string& k) { auto i = kThingNames().find(k); return i == kThingNames().end() ? k : std::string(tr(i->second.first, i->second.second)); };
         rows = {{tr("Qué es", "What it is"), p.kind == "image" ? p.file : name(p.kind)}, {tr("Tamaño", "Size"), format("%.0f %%", double(p.size) * 100)}, {tr("Giro", "Turn"), format("%.0f°", double(p.turn))}, {tr("Opacidad", "Opacity"), format("%.0f %%", double(p.alpha) * 100)},
                 {tr("Capa", "Layer"), p.front ? tr("Delante", "In front") : tr("Detrás", "Behind")}, {tr("Orden", "Order"), some ? std::to_string(propAt_ + 1) + " / " + std::to_string(draft_.props.size()) : "-"}, {tr("Movimiento", "Movement"), name(p.moves)}, {tr("Al tocarlo", "When touched"), name(p.touch)}, {tr("Duplicar", "Duplicate"), ""}};
+        const size_t many = together(propAt_).size();
+        rows.push_back({tr("Grupo", "Group"), !p.group ? tr("Va solo", "By itself") : format("%.0f", double(p.group)) + "  (" + std::to_string(many) + ")"});
+        rows.push_back({tr("Alinear el grupo", "Arrange the group"), many < 2 ? "-" : "‹ ›"});
         if (!some) rows.assign(1, {tr("Añadir un objeto", "Add a thing"), "+"});
     } else {
         const rooms::Room& base = v.room();
@@ -419,7 +547,7 @@ void App::drawEditor(float a) {
         rows.push_back({tr("En el aire", "In the air"), say1(draft_.weather, tr("Nada", "Nothing"))});
         rows.push_back({tr("Sombras de los objetos", "Shadows of the things"), draft_.shadows ? tr("Sí", "On") : "No"});
     }
-    const int count = int(rows.size()), top = onThings_ ? 0 : std::clamp(editRow_ - kSeenRows + 2, 0, std::max(0, count - kSeenRows));
+    const int count = int(rows.size()), top = std::clamp(editRow_ - kSeenRows + 2, 0, std::max(0, count - kSeenRows));
     for (int k = 0; k < std::min(kSeenRows, count); k++) {
         const int at = top + k, i = onThings_ ? at : kOrder[size_t(at)];
         const bool save = !onThings_ && i == 8;

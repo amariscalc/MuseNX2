@@ -3,6 +3,7 @@
 #include <map>
 #include <memory>
 
+#include "media/loader.h"
 #include "avatar/avatar.h"
 #include "media/player.h"
 #include "rooms/room.h"
@@ -56,6 +57,9 @@ public:
     Color light() const;  // that of the room, for what stands in it
     void setHour(double hour) { hour_ = room_.hour(hour); }
     double hour() const { return hour_; }
+    // Where the camera is, -1 to 1: a room with a depth.png moves by its planes. 0, 0: as it was made.
+    void setCamera(float x, float y) { cameraX_ = x, cameraY_ = y; }
+    bool deep() const { return !relief_.near.empty(); }
     bool visible() const { return live_ || (shown_ && shown_->texture.get()); }
 
 private:
@@ -79,6 +83,9 @@ private:
     PropsView props_;
     Rect all(const Rect& r) const;  // the whole room, when `r` is what is seen of it
     Track *shown_ = nullptr, *wanted_ = nullptr, *before_ = nullptr;
+    Canvas::Relief relief_;
+    media::PictureLoader::Ticket depth_;
+    float cameraX_ = 0, cameraY_ = 0;
     double fadeAt_ = -10;
     bool playing_ = false;
 };

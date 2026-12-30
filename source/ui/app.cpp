@@ -33,7 +33,7 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
 // The settings, by groups; the numbers are changeSetting()'s.
-const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 26, 6, 15, 22, 21, 17, 18}, {27, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
+const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
 constexpr int kGroupCount = 4;
 
 int random100(int salt) {
@@ -385,6 +385,9 @@ void App::changeSetting(int row, int step) {
             pace_.reset();
             atOnce_ = 3;
             break;
+        case 32: turn(config_.liveCamera); break;
+        case 34: turn(config_.nightDim); break;
+        case 33: config_.paceDock = (config_.paceDock + step + 4) % 4; pace_.reset(); break;
         case 30:
             config_.micGain = (config_.micGain + step + 5) % 5;
             useMicrophone();
@@ -477,6 +480,7 @@ void App::act(int id) {
         castAt_ = std::min(id - kCast, int(castOrder_.size()) - 1);
         return chooseCharacter(castOrder_[size_t(castAt_)]);
     }
+    if (id >= kShelfThing && id < kCast) return putThing(id - kShelfThing);
     if (id >= kPersona) {
         const auto list = personalities();
         personaAt_ = std::min(id - kPersona, int(list.size()) - 1);
@@ -565,6 +569,13 @@ void App::act(int id) {
             return;
         case kReject: return pairing_.reject();
         case kCompanionOut: return setCompanion(false);
+        case kQuickMute:
+            chipAt_ = now_, muted_ = !muted_;
+            return say(muted_ ? tr("Micrófono cerrado", "Microphone closed") : tr("Micrófono abierto", "Microphone open"));
+        case kQuickLess:
+        case kQuickMore: return chipAt_ = now_, changeSetting(2, id == kQuickMore ? 1 : -1);
+        case kQuickRoom: return chipAt_ = now_, nextRoom(1);
+        case kQuickSettings: return setCompanion(false), closeRoom(), go(Screen::Settings);
         case kHomeTalk: return handleButton(Button::X);
         case kHomeBefore: return choose(selected_ - 1);
         case kHomeNext: return choose(selected_ + 1);
@@ -810,6 +821,7 @@ void App::handleTouch(const Touch& t) {
 void App::updateSystem() {
     if (now_ - systemAt_ < 2) return;
     systemAt_ = now_;
+    if (const bool dock = platform::docked(); dock != docked_) docked_ = dock, pace_.reset();
     network_ = platform::network();
     if (network_.known && network_.up != wasUp_) {
         wasUp_ = network_.up;
@@ -825,7 +837,7 @@ void App::updateSystem() {
 
 // How many videos may play at once: what the user says, or fewer and fewer while the pictures do not keep up.
 int App::videosAtOnce() {
-    if (safe_ || config_.pace == Config::Pace::Saver) return 1;
+    if (safe_ || profile() == Config::Pace::Saver) return 1;
     if (config_.videos) return config_.videos;
     const bool slow = fps_ < 45 && screen_ == Screen::Rooms && !full_ && !intro_ && wizard_ < 0 && !suspended_;
     if (!slow) slowSince_ = -1;
@@ -1071,6 +1083,7 @@ bool App::frame(const Input& input) {
     microphone_.update();
     updateTalk();
     testMicrophone();
+    updateCamera(dt);
     updateDemo();
     updateCompanion(dt);
     if (config_.companion && !companionDone_ && !intro_ && wizard_ < 0 && now_ - introEndAt_ > 1 && now_ > 2) companionDone_ = true, safe_ ? void() : setCompanion(true);
@@ -1268,6 +1281,18 @@ Rect App::cardRect(int i) const { return {(float(i) - scroll_) * kStep, 0, 1280,
 
 // Behind everything, the chosen room: whole in Rooms, and through frosted glass in the other sections. While there is no
 // room to show, the northern lights.
+// The camera breathes: a slow walk that does not repeat itself, and a little towards the finger or towards whom speaks.
+void App::updateCamera(float dt) {
+    const bool on = config_.liveCamera && profile() != Config::Pace::Saver && !editing_ && screen_ != Screen::Avatar;
+    const double t = now_ * (asleep_ ? .5 : 1);
+    float x = on ? float(std::sin(t * .19) * .55 + std::sin(t * .071 + 1) * .45) : 0, y = on ? float(std::sin(t * .13 + 2) * .5) : 0;
+    if (on && touching_) x += (touchX_ - 640) / 640 * .9f, y += (touchY_ - 360) / 360 * .7f;
+    if (on && talking_ && output_.voice().speaking()) x *= .6f;
+    cameraX_ += (std::clamp(x, -1.2f, 1.2f) - cameraX_) * (1 - std::exp(-dt * 1.8f)), cameraY_ += (std::clamp(y, -1.f, 1.f) - cameraY_) * (1 - std::exp(-dt * 1.8f));
+    if (!on && std::fabs(cameraX_) < .002f && std::fabs(cameraY_) < .002f) cameraX_ = cameraY_ = 0;
+    for (auto& v : views_) v->setCamera(cameraX_, cameraY_);
+}
+
 void App::drawBackdrop() {
     canvas_.clear();
     const float home = screen_ == Screen::Rooms ? ease(float((now_ - screenAt_) / .45)) : 1 - ease(float((now_ - screenAt_) / .45)), in = config_.intro ? ease(float((now_ - introEndAt_) / kIntroOut)) : 1;
@@ -1276,7 +1301,7 @@ void App::drawBackdrop() {
         if (std::fabs(float(i) - scroll_) < .5f) ready = views_[size_t(i)]->visible();
     if (!ready || in < 1) sky_.draw(canvas_, skyTime_, .88f, screen_ == Screen::Rooms ? .18f : .42f, accent_);
     if (ready) {
-        canvas_.beginScene(quality(), config_.pace != Config::Pace::Saver);
+        canvas_.beginScene(quality(), profile() != Config::Pace::Saver);
         for (int i = 0; i < int(views_.size()); i++) {
             const Rect r = cardRect(i);
             if (r.x > -1280 && r.x < 1280 && views_[size_t(i)]->visible()) drawRoom(i, r, 0, 1, in);
@@ -1284,7 +1309,7 @@ void App::drawBackdrop() {
         canvas_.endScene();
         if (home < 1 && fullAt_ <= 0) {
             canvas_.frosted(.50f, 1 - home);
-            canvas_.fill({0, 0, 1280, 720}, accent_.alpha(.05f * (1 - home)), Color{.01f, .015f, .03f, (config_.pace == Config::Pace::Saver ? .82f : .42f) * (1 - home)});
+            canvas_.fill({0, 0, 1280, 720}, accent_.alpha(.05f * (1 - home)), Color{.01f, .015f, .03f, (profile() == Config::Pace::Saver ? .82f : .42f) * (1 - home)});
         }
     }
 }
@@ -1389,7 +1414,7 @@ void App::drawFull() {
     const float v = ease(fullAt_);
     const Rect r = ui::mix(cardRect(fullRoom_), cameraRect(), v);
     const float slide = ease(float((now_ - slideAt_) / kSlide));
-    canvas_.beginScene(quality(), config_.pace != Config::Pace::Saver);  // the letters and the controls stay at the screen's own pixels
+    canvas_.beginScene(quality(), profile() != Config::Pace::Saver);  // the letters and the controls stay at the screen's own pixels
     if (fullAt_ >= 1 && slideFrom_ >= 0 && slide < 1) {  // the next room pushes this one, which stays a little behind
         const float side = float(slideSide_);
         drawRoom(slideFrom_, {-side * 1280 * slide * .45f, 0, 1280, 720}, 0, 1 - .55f * slide, 1);
@@ -1576,6 +1601,9 @@ void App::drawSettings(float a) {
         {tr("Tono de la voz de Muse", "Tone of Muse's voice"), config_.voiceTone ? format("%+.0f", double(config_.voiceTone)) + (config_.voiceTone > 0 ? tr(" más aguda", " higher") : tr(" más grave", " lower")) : tr("El suyo", "Its own"), -1},
         {tr("Sensibilidad del micrófono", "Sensitivity of the microphone"), config_.micGain == 0 ? tr("Automática", "Automatic") : config_.micGain == 1 ? tr("Baja", "Low") : config_.micGain == 2 ? "Normal" : config_.micGain == 3 ? tr("Alta", "High") : tr("Muy alta", "Very high"), -1},
         {tr("Qué micrófono", "Which microphone"), config_.micName.empty() ? tr("El de la consola", "The console's choice") : config_.micName, -1},
+        {tr("Cámara viva", "Living camera"), yes(config_.liveCamera), -1},
+        {tr("Rendimiento en el dock", "Performance in the dock"), config_.paceDock == 0 ? tr("Como en portátil", "As handheld") : config_.paceDock == 1 ? tr("Automático (60 fps)", "Automatic (60 fps)") : config_.paceDock == 2 ? tr("Calidad", "Quality") : tr("Ahorro (30 fps)", "Saving (30 fps)"), -1},
+        {tr("Companion: bajar la luz de noche", "Companion: dim the screen at night"), yes(config_.nightDim), -1},
     };
     const int total = int(settingRows_.size()), at = int(std::find(settingRows_.begin(), settingRows_.end(), setting_) - settingRows_.begin());
     settingTop_ = std::clamp(settingTop_, std::max(0, at - kSettingRows + 1), std::min(at, std::max(0, total - kSettingRows)));

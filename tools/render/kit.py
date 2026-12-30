@@ -84,7 +84,16 @@ def area(where, look, w, h, color):
 def camera(where, look, lens, focus, stop):
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); S.collection.objects.link(cam); S.camera = cam; cam.location = where; cam.rotation_euler = (Vector(look) - Vector(where)).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens, cam.data.dof.use_dof, cam.data.dof.focus_distance, cam.data.dof.aperture_fstop = lens, True, focus, stop
+def depth():
+    """How far each thing is, for the camera of the program to move in the room: white is near. python ROOM.py OUT --depth"""
+    m = bpy.data.materials.new("depth"); m.use_nodes = True; n, l = m.node_tree.nodes, m.node_tree.links; n.clear()
+    cam, fit, emit, out = n.new("ShaderNodeCameraData"), n.new("ShaderNodeMapRange"), n.new("ShaderNodeEmission"), n.new("ShaderNodeOutputMaterial")
+    fit.inputs["From Min"].default_value, fit.inputs["From Max"].default_value, fit.inputs["To Min"].default_value, fit.inputs["To Max"].default_value = 3.0, 7.6, 1, .12
+    l.new(cam.outputs["View Z Depth"], fit.inputs["Value"]); l.new(fit.outputs["Result"], emit.inputs["Color"]); l.new(emit.outputs[0], out.inputs[0])
+    bpy.context.view_layer.material_override = m; S.camera.data.dof.use_dof = False; S.cycles.samples = 8; S.cycles.use_denoising = False; S.render.resolution_percentage = 25; S.render.resolution_x, S.render.resolution_y = 1920, 1080
+    S.view_settings.view_transform = "Raw"; S.view_settings.look = "None"; S.view_settings.exposure = 0; S.render.filepath = os.path.join(OUT, "depth-raw.png"); bpy.ops.render.render(write_still=True); print("DEPTH", flush=True); sys.exit(0)
 def shot(name, sky_color, sky_power, bulbs, paper, exposure):
+    if "--depth" in sys.argv: depth()
     sky.inputs[0].default_value, sky.inputs[1].default_value = (*sky_color, 1), sky_power
     for o, p in lamps: o.data.energy = p * bulbs
     glow.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = paper; S.view_settings.exposure = exposure
