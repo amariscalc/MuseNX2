@@ -1,0 +1,54 @@
+// MuseNX2 — SPDX-License-Identifier: MIT
+// Whatever comes from outside, broken in every way: packs, rooms, things, ZIP files, settings, pictures, and what the
+// network says. clang++ -fsanitize=fuzzer,address,undefined; see `make -f Makefile.host fuzz`.
+#include <sys/stat.h>
+
+#include <cstdio>
+#include <string>
+
+#include "avatar/pack.h"
+#include "avatar/rig.h"
+#include "core/config.h"
+#include "core/guard.h"
+#include "core/zip.h"
+#include "media/picture.h"
+#include "muse/envelope.h"
+#include "muse/voice_protocol.h"
+#include "rooms/room.h"
+
+using namespace mnx;
+static const std::string dir = "/tmp/musenx2-fuzz/";
+static void put(const std::string& name, const uint8_t* d, size_t n) {
+    if (FILE* f = std::fopen((dir + name).c_str(), "wb")) std::fwrite(d, 1, n, f), std::fclose(f);
+}
+extern "C" int LLVMFuzzerInitialize(int*, char***) {
+    for (const char* f : {"", "pack", "room", "out"}) ::mkdir((dir + f).c_str(), 0755);
+    put("pack/a.png", nullptr, 0);
+    return 0;
+}
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* d, size_t n) {
+    if (n < 1) return 0;
+    const int what = *d++ % 9;
+    n--;
+    std::string error;
+    switch (what) {
+        case 0: {
+            put("pack/manifest.json", d, n);
+            avatar::Pack p;
+            if (!avatar::loadPack(dir + "pack", p, error)) break;
+            avatar::Rig r(p);
+            avatar::Rig::Now now;
+            for (int i = 0; i < 6; i++) now.expression = i % 2 ? "happy" : "idle", now.mouth = i % 2 ? "aa" : "closed", now.gazeX = 1, r.update(.1f, now), r.hit(100);
+            break;
+        }
+        case 1: put("room/room.ini", d, n); { rooms::Room r; rooms::loadRoom(dir + "room", r, error); } break;
+        case 2: put("room/props.json", d, n); rooms::saveProps(dir + "room", rooms::loadProps(dir + "room")); break;
+        case 3: put("a.zip", d, n); { ZipLimits l; l.each = l.all = 1u << 20; unzip(dir + "a.zip", dir + "out", l, error); removeFolder(dir + "out"); ::mkdir((dir + "out").c_str(), 0755); } break;
+        case 4: put("c.ini", d, n); Config::load(dir + "c.ini").save(dir + "d.ini"); break;
+        case 5: put("p.png", d, n); { media::Picture p; if (n < 1 << 14) media::loadPicture(dir + "p.png", p, error); } break;
+        case 6: { muse::Frame f; muse::decodeResponse(muse::Bytes(d, d + n), f); muse::Assembler a; muse::Bytes out; for (size_t i = 0; i < n; i += 40) a.add(muse::Bytes(d + i, d + std::min(n, i + 40)), double(i), out); } break;
+        case 7: { muse::JsonSplitter s; std::vector<std::string> out; for (size_t i = 0; i < n; i += 7) if (!s.add(muse::Bytes(d + i, d + std::min(n, i + 7)), out)) break; } break;
+        case 8: { muse::VoiceProtocol p("c", "gadget-abcdef", ""); std::vector<muse::VoiceEvent> e; for (size_t i = 0; i < n; i += 33) if (!p.feed(d + i, std::min<size_t>(33, n - i), e, error)) break; } break;
+    }
+    return 0;
+}

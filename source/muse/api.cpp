@@ -79,12 +79,13 @@ int Api::wake(const std::string& root, const std::string& access, const std::str
 // 300 s, and that is written down before it is sent.
 Api::Refresh Api::refresh(Vault& vault, const std::string& node, const std::string& used) {
     Lock one(vault.refreshing());
-    Secrets s = vault.get();
+    const Secrets s = vault.get();
     if (!used.empty() && used != s.access) return Refresh::Ok;  // another thread has just done it
     const double now = double(std::time(nullptr));
     if (now < s.refreshHold) return Refresh::Uncertain;
-    s.refreshHold = now + 300;
-    if (!vault.put(s)) return Refresh::Failed;
+    // It takes seconds: meanwhile the owner may forget the pairing, or pair again. Then what comes back is of nobody.
+    auto mine = [&](Secrets& v) { return v.refresh == s.refresh && !v.refresh.empty(); };
+    if (!vault.change([&](Secrets& v) { return mine(v) && (v.refreshHold = now + 300, true); })) return Refresh::Failed;
     Json body = newObject();
     cJSON_AddStringToObject(body.get(), "device_id", node.c_str());
     if (!s.sdkToken.empty()) cJSON_AddStringToObject(body.get(), "sdk_token", s.sdkToken.c_str());
@@ -102,16 +103,16 @@ Api::Refresh Api::refresh(Vault& vault, const std::string& node, const std::stri
         if (!cJSON_IsObject(p)) p = j.get();
         const std::string access = str(p, "access_token"), next = str(p, "refresh_token");
         if (!access.empty() && !next.empty()) {
-            s.access = access;
-            s.refresh = next;
-            s.savedAt = now;
-            s.refreshHold = 0;
-            return vault.put(s) ? Refresh::Ok : Refresh::Failed;
+            const bool kept = vault.change([&](Secrets& v) {
+                if (!mine(v)) return false;
+                v.access = access, v.refresh = next, v.savedAt = now, v.refreshHold = 0;
+                return true;
+            });
+            return kept ? Refresh::Ok : Refresh::Failed;
         }
     }
     if (!untouched) return Refresh::Uncertain;
-    s.refreshHold = 0;
-    vault.put(s);
+    vault.change([&](Secrets& v) { return mine(v) && (v.refreshHold = 0, true); });
     return sent == net::HttpResult::Ok && r.status == 401 ? Refresh::Refused : Refresh::Failed;
 }
 }  // namespace mnx::muse

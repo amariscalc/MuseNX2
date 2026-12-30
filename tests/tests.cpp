@@ -290,6 +290,12 @@ static void guard() {
     { Guard g; g.begin(f, log, "1"); CHECK(!g.safe()); g.step("x"); } { Guard g; g.begin(f, log, "1"); g.step("x"); } { Guard g; g.begin(f, log, "2"); CHECK(!g.safe()); }  // another version has its own chances
     writeText(f + "start.txt", "\xff\xfe junk \n\n\n\n\n\n-7"); { Guard g; g.begin(f, log, "1"); CHECK(!g.safe()); g.end(); } writeText(f + "start.txt", ""); { Guard g; g.begin(f, log, "1"); CHECK(!g.safe() && !g.crashed()); g.end(); } removeFolder(platform::dataPath("guard"));
 }
+static void audit() {  // what the review of 0.6.0 found
+    { audio::Output o; std::string e; o.open(e); SystemClock c; for (int i = 0; i < 12; i++) { auto p = std::make_unique<media::Player>(platform::assetPath("rooms/1-aurora-loft/loop.mp4"), c); p->play(); o.setRoom(p.get()); SDL_Delay(15); p.reset(); SDL_Delay(5); } CHECK(true); }  // its sound is being read while it goes: ASan and TSan look at it
+    const std::string f = platform::dataPath("audit.bin"); std::remove(f.c_str()); std::remove((f + ".new").c_str()); std::string node; { muse::Vault v(f); node = v.nodeId(); muse::Secrets s; s.access = "A", s.refresh = "R", s.bridgeCode = "ABCDEFGHJKMNP234"; CHECK(v.put(s)); }
+    std::rename(f.c_str(), (f + ".new").c_str()); { muse::Vault v(f); CHECK(v.nodeId() == node && v.get().access == "A"); }  // cut between deleting and naming
+    { muse::Vault v(f); const muse::Secrets before = v.get(); v.erase(); CHECK(!v.change([&](muse::Secrets& s) { return s.refresh == before.refresh && (s.access = "NEW", true); }) && !v.has() && v.get().bridgeCode == "ABCDEFGHJKMNP234"); } std::remove(f.c_str());
+}
 static void companion() {
     SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888); SDL_Renderer* r = SDL_CreateSoftwareRenderer(target); using B = ui::Button; { Config c = Config::load(platform::dataPath("config.ini")); c.intro = false; c.setupDone = true; c.avatar = "candela"; c.demo = false; c.save(platform::dataPath("config.ini")); }
     { SystemClock c; ui::App a(r, c, nullptr, nullptr); auto run = [&](double s) { for (double e = c.now() + s; c.now() < e;) a.frame({}); }; auto press = [&](B b) { ui::Input i; i.pressed.push_back(b); a.frame(i); }; auto tap = [&](float x, float y) { ui::Input i; i.touches = {{ui::Touch::Kind::Down, x, y}, {ui::Touch::Kind::Up, x, y}}; a.frame(i); };
@@ -303,6 +309,6 @@ static void companion() {
 }
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO); platform::init();
-    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); companion(); SDL_Quit();
+    machine(); buffers(); settings(); session(); messages(); vault(); voice(); jitter(); echo(); protocol(); museRooms(); zips(); mattes(); packs(); ambience(); cycles(); player(); application(); rig(); things(); editor(); guard(); audit(); companion(); SDL_Quit();
     std::printf("%d checks, %d failed\n", checks, failed); return failed != 0;
 }

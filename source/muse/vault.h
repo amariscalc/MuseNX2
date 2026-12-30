@@ -1,6 +1,7 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
 #include <array>
+#include <functional>
 #include <string>
 
 #include "core/sync.h"
@@ -25,6 +26,9 @@ public:
     explicit Vault(std::string path);
     Secrets get() const;
     bool put(const Secrets& secrets);
+    // Changes something of what there is NOW. With get() and put(), what another thread did in between would be lost.
+    // `f` gives false to leave it as it is, and then so does this.
+    bool change(const std::function<bool(Secrets&)>& f);
     std::array<uint8_t, 6> address();  // this gadget's identity: random, local, made once
     std::string nodeId();
     const Mutex& refreshing() const { return refreshing_; }  // held while a token is refreshed: the link and a call share it

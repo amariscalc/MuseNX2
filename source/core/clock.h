@@ -1,5 +1,6 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
+#include <atomic>
 #include <SDL2/SDL.h>
 
 namespace mnx {
@@ -20,9 +21,9 @@ public:
 class ManualClock final : public Clock {
 public:
     double now() const override { return time_; }
-    void advance(double seconds) { time_ += seconds; }
+    void advance(double seconds) { time_ = time_ + seconds; }
 
 private:
-    double time_ = 0;
+    std::atomic<double> time_{0};
 };
 }  // namespace mnx

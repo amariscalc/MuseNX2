@@ -129,9 +129,7 @@ void App::enterBridgeCode() {
     std::string typed, code;
     if (!platform::askText(tr("Código del puente", "Bridge code"), 24, typed)) return say(tr("No se ha cambiado", "Nothing changed"));
     if (!typed.empty() && !muse::cleanCode(typed, code)) return say(tr("Son 16 letras y números, sin 0, 1, I ni O", "It is 16 letters and digits, with no 0, 1, I or O"));
-    muse::Secrets s = vault_.get();
-    s.bridgeCode = code;
-    if (!vault_.put(s)) return say(tr("No se ha podido guardar", "It could not be saved"));
+    if (!vault_.change([&](muse::Secrets& s) { return s.bridgeCode = code, true; })) return say(tr("No se ha podido guardar", "It could not be saved"));
     say(code.empty() ? tr("Código borrado", "Code deleted") : tr("Puente guardado: se encontrarán solos", "Bridge saved: they will find each other"));
     if (pairing_.state() != Pair::Closed) pairing_.close(), act(kPair);  // with the new code
 }

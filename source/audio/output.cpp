@@ -44,10 +44,11 @@ void Output::setRoom(media::Player* player, float gain) {
     Lock lock(mutex_);
     roomTarget_ = std::clamp(gain, 0.f, 1.f);
     if (room_ == player) return;
-    if (room_) room_->setAudible(false);
+    if (room_) room_->setAudible(false), room_->leaving = nullptr;
     room_ = player;
     roomGain_ = 0;
-    if (room_) room_->setAudible(true);
+    // The sound's thread reads it with this mutex: once this returns, it no longer does.
+    if (room_) room_->setAudible(true), room_->leaving = [this] { setRoom(nullptr); };
 }
 
 void Output::setVolume(float volume) {

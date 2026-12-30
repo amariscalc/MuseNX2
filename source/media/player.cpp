@@ -21,6 +21,7 @@ Player::Player(std::string path, const Clock& clock, Clip::DecoderFactory hardwa
 }
 
 Player::~Player() {
+    if (auto tell = std::move(leaving)) tell();
     {
         Lock lock(mutex_);
         stop_ = true;

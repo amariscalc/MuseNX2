@@ -1,5 +1,6 @@
 // MuseNX2 — SPDX-License-Identifier: MIT
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -52,6 +53,7 @@ public:
 
     // Only a room that is heard decodes its sound.
     void setAudible(bool on);
+    std::function<void()> leaving;  // whoever reads its sound from another thread sets it, to let go before it is gone
     // From the audio thread: 48 kHz stereo that belongs to this moment plus `latency`. Returns the frames that had sound.
     size_t readAudio(int16_t* out, size_t frames, double latency);
 

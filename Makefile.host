@@ -28,6 +28,14 @@ interop: $(OUT)/link-probe
 test: $(OUT)/tests
 	rm -rf $(OUT)/data
 	MUSENX2_DATA=$(OUT)/data $(OUT)/run-tests
+# Needs clang: broken files and messages, for as long as FUZZ says (seconds).
+FUZZ ?= 120
+fuzz:
+	$(MAKE) -f Makefile.host OUT=build/fuzz CXX=clang++ CC=clang OPT="-O1 -g1 -fsanitize=fuzzer-no-link,address,undefined" build/fuzz/fuzz
+	python3 tools/fuzz_seeds.py build/fuzz/seeds
+	ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 build/fuzz/fuzz -max_total_time=$(FUZZ) -max_len=20000 -rss_limit_mb=3000 build/fuzz/seeds
+build/fuzz/fuzz: build/fuzz/tests/fuzz.cpp.o $(LIB)
+	$(CXX) $(OPT) -fsanitize=fuzzer $^ $(LIBS) -o $@
 $(OUT)/%.cpp.o: %.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -c $< -o $@
@@ -36,4 +44,4 @@ $(OUT)/%.c.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -c $< -o $@
 $(LIB): Makefile.host
 -include $(shell find $(OUT) -name '*.d' 2>/dev/null)
-.PHONY: all test interop
+.PHONY: all test interop fuzz

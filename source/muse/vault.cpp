@@ -55,6 +55,9 @@ Vault::Vault(std::string path) : path_(std::move(path)) {
 }
 
 bool Vault::load() {
+    // The console's card does not replace a file: a cut between deleting the old one and naming the new one leaves this.
+    if (FILE* whole = std::fopen(path_.c_str(), "rb")) std::fclose(whole);
+    else std::rename((path_ + ".new").c_str(), path_.c_str());
     FILE* f = std::fopen(path_.c_str(), "rb");
     if (!f) return false;
     Bytes file(65536), plain;
@@ -125,6 +128,13 @@ Secrets Vault::get() const {
     Lock lock(mutex_);
     return secrets_;
 }
+bool Vault::change(const std::function<bool(Secrets&)>& f) {
+    Lock lock(mutex_);
+    const Secrets old = secrets_;
+    if (f(secrets_) && save()) return true;
+    secrets_ = old;
+    return false;
+}
 bool Vault::put(const Secrets& s) {
     Lock lock(mutex_);
     const Secrets old = secrets_;
@@ -143,24 +153,28 @@ std::string Vault::nodeId() {
 }
 
 bool Vault::replace(const Credentials& c) {
-    Secrets s = get();
-    s.access = c.accessToken;
-    s.refresh = c.refreshToken;
-    s.proofKey = c.proofKey;
-    s.flags = c.flags;
-    s.apiUrl = c.apiUrl;
-    s.noiseHost = c.noiseHost;
-    s.vmId = c.vmId;
-    s.savedAt = double(std::time(nullptr));
-    s.refreshHold = 0;
-    return put(s);
+    return change([&](Secrets& s) {
+        s.access = c.accessToken;
+        s.refresh = c.refreshToken;
+        s.proofKey = c.proofKey;
+        s.flags = c.flags;
+        s.apiUrl = c.apiUrl;
+        s.noiseHost = c.noiseHost;
+        s.vmId = c.vmId;
+        s.savedAt = double(std::time(nullptr));
+        s.refreshHold = 0;
+        return true;
+    });
 }
 
 bool Vault::erase() {
-    Secrets s;
-    s.sdkToken = get().sdkToken;
-    s.bridgeCode = get().bridgeCode;
-    return put(s);
+    return change([](Secrets& s) {
+        Secrets kept;
+        kept.sdkToken = s.sdkToken;
+        kept.bridgeCode = s.bridgeCode;
+        s = kept;
+        return true;
+    });
 }
 
 bool Vault::validSdkToken(const std::string& t) {
@@ -173,9 +187,7 @@ bool Vault::validSdkToken(const std::string& t) {
 
 bool Vault::setSdkToken(const std::string& token) {
     if (!validSdkToken(token)) return false;
-    Secrets s = get();
-    s.sdkToken = token;
-    return put(s);
+    return change([&](Secrets& s) { return s.sdkToken = token, true; });
 }
 
 bool Vault::importSdkToken(const std::string& path, bool& found) {
