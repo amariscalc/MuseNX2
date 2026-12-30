@@ -423,7 +423,7 @@ static void speaking() {
     // The mouth is that of what is heard, not of what has just been mixed.
     audio::Voice v; const std::vector<int16_t> loud = tone(4800, 400, 24000, 12000); v.push(loud.data(), 4800); v.finish(); std::vector<int16_t> out(2048); v.mix(out.data(), 1024); CHECK(v.mouth().level > .3f && v.mouthHeard(.2).level == 0); v.mix(out.data(), 1024); v.mix(out.data(), 1024); CHECK(v.mouthHeard(.03).level > .3f);
     audio::Lips l; audio::Mouth m{.12f, .10f, .03f, .01f}, o; for (int i = 0; i < 30; i++) o = l.follow(m, 1 / 60.f); CHECK(o.level > .5f && o.low > o.mid && o.mid > o.high); m = {.02f, .02f, 0, 0}; for (int i = 0; i < 4; i++) o = l.follow(m, 1 / 60.f); CHECK(o.level < .2f); for (int i = 0; i < 60; i++) o = l.follow({}, 1 / 60.f); CHECK(o.level == 0);
-    using avatar::moodOf; CHECK(moodOf("¡Hola, Alberto!") == "wave" && moodOf("Lo siento mucho.") == "sad" && moodOf("Jajaja, qué bueno.") == "happy" && moodOf("Son las tres y cuarto.").empty() && moodOf("Wow, I didn't expect that.") == "surprised" && moodOf("Déjame pensar.") == "thinking" && moodOf("I'm sorry to hear that!") == "sad" && moodOf("").empty() && moodOf("El hotel tiene bar.").empty());
+    using avatar::moodOf; CHECK(moodOf("¡Hola, amigo!") == "wave" && moodOf("Lo siento mucho.") == "sad" && moodOf("Jajaja, qué bueno.") == "happy" && moodOf("Son las tres y cuarto.").empty() && moodOf("Wow, I didn't expect that.") == "surprised" && moodOf("Déjame pensar.") == "thinking" && moodOf("I'm sorry to hear that!") == "sad" && moodOf("").empty() && moodOf("El hotel tiene bar.").empty());
 }
 static void pace() {
     Pace p; auto go = [&](double s, double ms, double work) { for (double t = 0; t < s; t += ms / 1000) p.frame(ms / 1000, work / 1000); };

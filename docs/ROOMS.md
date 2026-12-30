@@ -1,5 +1,7 @@
 # Rooms and the editor
 
+Those of three dimensions have their own page: [WORLDS.md](WORLDS.md).
+
 ## The editor
 
 Library › X on a room. A room of MuseNX2's is not changed: a new one leans on it. **Plain Room** is a wall and a floor in the colour that you choose, to begin from nothing.

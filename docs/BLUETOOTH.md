@@ -1,6 +1,6 @@
 # Pairing: who can lend the Bluetooth
 
-Muse Link setup is the only way that Meta's SDK documents to pair a gadget (read again on 2026-12-30, up to commit `78ae4c3`): a Bluetooth LE **peripheral** that announces itself as `MuseGadget…`, takes writes in one characteristic and answers with **notifications** in another. There is no pairing by QR, by Wi-Fi, by USB or by a code typed in the app. It is needed **once**: after it, everything goes over Wi-Fi.
+Muse Link setup is the only way that Meta's SDK documents to pair a gadget (read again on 2026-12-30, up to commit `3c2802e`): a Bluetooth LE **peripheral** that announces itself as `MuseGadget…`, takes writes in one characteristic and answers with **notifications** in another. There is no pairing by QR, by Wi-Fi, by USB or by a code typed in the app. It is needed **once**: after it, everything goes over Wi-Fi.
 
 | Who announces | Needs | State |
 | --- | --- | --- |

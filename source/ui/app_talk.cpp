@@ -276,13 +276,16 @@ void App::drawCaption(float low) {
     const std::string shown = caption_.substr(0, cut);
     const float show = ease(float((4.5 - (now_ - captionAt_)) / .5));
     if (show <= 0) return;
-    if (shown != wrapped_) wrapped_ = shown, captionLines_ = wrap(shown, Font::Bold, 23, 860);
+    // Beside the chat or the desk, in what they leave.
+    const float side = ease(std::max(chatAt_, deskAt_)), cx = 640 - 262 * side;
+    const std::string key = (side > .5f ? "|" : "") + shown;
+    if (key != wrapped_) wrapped_ = key, captionLines_ = wrap(shown, Font::Bold, 23, side > .5f ? 640.f : 860.f);
     const size_t n = std::min<size_t>(captionLines_.size(), 3), from = captionLines_.size() - n;
     float w = 0;
     for (size_t k = 0; k < n; k++) w = std::max(w, canvas_.textWidth(captionLines_[from + k], Font::Bold, 23));
     const float h = float(n) * 32 + 22, y = low - h;
-    canvas_.round({640 - w / 2 - 26, y, w + 52, h}, 22, Color{.02f, .04f, .08f, .68f * show}, Color{.02f, .04f, .08f, .68f * show});
-    for (size_t k = 0; k < n; k++) canvas_.text(640, y + 27 + float(k) * 32, captionLines_[from + k], Font::Bold, 23, kWhite.alpha(show), Align::Center, 870);
+    canvas_.round({cx - w / 2 - 26, y, w + 52, h}, 22, Color{.02f, .04f, .08f, .68f * show}, Color{.02f, .04f, .08f, .68f * show});
+    for (size_t k = 0; k < n; k++) canvas_.text(cx, y + 27 + float(k) * 32, captionLines_[from + k], Font::Bold, 23, kWhite.alpha(show), Align::Center, 870);
 }
 
 void App::drawTalk(float hud) {

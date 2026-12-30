@@ -85,7 +85,7 @@ class Muse:
                     self.follows[f.stream_id] = json.loads(f.value.body).get("session_id", ""); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200)))
                     await out(env.ServiceFrame.body_chunk(f.stream_id, env.BodyChunk(b'{"type":"event","event":"approvals.snapshot","payload":{"x":"' + b"y" * 17000 + b'"}}\n')))
                 elif f.value.path.startswith("/chat/history") and self.talker:
-                    self.pasts.append(f.value.path); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"chat_events": [{"event_name": "message.user", "role": "user", "message_id": "old-1", "display_text": "Good morning!"}, {"event_name": "message.assistant", "role": "assistant", "message_id": "assistant-msg-old-2", "display_text": "Good morning, Alberto. \u00bfUn caf\u00e9?"}]}}).encode(), end_body=True)))
+                    self.pasts.append(f.value.path); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=json.dumps({"ok": True, "result": {"chat_events": [{"event_name": "message.user", "role": "user", "message_id": "old-1", "display_text": "Good morning!"}, {"event_name": "message.assistant", "role": "assistant", "message_id": "assistant-msg-old-2", "display_text": "Good morning, friend. \u00bfUn caf\u00e9?"}]}}).encode(), end_body=True)))
                 elif f.kind == "request" and f.value.path == "/chat/stream": self.chats.append(json.loads(f.value.body)); await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b"ok", end_body=True)))
                 elif f.value.path == "/api/gadget/control": stream = f.stream_id; await out(env.ServiceFrame.response(stream, env.ApplicationResponse(200)))
                 else: await out(env.ServiceFrame.response(f.stream_id, env.ApplicationResponse(200, body=b'{"result":{"muse_name":"Jolly"}}', end_body=True)))
@@ -235,7 +235,7 @@ async def writing():
     for w in wrong: print("   ", w)
     m = Talker()
     async with serve(m.ws, "127.0.0.1", 0, ssl=GOOD, process_request=m.http, compression=None) as s: out, err = await probe("writing", TMP / "ca.pem", s.sockets[0].getsockname()[1], 60)
-    check("chat: what was said before is there", value(out, "history") == "1 Good morning, Alberto. \u00bfUn caf\u00e9?" and m.pasts and m.pasts[0] == "/chat/history?limit=20")
+    check("chat: what was said before is there", value(out, "history") == "1 Good morning, friend. \u00bfUn caf\u00e9?" and m.pasts and m.pasts[0] == "/chat/history?limit=20")
     check("chat: it goes as the SDK's client sends it", bool(m.chats) and m.chats[0] == {"message": "What is the weather like on Mars?", "output_modality": "text", "device_id": m.chats[0]["device_id"]} and m.chats[0]["device_id"].startswith("gadget-"))
     check("chat: the character thinks, the reply comes in pieces, once, and it rests", value(out, "thinks") == "1" and value(out, "answer").startswith("1 On Mars it is about -60 \u00b0C") and value(out, "count") == "4" and value(out, "rests") == "1")
     check("chat: one that is refused or cut is not sent again by itself", value(out, "refused") == "1" and value(out, "lost") == "1" and value(out, "back") == "1" and sum(c["message"].startswith(("refuse", "cut")) for c in m.chats) == 2)

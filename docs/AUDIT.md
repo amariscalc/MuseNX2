@@ -2,6 +2,18 @@
 
 Done by the project itself, with tools and by reading. It is not an external audit, and none of it was done on a console.
 
+## 0.9.0
+
+Found by the new tests, before anybody had it:
+
+| | What | Now |
+| --- | --- | --- |
+| Medium | An alarm that rang out of the full screen could neither be seen nor stopped | It is over any screen, and any button stops it |
+| Low | A place that something of its owner's had closed in was still chosen by the character | What cannot be reached is not asked for |
+| Low | The creator lost what was not saved if the console went off | A draft every four seconds |
+
+What this version opens, and how it is closed: a room, a thing or a character that somebody else made is read with limits on its size, on its points and on its names (`world.cpp`, `gltf.cpp`), and all of those readers are in the fuzzer. A `.gltf` cannot name a file out of its folder. The chat is kept encrypted.
+
 ## 0.8.0
 
 | | What | Since | Now |

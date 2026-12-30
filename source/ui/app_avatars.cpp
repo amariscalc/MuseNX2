@@ -573,7 +573,7 @@ void App::drawAvatars(float a) {
         const std::string about = at >= 0 ? tr(cast_.packs[size_t(at)].textEs.c_str(), cast_.packs[size_t(at)].textEn.c_str()) : castOrder_[size_t(castAt_)] == "muse" ? vault_.has() ? tr("De tu cuenta: ", "From your account: ") + avatarSync_.state() : tr("Se descarga de tu cuenta al emparejar", "It comes from your account when you pair") : "";
         canvas_.text(panel.x + 24, panel.y + 448, about, Font::Regular, 16, kMuted.alpha(a), Align::Left, 576);
         button({panel.x + 18, panel.y + 472, 236, 46}, onlyHere_ ? tr("Solo esta habitación", "This room only") : tr("Todas las habitaciones", "Every room"), kScope, false, a);
-        button({panel.x + 264, panel.y + 472, 164, 46}, tr("Importar ZIP", "Bring in a ZIP"), kImport, false, a);
+        button({panel.x + 264, panel.y + 472, 164, 46}, tr("Importar", "Bring in"), kImport, false, a);
         const bool account = castOrder_[size_t(castAt_)] == "muse" && vault_.has();  // the account's look is not taken out: it is asked for again
         button({panel.x + 438, panel.y + 472, 168, 46}, account ? tr("Actualizar", "Update") : tr("Exportar", "Take out"), account ? kRefresh : kExport, false, a);
         return drawHints({{"A", tr("Elegir", "Choose")}, {"X", tr("Dónde", "Where")}, {"Y", tr("Página", "Page")}, {"−", tr("Importar", "Bring in")}, {"B", tr("Habitaciones", "Rooms")}}, a);

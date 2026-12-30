@@ -14,7 +14,7 @@ LIBS := -L$(DEPS)/lib -L$(PORTLIBS_SWITCH2)/lib -L$(LIBNX)/lib -Wl,--start-group
 .DEFAULT_GOAL := all
 all: MuseNX2.nro
 MuseNX2.nro: $(OUT)/MuseNX2.elf $(OUT)/MuseNX2.nacp assets/icons/icon.jpg
-	rm -rf $(OUT)/romfs && mkdir -p $(OUT)/romfs && cp -r assets/rooms assets/avatars assets/fonts assets/certs $(OUT)/romfs/
+	rm -rf $(OUT)/romfs && mkdir -p $(OUT)/romfs && cp -r $(filter-out assets/icons,$(wildcard assets/*)) $(OUT)/romfs/
 	elf2nro $< $@ --nacp=$(OUT)/MuseNX2.nacp --icon=assets/icons/icon.jpg --romfsdir=$(OUT)/romfs
 $(OUT)/MuseNX2.nacp: VERSION
 	nacptool --create "MuseNX2" "amariscalc" "$(VERSION)" $@
