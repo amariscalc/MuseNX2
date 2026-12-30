@@ -20,7 +20,7 @@ const char kGuide[] =
     "avatar in it changes with the state of the conversation.\n\n## What you can do\n\n- `rooms.list`: the rooms, and which one is chosen.\n"
     "- `rooms.show`: shows one at full screen, by its `id`.\n- `rooms.home`: goes back to the list of rooms.\n"
     "- `device.status`: version, room, network and battery.\n- `scene.brief`, then `display.set_scene` and `scene.add_action`: make a scene of your own "
-    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n- `avatar.list`, `avatar.choose`: the characters that it has.\n- `avatar.react`: the character shows happy, surprised, sad or wave for a moment. Use it now and then, when it fits what you say.\n\n## Voice\n\nIts owner starts and ends a "
+    "for this screen, and one loop for each state of a conversation.\n- `scene.action`: play a saved action once.\n- `avatar.list`, `avatar.choose`: the characters that it has.\n- `room.things`, `room.touch`: what its owner has put in the room, and to touch it, as a lamp.\n- `avatar.react`: the character shows happy, surprised, sad or wave for a moment. Use it now and then, when it fits what you say.\n\n## Voice\n\nIts owner starts and ends a "
     "voice conversation with a button. You cannot start one, and the microphone is only open during it.\n\n## Limits\n\nIt has no camera, and it only answers while "
     "the application is open.\n";
 }  // namespace
@@ -97,6 +97,36 @@ void App::addCommands() {
         if (battery_ >= 0) cJSON_AddNumberToObject(out, "battery_percent", battery_);
         cJSON_AddBoolToObject(out, "in_conversation", talking_);
         return std::string();
+    });
+    // Muse and the things of the room, as a finger would touch them: only what its owner has put, and only what they do.
+    commands_.add("room.things", "The things that its owner has put in the room that shows, and what each one does when it is touched.", "{}", [this](const cJSON*, cJSON* out) {
+        cJSON* list = cJSON_AddArrayToObject(out, "things");
+        if (views_.empty()) return std::string();
+        const std::vector<rooms::Prop>& all = views_[size_t(full_ ? fullRoom_ : selected_)]->props().props();
+        for (size_t i = 0; i < all.size(); i++) {
+            cJSON* one = cJSON_CreateObject();
+            cJSON_AddNumberToObject(one, "number", double(i + 1));
+            cJSON_AddStringToObject(one, "kind", all[i].kind.c_str());
+            cJSON_AddStringToObject(one, "touch", all[i].touch.c_str());
+            cJSON_AddItemToArray(list, one);
+        }
+        return std::string();
+    });
+    commands_.add("room.touch", "Touches one of the things of the room: a lamp is lit or put out, a clock turns, and so on.", "{\"thing\":{\"type\":\"string\",\"description\":\"Its number, or its kind, from room.things.\"}}", [this](const cJSON* p, cJSON* out) {
+        const cJSON* v = cJSON_GetObjectItemCaseSensitive(p, "thing");
+        const std::string which = cJSON_IsNumber(v) ? std::to_string(v->valueint) : str(p, "thing");
+        if (views_.empty() || editing_) return std::string("the owner is busy with the rooms");
+        PropsView& things = views_[size_t(full_ ? fullRoom_ : selected_)]->props();
+        for (size_t i = 0; i < things.props().size(); i++) {
+            const rooms::Prop& q = things.props()[i];
+            if ((which != std::to_string(i + 1) && which != q.kind) || q.touch == "none") continue;
+            const std::string did = things.touch(int(i));
+            if (did == "wave") express("wave");
+            if (AvatarView* c = castView(characterOf(full_ ? fullRoom_ : selected_))) c->lookAt((q.x - .5f) * 1.6f, (q.y - .5f) * 1.2f, 1.6);
+            cJSON_AddStringToObject(out, "touched", q.kind.c_str());
+            return std::string();
+        }
+        return std::string("nothing there answers to a touch");
     });
     addSceneCommands();
     addAvatarCommands();
@@ -382,7 +412,7 @@ void App::drawMuse(float a) {
         bool done, now;
         std::string title, text, more;
     };
-    const Step steps[] = {
+    const Step shown[] = {
         {token, !token, "SDK token", tr("Créalo en gadgets.muse.ai › Account › SDK tokens.", "Create it at gadgets.muse.ai › Account › SDK tokens."),
          tr("O deja sdk_token.txt en /switch/MuseNX2/: se guarda cifrado y se borra.", "Or leave sdk_token.txt in /switch/MuseNX2/: it is kept encrypted and deleted.")},
         {bridge || paired, token && !paired && !bridge, pairing_.canNative() && config_.radio != Config::Radio::Bridge ? tr("Bluetooth: la consola o un puente", "Bluetooth: the console or a bridge") : tr("Puente Bluetooth", "Bluetooth bridge"),
@@ -394,6 +424,22 @@ void App::drawMuse(float a) {
          tr("Settings › Devices, con «Allow community devices» activado.", "Settings › Devices, with “Allow community devices” on."),
          busy ? tr("Elige ", "Choose ") + pairing_.name() : ""},
     };
+    // Which bridge, and its steps one by one: the second card is turned with X or a finger.
+    struct Way {
+        const char *es, *en, *stepEs, *stepEn, *moreEs, *moreEn;
+    };
+    static const Way ways[] = {
+        {"Otro móvil o tableta Android", "Another Android phone or tablet", "1. Instala MuseNX2-Bridge en otro (no el de la app Muse).  2. Ábrelo.", "1. Install MuseNX2-Bridge (not where the Muse app is).  2. Open it.", "3. Escribe aquí su código.  4. Toca Start allí y Emparejar aquí.", "3. Type its code here.  4. Touch Start there and Pair here."},
+        {"Un Mac", "A Mac", "1. En Terminal, con el código del proyecto: python3 tools/mac_bridge.py", "1. In Terminal, with the project's code: python3 tools/mac_bridge.py", "2. Escribe aquí el código que muestra.  3. Emparejar.", "2. Type here the code that it shows.  3. Pair."},
+        {"Un Linux con Bluetooth LE", "A Linux with Bluetooth LE", "1. Con el código del proyecto: sudo python3 tools/ble_bridge.py", "1. With the project's code: sudo python3 tools/ble_bridge.py", "2. Escribe aquí el código que muestra.  3. Emparejar.", "2. Type here the code that it shows.  3. Pair."},
+        {"Una placa ESP32-S3", "An ESP32-S3 board", "1. Grábala con flash-bridge.  2. Únete a su Wi-Fi y abre http://192.168.4.1", "1. Write it with flash-bridge.  2. Join its Wi-Fi and open http://192.168.4.1", "3. Escribe aquí su código y elige Emparejar. Después no hace falta la placa.", "3. Type its code here and choose Pair. The board is not needed afterwards."},
+    };
+    Step steps[] = {shown[0], shown[1], shown[2]};
+    if (way_ >= 0 && !busy && !paired) {
+        const Way& w = ways[way_];
+        steps[1].title = std::string(tr(w.es, w.en)) + "  ·  " + std::to_string(way_ + 1) + "/" + std::to_string(std::size(ways));
+        steps[1].text = tr(w.stepEs, w.stepEn), steps[1].more = tr(w.moreEs, w.moreEn);
+    }
     canvas_.text(right.x + 30, right.y + 40, tr("Conectar con Muse", "Connect to Muse"), Font::Bold, 23, kWhite.alpha(a));
     float y = right.y + 74;
     for (int i = 0; i < 3; i++) {
@@ -401,6 +447,7 @@ void App::drawMuse(float a) {
         const Rect r{right.x + 18, y, right.w - 36, 122};
         canvas_.round(r, 20, Color{1, 1, 1, (s.now ? .11f : .045f) * a}, Color{1, 1, 1, (s.now ? .08f : .045f) * a});
         if (s.now) canvas_.outline(r, 20, 1.6f, accent_.alpha(.8f * a));
+        if (i == 1 && !busy && !paired) taps_.push_back({r, kWays});
         const Color tone = s.done ? kMint : s.now ? accent_ : Color{.40f, .46f, .56f, 1};
         canvas_.ellipse(r.x + 38, r.y + 36, 17, 17, tone.alpha(a), tone.alpha(a));
         if (s.done) canvas_.stroke({{r.x + 30, r.y + 36}, {r.x + 36, r.y + 42}, {r.x + 47, r.y + 30}}, 3, Color{.03f, .07f, .12f, a}, Color{.03f, .07f, .12f, a});
@@ -416,7 +463,8 @@ void App::drawMuse(float a) {
     if (!pairing_.detail().empty() && pairing_.detail() != "code") line += "  (" + pairing_.detail() + ")";
     canvas_.text(right.x + 30, right.y + 500, line, Font::Bold, 18, (busy ? accent_ : kMuted).alpha(a), Align::Left, right.w - 60);
     if (!link.step.empty()) canvas_.text(right.x + 30, right.y + 527, link.step, Font::Regular, 15, kMuted.alpha(a), Align::Left, right.w - 60);
-    drawHints({{"A", tr("Elegir", "Choose")}, {"B", tr("Habitaciones", "Rooms")}, {"L R", tr("Secciones", "Sections")}}, a);
+    if (!busy && !paired) drawHints({{"A", tr("Elegir", "Choose")}, {"X", tr("Qué puente y cómo", "Which bridge, and how")}, {"B", tr("Habitaciones", "Rooms")}}, a);
+    else drawHints({{"A", tr("Elegir", "Choose")}, {"B", tr("Habitaciones", "Rooms")}, {"L R", tr("Secciones", "Sections")}}, a);
 }
 
 // Paired, what matters is how far the link comes: each phase, the one where it is, and what was said there.

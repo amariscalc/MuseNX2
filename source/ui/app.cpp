@@ -33,7 +33,7 @@ constexpr float kDragStart = 14;
 constexpr float kRoomSound = .45f;  // the chosen room, seen as a card; whole at full screen
 constexpr int kDiagRows = 10, kSettingRows = 7;
 // The settings, by groups; the numbers are changeSetting()'s.
-const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24}};
+const std::vector<int> kGroupRows[] = {{0, 1, 2, 3, 14, 28, 20, 9}, {4, 30, 31, 29, 25, 5, 26, 6, 15, 22, 34, 21, 17, 18}, {27, 33, 32, 10, 12, 11, 19, 7, 8}, {23, 13, 16, 24, 35}};
 constexpr int kGroupCount = 4;
 
 int random100(int salt) {
@@ -386,6 +386,7 @@ void App::changeSetting(int row, int step) {
             atOnce_ = 3;
             break;
         case 32: turn(config_.liveCamera); break;
+        case 35: return startBench();
         case 34: turn(config_.nightDim); break;
         case 33: config_.paceDock = (config_.paceDock + step + 4) % 4; pace_.reset(); break;
         case 30:
@@ -547,6 +548,7 @@ void App::act(int id) {
                 pairing_.close();
             }
             return;
+        case kWays: way_ = way_ == 3 ? -1 : way_ + 1; return;
         case kToken: return enterToken();
         case kCode: return enterBridgeCode();
         case kRetry:
@@ -605,6 +607,7 @@ void App::act(int id) {
 }
 
 void App::handleButton(Button b) {
+    if (bench_ >= 0) return b == Button::B ? endBench(false) : void();
     awakeAt_ = now_;
     if (intro_) return leaveIntro();
     if (wizard_ >= 0) {
@@ -670,6 +673,7 @@ void App::handleButton(Button b) {
             }
             if (down || side) museRow_ = (museRow_ + (down ? down : side) + 5) % 5;
             if (b == Button::A) act(kPair + museRow_);
+            if (b == Button::X && (pairing_.state() == muse::Pairing::State::Closed || pairing_.state() == muse::Pairing::State::Failed) && !vault_.has()) act(kWays);
             break;
         case Screen::Diagnostics:
             if (down && !diagPage_) areaAt_ = std::clamp(areaAt_ + down, 0, 6);
@@ -889,6 +893,11 @@ void App::updateRooms() {
     if (!views_.empty() && !suspended_ && (screen_ == Screen::Rooms || fullAt_ > 0) && prefs(selected_).sound) heard = views_[size_t(selected_)]->player();
     output_.setRoom(heard, kRoomSound + (1 - kRoomSound) * fullAt_);
     const bool there = !views_.empty() && !suspended_ && wizard_ < 0 && !intro_ && (screen_ == Screen::Rooms || fullAt_ > 0) && prefs(selected_).sound && config_.ambience;
+    if (there) {
+        const rooms::Room& q = views_[size_t(selected_)]->room();
+        const Place p = placeOf(selected_, cameraRect());
+        output_.setPlace((q.ambienceX - .5f) * 1.6f + cameraX_ * .12f, (p.x - 640) / 640 * .5f);
+    }
     output_.setAmbience(there ? views_[size_t(selected_)]->room().ambience != "none" ? views_[size_t(selected_)]->room().ambience : "" : "", kRoomSound + (1 - kRoomSound) * fullAt_, rooms::isNight(int(views_.empty() ? hour_ : views_[size_t(selected_)]->hour())));
 }
 
@@ -1084,6 +1093,7 @@ bool App::frame(const Input& input) {
     updateTalk();
     testMicrophone();
     updateCamera(dt);
+    updateBench(dt);
     updateDemo();
     updateCompanion(dt);
     if (config_.companion && !companionDone_ && !intro_ && wizard_ < 0 && now_ - introEndAt_ > 1 && now_ > 2) companionDone_ = true, safe_ ? void() : setCompanion(true);
@@ -1604,6 +1614,7 @@ void App::drawSettings(float a) {
         {tr("Cámara viva", "Living camera"), yes(config_.liveCamera), -1},
         {tr("Rendimiento en el dock", "Performance in the dock"), config_.paceDock == 0 ? tr("Como en portátil", "As handheld") : config_.paceDock == 1 ? tr("Automático (60 fps)", "Automatic (60 fps)") : config_.paceDock == 2 ? tr("Calidad", "Quality") : tr("Ahorro (30 fps)", "Saving (30 fps)"), -1},
         {tr("Companion: bajar la luz de noche", "Companion: dim the screen at night"), yes(config_.nightDim), -1},
+        {tr("Prueba de rendimiento", "Test of the pace"), tr("Un minuto", "A minute"), -1},
     };
     const int total = int(settingRows_.size()), at = int(std::find(settingRows_.begin(), settingRows_.end(), setting_) - settingRows_.begin());
     settingTop_ = std::clamp(settingTop_, std::max(0, at - kSettingRows + 1), std::min(at, std::max(0, total - kSettingRows)));

@@ -88,6 +88,11 @@ void Output::play(avatar::Cue cue) {
     cueAt_ = 0;
 }
 
+void Output::setPlace(float ambience, float voice) {
+    Lock lock(mutex_);
+    place_[0] = std::clamp(ambience, -1.f, 1.f), place_[1] = std::clamp(voice, -1.f, 1.f);
+}
+
 void Output::setAmbience(const std::string& name, float gain, bool night) {
     Lock lock(mutex_);
     ambientTarget_ = name.empty() ? 0 : std::clamp(gain, 0.f, 1.f);
@@ -193,8 +198,11 @@ void Output::mix(int16_t* out, size_t frames) {
         roomGain_ += std::clamp(target - roomGain_, -kRamp, kRamp);  // no clicks
         ambientGain_ += std::clamp((voice_.speaking() ? .3f : 1) * ambientTarget_ - ambientGain_, -kRamp * .5f, kRamp * .5f);
         const float cue = cueAt_ < cue_.size() ? float(cue_[cueAt_++]) : 0;
+        for (int k = 0; k < 2; k++) placed_[k] += std::clamp(place_[k] - placed_[k], -kRamp, kRamp);
         for (size_t c = i * 2; c < i * 2 + 2; c++) {
-            sum_[c] = float(out[c]) * roomGain_ + cue + (ambientGain_ > .001f ? ambient(c & 1) * ambientGain_ : 0) + (speech ? float(speech_[c]) * voiceVolume_ : 0);
+            // The far ear hears it lower, and never not at all.
+            const float side = c & 1 ? -1.f : 1.f, there = 1 - .65f * std::max(0.f, placed_[0] * side), says = 1 - .55f * std::max(0.f, placed_[1] * side);
+            sum_[c] = float(out[c]) * roomGain_ + cue + (ambientGain_ > .001f ? ambient(c & 1) * ambientGain_ * there : 0) + (speech ? float(speech_[c]) * voiceVolume_ * says : 0);
             top = std::max(top, std::fabs(sum_[c]));
         }
     }

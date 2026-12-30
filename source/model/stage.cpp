@@ -124,7 +124,7 @@ enum : GLenum {
     X(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei*, char*)) X(GLuint, CreateProgram, ()) X(void, AttachShader, (GLuint, GLuint)) X(void, LinkProgram, (GLuint)) X(void, GetProgramiv, (GLuint, GLenum, GLint*)) \
     X(void, UseProgram, (GLuint)) X(GLint, GetUniformLocation, (GLuint, const char*)) X(void, BindAttribLocation, (GLuint, GLuint, const char*)) X(void, UniformMatrix4fv, (GLint, GLsizei, unsigned char, const float*)) \
     X(void, Uniform4f, (GLint, float, float, float, float)) X(void, Uniform3f, (GLint, float, float, float)) X(void, Uniform1i, (GLint, GLint)) X(void, GenBuffers, (GLsizei, GLuint*)) X(void, BindBuffer, (GLenum, GLuint))  \
-    X(void, BufferData, (GLenum, ptrdiff_t, const void*, GLenum)) X(void, DeleteBuffers, (GLsizei, const GLuint*)) X(void, EnableVertexAttribArray, (GLuint)) X(void, VertexAttribPointer, (GLuint, GLint, GLenum, unsigned char, GLsizei, const void*)) \
+    X(void, BufferData, (GLenum, ptrdiff_t, const void*, GLenum)) X(void, DeleteBuffers, (GLsizei, const GLuint*)) X(void, EnableVertexAttribArray, (GLuint)) X(void, DisableVertexAttribArray, (GLuint)) X(void, Uniform1f, (GLint, float)) X(void, DeleteTextures, (GLsizei, const GLuint*)) X(void, DeleteProgram, (GLuint)) X(void, DeleteFramebuffers, (GLsizei, const GLuint*)) X(void, DeleteRenderbuffers, (GLsizei, const GLuint*)) X(void, VertexAttribPointer, (GLuint, GLint, GLenum, unsigned char, GLsizei, const void*)) \
     X(void, DrawElements, (GLenum, GLsizei, GLenum, const void*)) X(void, GenFramebuffers, (GLsizei, GLuint*)) X(void, BindFramebuffer, (GLenum, GLuint)) X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
     X(void, GenRenderbuffers, (GLsizei, GLuint*)) X(void, BindRenderbuffer, (GLenum, GLuint)) X(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei)) X(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint)) \
     X(GLenum, CheckFramebufferStatus, (GLenum)) X(void, GenTextures, (GLsizei, GLuint*)) X(void, BindTexture, (GLenum, GLuint)) X(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*)) \
@@ -133,10 +133,17 @@ enum : GLenum {
     X(void, GetIntegerv, (GLenum, GLint*)) X(GLenum, GetError, ()) X(const unsigned char*, GetString, (GLenum))
 
 const char kVertex[] = R"(
-attribute vec3 a_at; attribute vec3 a_normal; attribute vec2 a_uv;
-uniform mat4 u_all; uniform vec3 u_eye;
+attribute vec3 a_at; attribute vec3 a_normal; attribute vec2 a_uv; attribute vec4 a_joints; attribute vec4 a_weights;
+uniform mat4 u_all; uniform vec3 u_eye; uniform float u_skin; uniform mat4 u_bones[BONES];
 varying vec3 v_normal; varying vec3 v_way; varying vec2 v_uv;
-void main() { v_normal = a_normal; v_way = u_eye - a_at; v_uv = a_uv; vec4 p = u_all * vec4(a_at, 1.0); gl_Position = vec4(p.x, -p.y, p.z, p.w); }
+void main() {
+  vec4 at = vec4(a_at, 1.0); vec3 n = a_normal;
+  if (u_skin > 0.5) {
+    mat4 b = u_bones[int(a_joints.x)] * a_weights.x + u_bones[int(a_joints.y)] * a_weights.y + u_bones[int(a_joints.z)] * a_weights.z + u_bones[int(a_joints.w)] * a_weights.w;
+    at = b * at; n = (b * vec4(n, 0.0)).xyz;
+  }
+  v_normal = n; v_way = u_eye - at.xyz; v_uv = a_uv; vec4 p = u_all * at; gl_Position = vec4(p.x, -p.y, p.z, p.w);
+}
 )";
 // A main light that wraps round, a sky and a floor, a highlight as the roughness says, and an edge of light, that a rough
 // thing such as wool shows wider.
@@ -182,7 +189,19 @@ public:
     }
     ~Gpu() override {
         if (texture_) SDL_DestroyTexture(texture_);
-        if (own_) SDL_GL_DeleteContext(own_);  // and with it, what is only its own; the models' go with the last context that shares them
+        if (!own_) return;
+        // What is shared outlives this context as long as SDL's is there, so it is given back by hand.
+        SDL_GLContext sdl = SDL_GL_GetCurrentContext();
+        if (sdl && DeleteRenderbuffers && !SDL_GL_MakeCurrent(window_, own_)) {
+            for (auto& k : kept_) {
+                for (auto* set : {&k.second.lists, &k.second.points})
+                    for (auto& b : *set) DeleteBuffers(1, &b.second);
+                for (auto& t : k.second.pictures) DeleteTextures(1, &t.second);
+            }
+            DeleteBuffers(1, &points_), DeleteFramebuffers(1, &frame_), DeleteRenderbuffers(1, &depth_), DeleteProgram(program_);
+            SDL_GL_MakeCurrent(window_, sdl);
+        }
+        SDL_GL_DeleteContext(own_);
     }
     const char* name() const override { return "OpenGL ES 2"; }
 
@@ -225,11 +244,16 @@ private:
         GL_CALLS(X)
 #undef X
         if (!all) return why_ = "functions are missing", false;
-        const GLuint v = shader(VERTEX, kVertex), f = shader(FRAGMENT, kFragment);
+        GLint room = 0;
+        GetIntegerv(0x8DFB, &room);  // MAX_VERTEX_UNIFORM_VECTORS: four for each joint, and some for the rest
+        bones_ = std::clamp((room - 24) / 4, 1, 64);
+        std::string text = kVertex;
+        text.replace(text.find("BONES"), 5, std::to_string(bones_));
+        const GLuint v = shader(VERTEX, text.c_str()), f = shader(FRAGMENT, kFragment);
         if (!v || !f) return false;
         program_ = CreateProgram();
         AttachShader(program_, v), AttachShader(program_, f);
-        BindAttribLocation(program_, 0, "a_at"), BindAttribLocation(program_, 1, "a_normal"), BindAttribLocation(program_, 2, "a_uv");
+        BindAttribLocation(program_, 0, "a_at"), BindAttribLocation(program_, 1, "a_normal"), BindAttribLocation(program_, 2, "a_uv"), BindAttribLocation(program_, 3, "a_joints"), BindAttribLocation(program_, 4, "a_weights");
         LinkProgram(program_);
         GLint ok = 0;
         GetProgramiv(program_, LINKED, &ok);
@@ -280,8 +304,31 @@ private:
                 for (const Part& p : mesh.parts) {
                     const Material mat = p.material >= 0 ? m.materials[size_t(p.material)] : Material();
                     if (int(mat.blend) != pass || p.indices.empty()) continue;
-                    pose.bend(int(i), p, v_);
-                    BindBuffer(ARRAY, points_), BufferData(ARRAY, ptrdiff_t(v_.size() * sizeof(Vertex)), v_.data(), STREAM);
+                    // A part with a skin and no shapes goes to the card once, and the card bends it. The face, which is small and
+                    // changes, is bent here.
+                    const int skin = m.nodes[i].skin;
+                    const bool there = skin >= 0 && !p.joints.empty() && p.shapes.empty() && int(m.skins[size_t(skin)].joints.size()) <= bones_;
+                    if (there) {
+                        GLuint& points = kept.points[&p];
+                        const size_t n = p.vertices.size(), from = n * sizeof(Vertex);
+                        if (!points) {
+                            GenBuffers(1, &points), BindBuffer(ARRAY, points);
+                            std::vector<uint8_t> all_(from + n * 20);
+                            std::memcpy(all_.data(), p.vertices.data(), from), std::memcpy(&all_[from], p.joints.data(), n * 4), std::memcpy(&all_[from + n * 4], p.weights.data(), n * 16);
+                            BufferData(ARRAY, ptrdiff_t(all_.size()), all_.data(), STATIC);
+                        } else BindBuffer(ARRAY, points);
+                        EnableVertexAttribArray(3), VertexAttribPointer(3, 4, UBYTE, 0, 4, reinterpret_cast<const void*>(from));
+                        EnableVertexAttribArray(4), VertexAttribPointer(4, 4, FLOAT, 0, 16, reinterpret_cast<const void*>(from + n * 4));
+                        const Skin& k = m.skins[size_t(skin)];
+                        std::vector<Mat4> bones(k.joints.size());
+                        for (size_t b = 0; b < bones.size(); b++) bones[b] = pose.world(k.joints[b]) * k.inverse[b];
+                        UniformMatrix4fv(at("u_bones"), GLsizei(bones.size()), 0, bones[0].m);
+                    } else {
+                        pose.bend(int(i), p, v_);
+                        BindBuffer(ARRAY, points_), BufferData(ARRAY, ptrdiff_t(v_.size() * sizeof(Vertex)), v_.data(), STREAM);
+                        DisableVertexAttribArray(3), DisableVertexAttribArray(4);
+                    }
+                    Uniform1f(at("u_skin"), there ? 1.f : 0.f);
                     for (GLuint a = 0; a < 3; a++) EnableVertexAttribArray(a), VertexAttribPointer(a, a == 2 ? 2 : 3, FLOAT, 0, sizeof(Vertex), reinterpret_cast<const void*>(size_t(a) * 12));
                     GLuint& list = kept.lists[&p];
                     const bool big = p.vertices.size() > 65535;
@@ -316,7 +363,7 @@ private:
     }
 
     struct Kept {
-        std::map<const Part*, GLuint> lists;
+        std::map<const Part*, GLuint> lists, points;
         std::map<int, GLuint> pictures;
     };
     SDL_Window* window_ = nullptr;
@@ -324,7 +371,7 @@ private:
     SDL_Texture* texture_ = nullptr;
     std::string why_;
     GLuint program_ = 0, frame_ = 0, depth_ = 0, points_ = 0, id_ = 0;
-    int w_ = 0, h_ = 0;
+    int w_ = 0, h_ = 0, bones_ = 1;
     bool fresh_ = true, wide_ = false;
     std::map<const Model*, Kept> kept_;  // a stage lives with its model
     std::vector<Vertex> v_;

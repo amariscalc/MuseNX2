@@ -239,7 +239,8 @@ static void packs() {
 }
 static void ambience() {
     audio::Output o; o.setVolume(1); std::vector<int16_t> out(2048); auto loud = [&](int blocks) { double s = 0; for (int i = 0; i < blocks; i++) o.mix(out.data(), 1024), s += rmsOf(out.data(), 2048); return s / blocks; };
-    CHECK(loud(20) == 0); o.setAmbience("garden", 1, false); loud(60); const double day = loud(200); CHECK(day > 5 && day < 3000); o.setAmbience("rain", 1, true); CHECK(loud(100) > 5); o.setAmbience("", 1, true); loud(80); CHECK(loud(20) < 1);
+    CHECK(loud(20) == 0); o.setPlace(0, 0); o.setAmbience("garden", 1, false); loud(60); const double day = loud(200); CHECK(day > 5 && day < 3000); o.setAmbience("rain", 1, true); CHECK(loud(100) > 5); o.setPlace(-1, 0); loud(60); { double left = 0, right = 0; for (int i = 0; i < 100; i++) { o.mix(out.data(), 1024); for (size_t k = 0; k < 2048; k += 2) left += std::abs(out[k]), right += std::abs(out[k + 1]); } CHECK(left > right * 2 && right > 0); }
+    o.setAmbience("", 1, true); loud(80); CHECK(loud(20) < 1);
 }
 static void protocol() {
     // The rules that an instant of a call needs, one by one. tests/voice_diff.py compares the whole with Meta's client.
@@ -338,8 +339,10 @@ static void editor() {
       auto X = [](float u) { return 44 + 784 * u; }; auto Y = [](float v) { return 142 + 441 * v; }; auto drag = [&](float x, float y, float u, float v, float pinch = 1) { ui::Input d; d.touches = {{ui::Touch::Kind::Down, x, y}, {ui::Touch::Kind::Move, u, v}}; a.frame(d); d = {}; d.pinch = pinch; a.frame(d); d = {}; d.touches = {{ui::Touch::Kind::Up, u, v}}; a.frame(d); };
       drag(X(P[2].x), Y(P[2].y), X(.80f), Y(.35f)); CHECK(std::fabs(P[2].x - .80f) < .02f); drag(X(.80f), Y(.35f), X(.505f), Y(.35f)); CHECK(P[2].x == .5f);  // the middle holds it
       drag(X(P[2].x), Y(P[2].y), X(.80f), Y(.33f)); a.setThing(1), a.changeThingRow(9, 1), a.setThing(2), a.changeThingRow(9, 1); const float dx = P[2].x - P[1].x, dy = P[2].y - P[1].y; drag(X(P[2].x), Y(P[2].y), X(.70f), Y(.41f)); CHECK(std::fabs(P[2].x - P[1].x - dx) < .001f && std::fabs(P[2].y - P[1].y - dy) < .001f && P[0].group == 0);
-      a.changeThingRow(10, 1); CHECK(std::fabs(P[1].y + P[1].size / 2 - P[2].y - P[2].size / 2) < .001f); press(B::L); CHECK(std::fabs(P[2].y - P[1].y - dy) < .001f); press(B::Minus); CHECK(P.size() == 1); press(B::L); CHECK(P.size() == 3); press(B::B); CHECK(!a.editing()); }
+      a.changeThingRow(10, 1); CHECK(std::fabs(P[1].y + P[1].size / 2 - P[2].y - P[2].size / 2) < .001f); press(B::L); CHECK(std::fabs(P[2].y - P[1].y - dy) < .001f); press(B::Minus); CHECK(P.size() == 1); press(B::L); CHECK(P.size() == 3); press(B::B); CHECK(!a.editing());
+      const std::string none = a.commands().invoke("{\"id\":\"1\",\"command\":\"room.touch\",\"params\":{\"thing\":\"lamp\"}}"); CHECK(none.find("nothing there") != std::string::npos); CHECK(a.commands().invoke("{\"id\":\"2\",\"command\":\"room.things\"}").find("\"things\"") != std::string::npos); }
     { const std::string f = platform::dataPath("g"); ::mkdir(f.c_str(), 0755); rooms::Prop p; p.group = 3; CHECK(rooms::saveProps(f, {p}) && rooms::loadProps(f)[0].group == 3); removeFolder(f); }
+    if (std::getenv("BENCH")) { SystemClock c; ui::App a(r, c, nullptr, nullptr); a.bench(); for (const double e = c.now() + 90; a.benching() && c.now() < e;) a.frame({}); CHECK(!a.benching() && isFile(platform::dataPath("hardware-test.txt"))); }
     { audio::Vad v; std::vector<int16_t> quiet(480, 20), knock(480, 9000); for (int i = 0; i < 20; i++) v.add(quiet.data(), 480, 24000); v.add(knock.data(), 480, 24000); CHECK(!v.voice()); v.add(quiet.data(), 480, 24000); CHECK(!v.voice()); for (int i = 0; i < 3; i++) v.add(knock.data(), 480, 24000); CHECK(v.voice()); const auto s = audio::babble("Hola, a ti."); CHECK(s.size() > 12000 && *std::max_element(s.begin(), s.end()) > 3000); }
     removeFolder(platform::dataPath("rooms/my-room-1")); removeFolder(platform::dataPath("props")); SDL_DestroyRenderer(r); SDL_FreeSurface(target);
 }

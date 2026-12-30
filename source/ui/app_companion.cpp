@@ -127,7 +127,7 @@ void App::drawNight(float dt) {
 
 void App::drawCompanion() {
     drawNight(1.f / 60);
-    drawCaption(700);
+    drawCaption(now_ - chipAt_ < kChip ? 612 : 700);  // over the controls while they are there
     const float in = ease(near_);
     if (microphone_.state() == audio::Microphone::State::Recording) {  // always, whatever else is hidden
         const float beat = .6f + .4f * float(std::sin(now_ * 3));
@@ -168,7 +168,7 @@ void App::drawCompanion() {
         if (muted_) canvas_.ellipse(q, y, 22, 22, Color{1, .47f, .50f, .9f * a}, Color{1, .47f, .50f, .9f * a});
         canvas_.round({q - 4.5f, y - 13, 9, 16}, 4.5f, ink, ink);
         canvas_.stroke({{q - 9, y - 3}, {q - 7, y + 5}, {q, y + 8}, {q + 7, y + 5}, {q + 9, y - 3}}, 2.2f, ink, ink);
-        canvas_.stroke({{q - 13, y - 13}, {q + 13, y + 13}}, 2.6f, ink, ink);
+        if (muted_) canvas_.stroke({{q - 13, y - 13}, {q + 13, y + 13}}, 2.6f, ink, ink);
     }
     for (const int side : {-1, 1}) {
         const float v = spot(side < 0 ? kQuickLess : kQuickMore);

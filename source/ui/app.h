@@ -85,6 +85,8 @@ public:
     void setStarted(double seconds) { startedIn_ = seconds; }  // what it took to get here, before the App
     std::string doing() const;                                 // in a word or two, for the watchdog and the guard
     muse::VoiceClient& voice() { return voice_; }
+    void bench() { startBench(); }
+    bool benching() const { return bench_ >= 0; }
     void setThing(int index) { propAt_ = index; }
     void changeThingRow(int row, int step) { changeThing(row, step); }
     const muse::AvatarSync& sync() const { return avatarSync_; }
@@ -249,6 +251,9 @@ private:
     std::string standIn() const;  // who is there in the place of the original Muse, when it has been chosen and has not come
     void useMicrophone();
     void testMicrophone();
+    void startBench();
+    void endBench(bool whole);
+    void updateBench(double passed);
     void updateCamera(float dt);
     void drawNight(float dt);
     Config::Pace profile() const { return docked_ && config_.paceDock ? Config::Pace(config_.paceDock - 1) : config_.pace; }
@@ -389,6 +394,13 @@ private:
     bool choosing_ = false;
     int chosenAt_ = 0, arrangeBy_ = 3;
     float guideX_ = -1, guideY_ = -1;
+    int bench_ = -1;            // which trial of the test of the pace; -1: none
+    double benchAt_ = -1, benchThink_ = 0, benchDraw_ = 0, bench3d_ = 0;
+    bool benchOpen_ = false, benchCompanion_ = false;
+    std::vector<float> benchTimes_;
+    std::vector<std::string> benchLines_;
+    std::pair<std::string, std::string> benchWas_;
+    int way_ = -1;              // which bridge the assistant explains; -1: none in particular
     float night_ = 0;
     float cameraX_ = 0, cameraY_ = 0;
     float micLevel_ = 0;

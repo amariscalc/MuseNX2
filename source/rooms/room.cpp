@@ -89,6 +89,10 @@ bool loadRoom(const std::string& folder, Room& out, std::string& error) {
     if (!out.clips.count("loop") && out.clips.count("loop-night")) out.clips["loop"] = out.clips["loop-night"];
     out.scene = ini.get("scene");
     out.base = out.clips.count("loop") || !out.scene.empty() ? "" : ini.get("base");
+    {
+        const float x = std::strtof(ini.get("ambience_x", "0.5").c_str(), nullptr);
+        out.ambienceX = x >= 0 && x <= 1 ? x : .5f;
+    }
     out.ambience = ini.get("ambience");
     if (!out.clips.count("loop") && out.scene.empty() && out.base.empty()) {
         error = "loop.mp4";
@@ -129,6 +133,7 @@ bool saveRoom(const std::string& folder, const Room& r) {
     put("title", r.titleEn), put("title_es", r.titleEs), put("text", r.textEn), put("text_es", r.textEs);
     put("scene", r.scene), put("base", r.base);
     ini.set("ambience", r.ambience);
+    if (r.ambienceX != .5f) ini.set("ambience_x", std::to_string(r.ambienceX).substr(0, 5));
     std::snprintf(text, sizeof text, "#%02X%02X%02X", int(r.r * 255 + .5f), int(r.g * 255 + .5f), int(r.b * 255 + .5f));
     ini.set("accent", text);
     ini.set("light", r.light), ini.set("weather", r.weather), ini.set("hours", r.hours), ini.set("shadows", r.shadows ? "1" : "0");

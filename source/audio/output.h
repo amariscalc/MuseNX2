@@ -29,6 +29,8 @@ public:
     void setVolume(float volume);  // 0 to 1
     void play(avatar::Cue cue);
     // A soft sound that never repeats, made here: "garden", "rain" or "night"; empty: none. It fades in and out.
+    // Where they are, -1 left to 1 right: what sounds in the room, and who speaks in it.
+    void setPlace(float ambience, float voice);
     void setAmbience(const std::string& name, float gain, bool night);
     void ring();  // the wind chime of a room
 
@@ -55,6 +57,7 @@ private:
     Echo* echo_ = nullptr;
     std::vector<int16_t> speech_;
     std::vector<float> sum_;
+    float place_[2] = {0, 0}, placed_[2] = {0, 0};  // of the ambience and the voice: where they go, and where they are
     float voiceVolume_ = 1, limit_ = 1;
     uint64_t limited_ = 0;
     size_t cueAt_ = 0;

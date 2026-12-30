@@ -547,8 +547,9 @@ void App::drawEditor(float a) {
         rows.push_back({tr("En el aire", "In the air"), say1(draft_.weather, tr("Nada", "Nothing"))});
         rows.push_back({tr("Sombras de los objetos", "Shadows of the things"), draft_.shadows ? tr("Sí", "On") : "No"});
     }
-    const int count = int(rows.size()), top = std::clamp(editRow_ - kSeenRows + 2, 0, std::max(0, count - kSeenRows));
-    for (int k = 0; k < std::min(kSeenRows, count); k++) {
+    const int seen = onThings_ ? 9 : kSeenRows;  // the buttons are under the things'
+    const int count = int(rows.size()), top = std::clamp(editRow_ - seen + 2, 0, std::max(0, count - seen));
+    for (int k = 0; k < std::min(seen, count); k++) {
         const int at = top + k, i = onThings_ ? at : kOrder[size_t(at)];
         const bool save = !onThings_ && i == 8;
         const Rect r{846, 96 + float(k) * 56, 394, 50};
@@ -561,9 +562,9 @@ void App::drawEditor(float a) {
         else canvas_.text(r.x + r.w - 20, r.cy(), rows[size_t(i)].value, Font::Regular, 16, kMuted.alpha(a), Align::Right, 200);
         taps_.push_back({r, (onThings_ ? kThing : kEdit) + i});
     }
-    if (count > kSeenRows) {
-        const float track = 10 * 56 - 8, h = track * kSeenRows / float(count);
-        canvas_.round({1246, 97 + (track - h) * float(top) / float(count - kSeenRows), 4, h}, 2, Color{1, 1, 1, .3f * a}, Color{1, 1, 1, .3f * a});
+    if (count > seen) {
+        const float track = float(seen) * 56 - 8, h = track * seen / float(count);
+        canvas_.round({1246, 97 + (track - h) * float(top) / float(count - seen), 4, h}, 2, Color{1, 1, 1, .3f * a}, Color{1, 1, 1, .3f * a});
     }
     if (onThings_) {
         button({846, 606, 192, 46}, tr("Añadir", "Add"), kAddThing, true, a);
