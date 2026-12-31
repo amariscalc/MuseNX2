@@ -133,7 +133,7 @@ bool WorldView::ready() {
     if (!loaded_->done) return false;
     if (!loaded_->error.empty()) return error_ = loaded_->error, logf("world %s: %s", world_.folder.c_str(), error_.c_str()), false;
     settled_ = true;
-    probe();
+    probe(), measure();
     logf("world %s: %d triangles, %d things", world_.folder.c_str(), int(loaded_->model.triangles), int(world_.things.size()));
     return true;
 }
@@ -182,6 +182,49 @@ void WorldView::probe() {
             for (int k = 0; k < kProbes; k++) probes_[m][j][k] = has[j][k] ? blend(probes_[m][j][k], mean[m], .45f) : mean[m];
 }
 
+void WorldView::setBook(const model::Mat4& at, float much) {
+    if (!book_) {
+        book_ = std::make_unique<model::Model>();
+        std::string why;
+        if (!model::loadGlb(platform::assetPath("props/book.glb"), *book_, why)) logf("the book: %s", why.c_str());
+    }
+    bookAt_ = at, holds_ = book_->meshes.empty() ? 0 : much;
+}
+
+void WorldView::measure() {
+    auto high = [&](float x, float z, float most) {  // what is highest under a point, up to there
+        float y = -1;
+        for (const auto& m : loaded_->model.meshes)
+            for (const auto& p : m.parts)
+                for (size_t i = 0; i + 2 < p.indices.size(); i += 3) {
+                    const Vec3 a = p.vertices[p.indices[i]].at, b = p.vertices[p.indices[i + 1]].at, c = p.vertices[p.indices[i + 2]].at;
+                    if (std::min({a.x, b.x, c.x}) > x || std::max({a.x, b.x, c.x}) < x || std::min({a.z, b.z, c.z}) > z || std::max({a.z, b.z, c.z}) < z || std::min({a.y, b.y, c.y}) > most) continue;
+                    const float area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+                    if (std::fabs(area) < 1e-7f) continue;
+                    const float v = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / area, t = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / area;
+                    if (v < 0 || t < 0 || v + t > 1) continue;
+                    if (const float q = a.y * (1 - v - t) + b.y * v + c.y * t; q <= most) y = std::max(y, q);
+                }
+        return y;
+    };
+    bool any = false;
+    for (world::Spot& s : world_.spots) {
+        const float dx = std::sin(s.turn), dz = std::cos(s.turn);
+        std::vector<float> all;
+        if ((s.what == "sit" || s.what == "sleep") && s.at.y > .12f) {
+            for (float a : {-.10f, 0.f, .10f})
+                for (float b : {-.08f, .06f, .18f}) all.push_back(high(s.at.x + a * dz + b * dx, s.at.z - a * dx + b * dz, s.at.y + .30f));
+            std::sort(all.begin(), all.end());
+            if (all[4] > .12f) s.at.y = all[4], any = true;
+        } else if (s.what == "work" && s.hands <= 0) {
+            for (float a : {-.15f, 0.f, .15f}) all.push_back(high(s.at.x + dx * .45f + a * dz, s.at.z + dz * .45f - a * dx, 1.15f));
+            std::sort(all.begin(), all.end());
+            if (all[1] > .45f) s.hands = all[1], any = true;
+        }
+    }
+    if (any) changed();
+}
+
 void WorldView::lightAt(float x, float z, Vec3& day, Vec3& lamp) const {
     const float u = std::clamp((x - world_.floor[0]) / (world_.floor[2] - world_.floor[0]) * kProbes - .5f, 0.f, float(kProbes - 1)), v = std::clamp((z - world_.floor[1]) / (world_.floor[3] - world_.floor[1]) * kProbes - .5f, 0.f, float(kProbes - 1));
     const int i = std::min(int(u), kProbes - 2), j = std::min(int(v), kProbes - 2);
@@ -219,7 +262,7 @@ void WorldView::changed() {
         }
     }
     touched_.resize(world_.things.size(), -10);
-    life_.set(world_, spots, more, tall_ * .30f);
+    life_.set(world_, spots, more, .28f);
 }
 
 bool WorldView::setSky(const rooms::Sky& sky) {
@@ -235,6 +278,12 @@ void WorldView::update(double time, double hour) {
     lit_ += ((lampsOn_ ? 1.f : 0.f) - lit_) * (1 - std::exp(-dt * 7));
     if (sky_.kind == rooms::Sky::Kind::Storm && time - flashAt_ > 9 + 7 * std::sin(time * .37)) flashAt_ = time;
     if (flashAt_ > time) flashAt_ = time;
+    if (pending_ != -1 && (life_.took() || !life_.uses())) {  // its hand has got there, or it was called to something else
+        const int i = pending_;
+        pending_ = -1;
+        if (i == -2) setLamps(!lampsOn_);
+        else use(size_t(i));
+    }
 }
 
 model::Camera WorldView::camera() const {
@@ -308,7 +357,18 @@ void WorldView::shot(model::Shot& s) const {
     }
     if (tall_ > 0) {  // whoever lives there
         const Vec3 at = life_.at();
-        s.blobs.insert(s.blobs.begin(), {{at.x, 0, at.z}, tall_ * .30f, .62f * (1 - std::min(1.f, at.y * 2.4f))});
+        s.blobs.insert(s.blobs.begin(), {{at.x, 0, at.z}, (who_.model ? .24f : tall_ * .30f), (who_.model ? .45f : .62f) * (1 - std::min(1.f, at.y * 2.4f))});
+    }
+    if (who_.model) {
+        s.body = who_;
+        const Vec3 at = life_.at();
+        lightAt(at.x, at.z, s.body.day, s.body.lamp);
+        s.body.day = times(s.body.day, s.dayTint) * 1.9f, s.body.lamp = times(s.body.lamp, s.lampTint) * 1.45f;
+        if (book_ && holds_ > .01f) {
+            model::Shot::Thing q;
+            q.model = book_.get(), q.at = bookAt_, q.day = s.body.day, q.lamp = s.body.lamp;
+            s.things.push_back(q);
+        }
     }
     std::copy(world_.window, world_.window + 5, s.window);
     s.view = world_.view == "hills" ? 1 : world_.view == "sea" ? 2 : world_.view == "sky" ? 3 : 0;
@@ -360,12 +420,27 @@ std::string WorldView::use(size_t i) {
 std::string WorldView::touch(float u, float v) {
     if (!drawn_) return "";
     const int i = hit(u, v);
-    if (i >= 0) return use(size_t(i));
+    // Somebody with arms goes and does it with its hand.
+    auto send = [&](Vec3 what, int which) {
+        if (!who_.model || life_.leg() <= 0 || pending_ != -1) return false;
+        if (!life_.useAt(what, .42f, world::Life::By::Owner)) return false;
+        return pending_ = which, true;
+    };
+    if (i >= 0) {
+        const world::Thing& t = world_.things[size_t(i)];
+        const world::Kind* k = world::find(kinds(), t.kind);
+        const std::string& what = t.touch.empty() && k ? k->touch : t.touch;
+        if (what != "go" && what != "none" && held_[size_t(i)]->there && send(t.at + Vec3{0, std::min(1.15f, (held_[size_t(i)]->model.high.y) * t.size * .8f), 0}, i)) return t.kind;
+        return use(size_t(i));
+    }
     // A lamp of the room: it puts them all on, or out.
     const model::Camera c = camera();
     for (const auto& b : world_.bulbs) {
         float x, y, far;
-        if (c.project(b.at, kAspect, x, y, far) && std::hypot((x - u) * kAspect, y - v) < .30f / far) return setLamps(!lampsOn_), "lamp";
+        if (c.project(b.at, kAspect, x, y, far) && std::hypot((x - u) * kAspect, y - v) < .30f / far) {
+            if (b.at.y > 1.9f || !send({b.at.x, std::min(b.at.y, 1.25f), b.at.z}, -2)) setLamps(!lampsOn_);
+            return "lamp";
+        }
     }
     // Where something is done, and then the floor.
     float least = .075f;
@@ -457,7 +532,7 @@ void WorldView::draw(Canvas& canvas, const Rect& r, float radius, float light, f
 }
 
 void WorldView::drawFront(Canvas& canvas, const Rect& r, const Rect& part, float light, float alpha) {
-    if (!drawn_ || !scene_ || alpha < .99f) return;
+    if (!drawn_ || !scene_ || alpha < .99f || who_.model) return;
     const int w = int(r.w * canvas.scale()) / 2 * 2, h = int(r.h * canvas.scale()) / 2 * 2;
     if (w < 640) return;
     model::Shot s;

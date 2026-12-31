@@ -569,6 +569,12 @@ void AvatarView::draw(Canvas& canvas, float x, float y, float height, float alph
     drawBits(canvas, alpha);
 }
 
+void AvatarView::placed(Canvas& canvas, float x, float y, float height, float alpha) {
+    bounds_ = {x - height * .32f, y - height, height * .64f, height};
+    canvas_ = {height / pack_.height, 0, 0, height / pack_.height, x - pack_.width * height / pack_.height / 2, y - height};
+    drawBits(canvas, alpha);
+}
+
 AvatarView::Part AvatarView::hit(float px, float py) const {
     if (!visible() || !bounds_.has(px, py)) return Part::None;
     // A box is more than a character: its corners are air.

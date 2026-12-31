@@ -99,6 +99,7 @@ bool loadWorld(const std::string& folder, World& w, std::string& error) {
         s.id = str(e, "id"), s.what = str(e, "do");
         if (w.spots.size() >= 40 || s.id.empty() || s.id.size() > 40 || !vec(get(e, "at"), s.at, -12, 12)) continue;
         s.turn = number(e, "turn", 0, -720, 720) * kRad;
+        s.hands = number(e, "hands", 0, 0, 2);
         float from[2];
         if (numbers(get(e, "from"), from, 2, -12, 12)) s.fromX = from[0], s.fromZ = from[1], s.hasFrom = true;
         w.spots.push_back(s);

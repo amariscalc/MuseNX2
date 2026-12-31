@@ -45,6 +45,12 @@ struct Shot {
         bool chosen = false;
     };
     std::vector<Thing> things;
+    struct Body {                                         // whoever lives there, as its joints are now
+        const Model* model = nullptr;
+        const Pose* pose = nullptr;
+        Mat4 at;
+        Vec3 day{1, 1, 1}, lamp{1, 1, 1};
+    } body;
     struct Blob {                                         // what stands on the floor darkens it there
         Vec3 at;
         float radius = .3f, power = .5f;

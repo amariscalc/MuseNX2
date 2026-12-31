@@ -43,6 +43,7 @@ public:
         bool inside = false;  // the room gives it its shadow
     };
     void setStance(const Stance& s) { stance_ = s; }
+    void placed(Canvas& canvas, float x, float y, float height, float alpha);  // drawn by the room: what goes round it, and where a finger finds it
     void setRoom(const model::Actor::Now& room, float every) { room_ = room, every_ = every; }
     const Stance& stance() const { return stance_; }
     // Where it looks, -1 to 1. On its own it looks around now and then.

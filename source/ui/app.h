@@ -281,6 +281,7 @@ private:
     avatar::Dress dressOf(const std::string& id) const;
     std::string dressPath(const std::string& id) const;
     int castPages();
+    float dressSize(const std::string& id);  // of a character, by its owner
     struct Choice {
         std::string name, value, id;
         bool can = true;
@@ -512,6 +513,8 @@ private:
     float micLevel_ = 0;
     double micTest_ = -1;       // until when the microphone is open to look at its level, in the settings
     std::vector<std::string> micNames_;
+    std::string sizeOf_;
+    float size_ = 1;
     int castPage_ = 0, castAt_ = 0, personaAt_ = 0, placeRow_ = 0, pats_ = 0, shelf_ = 0, shelfAt_ = 0, editRow_ = 0, draftAt_ = 0;
     bool onlyHere_ = false, asleep_ = false, held_ = false, editing_ = false, eraseAsked_ = false, dragCast_ = false;
     double awakeAt_ = 0, patAt_ = -10, touchAt_ = 0, sleepAfter_ = 240;

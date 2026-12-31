@@ -124,13 +124,13 @@
   },
   {
    "id": "shelf",
-   "do": "look",
+   "do": "read",
    "at": [
     -2.25,
     0,
     -0.85
    ],
-   "turn": -86
+   "turn": 35
   },
   {
    "id": "guitar",

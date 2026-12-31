@@ -1359,19 +1359,47 @@ void App::updateLives(float dt) {
     keepCreator();
     for (int i = 0; i < int(views_.size()); i++) {
         WorldView* w = views_[size_t(i)]->world();
+        if (w) w->setWho(nullptr, nullptr, {});
         if (!w || (i != selected_ && !(full_ && i == fullRoom_))) continue;
         const bool here = full_ ? i == fullRoom_ : i == selected_, saver = profile() == Config::Pace::Saver;
         w->setQuality(saver ? 0 : 1, saver ? 0 : 1, !saver);
         w->setCamera(cameraX_, cameraY_, full_ && here ? ease(near_) : 0, full_ && here ? -.42f * ease(std::max(chatAt_, deskAt_)) : 0);
-        w->setBody(.95f * std::clamp(prefs(i).size, .6f, 1.5f));
         const avatar::State s = avatar_.state();
         world::Life::Now n;
         n.at = now_, n.hour = views_[size_t(i)]->room().hour(hourNow_);
         n.attends = here && (talking_ || demo_ || (chatOpen_ && chat_.busy()) || s == avatar::State::Listening || s == avatar::State::Speaking || now_ - patAt_ < 6);
         n.still = !config_.wander || editing_ || creating_ || intro_ || wizard_ >= 0;
         n.asleep = asleep_;
+        AvatarView* who = castView(characterOf(i));
+        ModelView* body = who ? who->model() : nullptr;
+        if (body && !body->ready()) body = nullptr;
+        const model::Actor* actor = body ? body->actor() : nullptr;
+        const float size = std::clamp(prefs(i).size, .6f, 1.5f), tall = (actor ? 1.42f : .95f) * size;
+        if (actor) {  // in metres: how tall it is, and how long its legs are
+            const model::Humanoid& h = actor->human();
+            const float metre = tall * dressSize(characterOf(i)) / std::max(1e-6f, body->model().high.y - body->model().low.y);
+            const model::Vec3 thigh = h.at[model::kUpperLeg] - h.at[model::kLowerLeg];
+            w->life().setBody(std::sqrt(dot(thigh, thigh)) * metre, h.leg * metre);
+        } else w->life().setBody(0, 0);
+        w->setBody(tall);
         w->live(dt, n);
-        if (AvatarView* v = here && w->life().attending() ? castView(characterOf(i)) : nullptr; v && !touching_) v->lookAt(0, -.1f, .6);
+        if (!who) continue;
+        const world::Life& l = w->life();
+        model::Actor::Now b;
+        b.inside = body && w->drawn(), b.root = l.root(), b.yaw = l.yaw(), b.doing = l.doing(), b.speed = l.speed(), b.steps = l.steps(), b.turned = l.turned();
+        b.stage = l.stage(), b.part = l.part(), b.pelvis = l.pelvis(), b.seated = actor ? l.seat() : 0, b.flat = l.flat(), b.desk = l.desk(), b.touch = l.touching(), b.touching = l.touch();
+        b.eyes = w->camera().at, b.looks = n.attends || l.attending();
+        if (l.touch() > 0 || l.uses()) b.eyes = l.touching(), b.looks = true;
+        who->setRoom(b, saver ? 1 / 32.f : 0);
+        if (b.inside) w->setWho(&body->model(), body->pose(), body->place());
+        if (b.inside && actor && (actor->playing() == "read" || actor->playing() == "sit_read")) {
+            const model::Humanoid& h = actor->human();
+            const model::Vec3 left = body->place().point(model::place(*body->pose(), h, model::kHand)), right = body->place().point(model::place(*body->pose(), h, model::right(model::kHand)));
+            const model::Vec3 ahead{std::sin(b.yaw), 0, std::cos(b.yaw)};
+            const float k = tall / 1.42f;
+            if (dot(left - right, left - right) < .5f) w->setBook(model::compose((left + right) * .5f + ahead * (.05f * k) + model::Vec3{0, .03f * k, 0}, model::turn({0, 1, 0}, b.yaw + 3.14159f) * model::turn({1, 0, 0}, -.75f), {k, k, k}), 1);
+        }
+        if (AvatarView* v = here && !actor && w->life().attending() ? castView(characterOf(i)) : nullptr; v && !touching_) v->lookAt(0, -.1f, .6);
     }
 }
 

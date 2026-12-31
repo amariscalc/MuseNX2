@@ -14,6 +14,7 @@ struct Spot {                  // where whoever lives there does something
     Vec3 at;
     float turn = 0;            // radians; 0 looks at whoever is before the screen
     float fromX = 0, fromZ = 0;
+    float hands = 0;           // how high is what is worked on there: a desk; 0: nothing
     bool hasFrom = false;      // where one stands before it: a sofa is not walked over
     int thing = -1;            // of a thing that may be moved, which has it
 };

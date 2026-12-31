@@ -150,13 +150,13 @@
   },
   {
    "id": "books",
-   "do": "look",
+   "do": "read",
    "at": [
     1.32,
     0,
     -1.42
    ],
-   "turn": 135
+   "turn": -30
   },
   {
    "id": "rug",
@@ -170,7 +170,7 @@
   },
   {
    "id": "middle",
-   "do": "stand",
+   "do": "dance",
    "at": [
     0.55,
     0,

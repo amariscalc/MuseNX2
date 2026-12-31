@@ -212,7 +212,9 @@ void App::drawCharacter(int index, const Rect& r, float light, float alpha) {
         stance = {l.doing() == "sleep" ? l.at().y > .2f ? "lie" : "" : l.doing(), l.steps(), a.yaw, a.pitch, .95f, true};
         v->setLight(there.tint, 0);
     } else v->setLight(mix(kWhite, there.tint, .62f), there.side);
+    stance.tall = world ? world->tall() : 1;
     v->setStance(stance);
+    if (world && world->hasWho()) return v->placed(canvas_, p.x, p.y, p.height, alpha);  // it is in the picture of the room already
     if (touching_ && index == (full_ ? fullRoom_ : selected_) && v->bounds().w > 0) v->lookAt((touchX_ - v->bounds().cx()) / 400, (touchY_ - v->bounds().cy()) / 300, 1.5);
     v->draw(canvas_, p.x, p.y, p.height, alpha, light);
     if (world) world->drawFront(canvas_, r, v->bounds(), light, alpha);  // the sofa that is before it

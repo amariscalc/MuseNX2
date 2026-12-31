@@ -31,6 +31,24 @@ public:
     void place(float x, float z);
     void free();                // what was asked for is over
 
+    // Somebody with a skeleton sits by bending its legs, and not by being taken there: how long its thighs are, in metres, and
+    // how long it is from the floor to its hips. 0: it has none, and hops to its place.
+    void setBody(float thigh, float leg) { thigh_ = thigh, leg_ = leg; }
+    float leg() const { return leg_; }
+    const std::string& stage() const { return stage_; }   // the movement that goes with the room now: sit_down, lie_down, wake_up…
+    float part() const { return part_; }                  // how much of it is done
+    Vec3 root() const { return leg_ > 0 && seat_ > 0 ? footAt_ : at_; }  // where it stands, or stood before sitting down
+    Vec3 pelvis() const { return pelvis_; }
+    float flat() const { return flat_; }                  // 0 upright, 1 lying
+    float turned() const { return turned_; }              // all that it has turned on its feet
+    Vec3 touching() const { return touchAt_; }            // what its hand goes to, and how much
+    float touch() const { return touch_; }
+    float desk() const;                                   // how high is what it works on; 0: nothing
+    // Goes to something, stretches its hand to it, and says when it is there (took()).
+    bool useAt(Vec3 what, float around, By by);
+    bool uses() const { return uses_; }
+    bool took() { const bool t = took_; return took_ = false, t; }
+
     // How it is now.
     Vec3 at() const { return at_; }
     float yaw() const { return yaw_; }
@@ -69,6 +87,25 @@ private:
     By by_ = By::Itself;
     double until_ = 6, attendedAt_ = -100, now_ = 0;
     Vec3 seatAt_, footAt_;
+    // Of who has a skeleton.
+    struct Step {
+        const char* clip;
+        float seconds;
+        Vec3 from, to;             // of its pelvis
+        float yaw, seat0, seat1, flat0, flat1;
+    };
+    void sit(double now);          // the steps to its place, and from it
+    void rise();
+    bool clear(Point a, Point b, float wide) const;
+    Point out_;                    // where it came by to a narrow place
+    bool narrow_ = false;
+    float edge(Vec3 from, float yaw) const;  // how far the front of what is there is
+    std::deque<Step> steps2_;
+    std::string stage_;
+    float part_ = 0, thigh_ = 0, leg_ = 0, flat_ = 0, turned_ = 0, yaw0_ = 0, touch_ = 0;
+    Vec3 pelvis_, touchAt_;
+    bool took_ = false, uses_ = false, given_ = false;
+    std::vector<Block> blocks_;
     std::deque<std::string> lately_;
     unsigned seed_ = 5;
 };

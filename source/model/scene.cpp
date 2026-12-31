@@ -46,12 +46,23 @@ SDL_BlendMode Scene::over() {
 namespace {
 constexpr int kShadow = 1024, kGrains = 700;
 
+// What follows a skeleton: up to four joints for each point, whose matrices come as three rows each.
+const char kSkin[] = R"(
+attribute vec4 a_joints; attribute vec4 a_weights; uniform vec4 u_bones[BONES];
+void bend(inout vec4 at, inout vec3 n) {
+  vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0);
+  for (int i = 0; i < 4; i++) { float w = i == 0 ? a_weights.x : i == 1 ? a_weights.y : i == 2 ? a_weights.z : a_weights.w; int j = int((i == 0 ? a_joints.x : i == 1 ? a_joints.y : i == 2 ? a_joints.z : a_joints.w) + 0.5) * 3; a += u_bones[j] * w; b += u_bones[j + 1] * w; c += u_bones[j + 2] * w; }
+  at = vec4(dot(a, at), dot(b, at), dot(c, at), 1.0); n = vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n));
+}
+)";
+const char kStiff[] = "void bend(inout vec4 at, inout vec3 n) {}\n";
 const char kRoomVertex[] = R"(
 attribute vec3 a_at; attribute vec3 a_normal; attribute vec2 a_uv; attribute vec2 a_light; attribute float a_shade;
 uniform mat4 u_all; uniform mat4 u_place; uniform mat4 u_sunAll;
 varying vec3 v_at; varying vec3 v_normal; varying vec2 v_uv; varying vec2 v_light; varying float v_shade; varying vec4 v_sun; varying float v_far;
 void main() {
-  vec4 p = u_place * vec4(a_at, 1.0); v_at = p.xyz; v_normal = (u_place * vec4(a_normal, 0.0)).xyz; v_uv = a_uv; v_light = a_light; v_shade = a_shade;
+  vec4 own = vec4(a_at, 1.0); vec3 side = a_normal; bend(own, side);
+  vec4 p = u_place * own; v_at = p.xyz; v_normal = (u_place * vec4(side, 0.0)).xyz; v_uv = a_uv; v_light = a_light; v_shade = a_shade;
   v_sun = u_sunAll * p; gl_Position = u_all * p; v_far = gl_Position.w;
 }
 )";
@@ -74,7 +85,7 @@ void main() {
   if (v_far > u_cut) discard;
   if (u_under > 0.5 && v_at.y < 0.012) discard;
   vec3 base = u_base.rgb;
-  if (u_kind.z > 0.5) { vec3 t = texture2D(u_picture, v_uv).rgb; base *= t * t; }
+  if (u_kind.z > 0.5) { vec4 t = texture2D(u_picture, v_uv); if (t.a < 0.35) discard; base *= t.rgb * t.rgb; }
   vec3 n = normalize(v_normal), v = normalize(u_eye - v_at); if (dot(n, v) < 0.0) n = -n;
   float rough = u_kind.y, metal = u_kind.x, nv = max(dot(n, v), 0.001), fresnel = pow(1.0 - nv, 5.0);
   float shade = sunlit(), blob = 1.0;
@@ -110,7 +121,7 @@ void main() {
 )";
 const char kDepthVertex[] = R"(
 attribute vec3 a_at; uniform mat4 u_all; uniform mat4 u_place; varying float v_z;
-void main() { gl_Position = u_all * u_place * vec4(a_at, 1.0); v_z = gl_Position.z * 0.5 + 0.5; }
+void main() { vec4 own = vec4(a_at, 1.0); vec3 side = vec3(0.0); bend(own, side); gl_Position = u_all * u_place * own; v_z = gl_Position.z * 0.5 + 0.5; }
 )";
 const char kDepthFragment[] = R"(
 precision highp float; varying float v_z;
@@ -229,7 +240,8 @@ public:
             for (auto& [p, t] : lights_) gl.DeleteTextures(1, &t);
             for (Buffer* b : {&main_, &mirror_, &shadow_, &glow_[0], &glow_[1]}) free(*b);
             gl.DeleteBuffers(1, &plate_), gl.DeleteBuffers(1, &grains_), gl.DeleteBuffers(1, &pane_), gl.DeleteFramebuffers(1, &frame_);
-            for (GLuint p : {room_.id, depth_.id, outside_.id, grain_.id, blur_.id, last_.id}) gl.DeleteProgram(p);
+            gl.DeleteBuffers(1, &soft_);
+            for (GLuint p : {room_.id, depth_.id, skin_.id, skinDepth_.id, outside_.id, grain_.id, blur_.id, last_.id}) gl.DeleteProgram(p);
             SDL_GL_MakeCurrent(window_, sdl);
         }
         SDL_GL_DeleteContext(own_);
@@ -320,11 +332,13 @@ private:
     };
     struct Piece {
         GLuint points = 0, list = 0, few = 0;
-        size_t light = 0, shade = 0;  // where they begin in `points`
+        size_t light = 0, shade = 0, joints = 0;  // where they begin in `points`
         bool hasLight = false, hasShade = false, big = false;
         GLsizei count = 0, fewCount = 0;
+        size_t count4 = 0;  // of its points, four bytes each
     };
     struct Kept {
+        unsigned long long serial = 0;
         std::map<const Part*, Piece> pieces;
         std::map<int, GLuint> pictures;
     };
@@ -333,7 +347,7 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_GLContext own_ = nullptr;
     std::string why_;
-    Program room_, depth_, outside_, grain_, blur_, last_;
+    Program room_, depth_, skin_, skinDepth_, outside_, grain_, blur_, last_;
     GLuint plate_ = 0, grains_ = 0, pane_ = 0, frame_ = 0;
     Buffer main_, mirror_, shadow_, glow_[2];
     Target shown_[2];
@@ -347,7 +361,16 @@ private:
         const char* e = reinterpret_cast<const char*>(gl.GetString(EXTENSIONS));
         wide_ = e && std::strstr(e, "GL_OES_element_index_uint");
         const std::vector<const char*> room{"a_at", "a_normal", "a_uv", "a_light", "a_shade"};
-        if (!program(room_, kRoomVertex, kRoomFragment, room) || !program(depth_, kDepthVertex, kDepthFragment, {"a_at"}) || !program(outside_, kOutsideVertex, kOutsideFragment, {"a_at"}) ||
+        GLint most = 0;
+        gl.GetIntegerv(0x8DFB, &most);  // MAX_VERTEX_UNIFORM_VECTORS
+        bones_ = std::clamp((most - 24) / 3, 1, 160);
+        std::string skin = kSkin;
+        skin.replace(skin.find("BONES"), 5, std::to_string(bones_ * 3));
+        const std::string stiff = kStiff, roomText = stiff + kRoomVertex, depthText = stiff + kDepthVertex, roomSkin = skin + kRoomVertex, depthSkin = skin + kDepthVertex;
+        std::vector<const char*> bent = room;
+        bent.push_back("a_joints"), bent.push_back("a_weights");
+        gl.GenBuffers(1, &soft_);
+        if (!program(room_, roomText.c_str(), kRoomFragment, room) || !program(depth_, depthText.c_str(), kDepthFragment, {"a_at"}) || !program(skin_, roomSkin.c_str(), kRoomFragment, bent) || !program(skinDepth_, depthSkin.c_str(), kDepthFragment, bent) || !program(outside_, kOutsideVertex, kOutsideFragment, {"a_at"}) ||
             !program(grain_, kGrainVertex, kGrainFragment, {"a_seed"}) || !program(blur_, kPlateVertex, kBlurFragment, {"a_at"}) || !program(last_, kPlateVertex, kLastFragment, {"a_at"}))
             return false;
         gl.GenFramebuffers(1, &frame_), gl.GenBuffers(1, &plate_), gl.GenBuffers(1, &grains_), gl.GenBuffers(1, &pane_);
@@ -417,7 +440,7 @@ private:
     void use(const Program& p) { gl.UseProgram(p.id); }
     void texture(int unit, GLuint id) { gl.ActiveTexture(TEXTURE0 + GLenum(unit)), gl.BindTexture(TEXTURE_2D, id); }
     void only(int n) {  // the first n of what a vertex has
-        for (GLuint i = 0; i < 5; i++) i < GLuint(n) ? gl.EnableVertexAttribArray(i) : gl.DisableVertexAttribArray(i);
+        for (GLuint i = 0; i < 7; i++) i < GLuint(n) ? gl.EnableVertexAttribArray(i) : gl.DisableVertexAttribArray(i);
     }
     void plate() {
         only(1), gl.BindBuffer(ARRAY, plate_), gl.VertexAttribPointer(0, 2, FLOAT, 0, 0, nullptr);
@@ -489,13 +512,15 @@ private:
         Piece& q = k.pieces[&p];
         if (q.points) return q;
         const size_t n = p.vertices.size(), a = n * sizeof(Vertex);
-        q.hasLight = p.light.size() == n * 2, q.hasShade = p.shade.size() == n, q.light = a, q.shade = a + n * 8;
-        std::vector<uint8_t> all(a + n * 9);
+        q.hasLight = p.light.size() == n * 2, q.hasShade = p.shade.size() == n, q.light = a, q.shade = a + n * 8, q.joints = (a + n * 9 + 3) / 4 * 4;
+        const bool skinned = p.joints.size() == n * 4;
+        std::vector<uint8_t> all(skinned ? q.joints + n * 20 : a + n * 9);
+        if (skinned) std::memcpy(&all[q.joints], p.joints.data(), n * 4), std::memcpy(&all[q.joints + n * 4], p.weights.data(), n * 16);
         std::memcpy(all.data(), p.vertices.data(), a);
         if (q.hasLight) std::memcpy(&all[q.light], p.light.data(), n * 8);
         if (q.hasShade) std::memcpy(&all[q.shade], p.shade.data(), n);
         gl.GenBuffers(1, &q.points), gl.BindBuffer(ARRAY, q.points), gl.BufferData(ARRAY, ptrdiff_t(all.size()), all.data(), STATIC);
-        q.big = n > 65535;
+        q.big = n > 65535, q.count4 = n * 4;
         auto list = [&](const std::vector<uint32_t>& from, GLuint& to, GLsizei& count) {
             if (from.empty() || (q.big && !wide_)) return;
             count = GLsizei(from.size());
@@ -509,9 +534,39 @@ private:
         list(p.indices, q.list, q.count), list(p.few, q.few, q.fewCount);
         return q;
     }
+    Kept& keptOf(const Model& m) {
+        Kept& k = kept_[&m];
+        if (k.serial && k.serial != m.serial) drop(k), k = {};  // another one has taken its place in memory
+        k.serial = m.serial;
+        return k;
+    }
+    // Every piece of a body: by the card where it can, and here what changes its shape, as a face, or has too many joints.
+    // f(piece, material, there, points): `there` says that the card bends it; if not, `points` holds it bent already.
+    template <class F>
+    void eachOf(const Shot::Body& b, F f) {
+        const Model& m = *b.model;
+        Kept& k = keptOf(m);
+        for (size_t i = 0; i < m.nodes.size(); i++) {
+            const Node& n = m.nodes[i];
+            if (n.mesh < 0) continue;
+            for (const Part& p : m.meshes[size_t(n.mesh)].parts) {
+                const bool there = n.skin >= 0 && !p.joints.empty() && p.shapes.empty() && int(m.skins[size_t(n.skin)].joints.size()) <= bones_;
+                Piece& q = piece(k, p);
+                if (there) b.pose->rows(m.skins[size_t(n.skin)], rows_);
+                else b.pose->bend(int(i), p, soft), gl.BindBuffer(ARRAY, soft_), gl.BufferData(ARRAY, ptrdiff_t(soft.size() * sizeof(Vertex)), soft.data(), STREAM);
+                f(k, q, p.material >= 0 ? m.materials[size_t(p.material)] : Material(), there, there ? q.points : soft_);
+            }
+        }
+    }
+    void skinned(const Program& p, const Piece& q) {
+        for (GLuint a : {5u, 6u}) gl.EnableVertexAttribArray(a);
+        const size_t n = q.joints;
+        gl.VertexAttribPointer(5, 4, UBYTE, 0, 4, reinterpret_cast<const void*>(n)), gl.VertexAttribPointer(6, 4, FLOAT, 0, 16, reinterpret_cast<const void*>(n + q.count4));
+        gl.Uniform4fv(p("u_bones"), GLsizei(rows_.size() / 4), rows_.data());
+    }
     template <class F>  // every piece of a model as it stands, with its material
     void each(const Model& m, F f) {
-        Kept& k = kept_[&m];
+        Kept& k = keptOf(m);
         std::vector<Mat4> at(m.nodes.size());
         for (int i : m.order) {
             const Node& n = m.nodes[size_t(i)];
@@ -529,7 +584,7 @@ private:
     }
 
     void sun(const Shot& s) {
-        shaded_ = s.shadows && !s.things.empty() && ready(shadow_, kShadow, kShadow, true);
+        shaded_ = s.shadows && (!s.things.empty() || s.body.model) && ready(shadow_, kShadow, kShadow, true);
         if (!shaded_) return;
         const Vec3 way = unit(s.sunWay);
         Mat4 flat;  // a box of 8 x 8 x 14 metres, seen from the light
@@ -547,30 +602,46 @@ private:
                     gl.BindBuffer(ARRAY, p.points), gl.VertexAttribPointer(0, 3, FLOAT, 0, sizeof(Vertex), nullptr);
                     go(p, true);
                 });
+        if (s.body.model)
+            for (const bool card : {true, false}) {
+                const Program& p = card ? skinDepth_ : depth_;
+                use(p), gl.UniformMatrix4fv(p("u_all"), 1, 0, sunAll_.m), gl.UniformMatrix4fv(p("u_place"), 1, 0, s.body.at.m);
+                eachOf(s.body, [&](Kept&, const Piece& q, const Material& m, bool there, GLuint points) {
+                    if (there != card || m.blend) return;
+                    gl.BindBuffer(ARRAY, points), only(1), gl.VertexAttribPointer(0, 3, FLOAT, 0, sizeof(Vertex), nullptr);
+                    if (there) skinned(p, q);
+                    go(q, false);
+                });
+            }
+        only(1);
     }
 
     void paint(const Shot& s, const Mat4& all, Vec3 eye, int w, int h, float cut, bool under) {
         gl.Enable(DEPTH_TEST), gl.DepthMask(1), gl.Disable(BLEND), gl.Disable(CULL);
+        auto ready_ = [&](const Program& p) {
+            use(p);
+            gl.UniformMatrix4fv(p("u_all"), 1, 0, all.m), gl.UniformMatrix4fv(p("u_sunAll"), 1, 0, sunAll_.m);
+            auto v3 = [&](const char* n, Vec3 v) { gl.Uniform3f(p(n), v.x, v.y, v.z); };
+            v3("u_eye", eye), v3("u_dayTint", s.dayTint), v3("u_lampTint", s.lampTint), v3("u_ambient", s.ambient), v3("u_sunWay", unit(s.sunWay));
+            gl.Uniform1f(p("u_scale"), s.scale), gl.Uniform1f(p("u_cut"), cut), gl.Uniform1f(p("u_under"), under), gl.Uniform1f(p("u_exposure"), s.exposure), gl.Uniform1f(p("u_hasShadow"), shaded_ && s.shadows);
+            gl.Uniform2f(p("u_screen"), float(w), float(h)), gl.Uniform4f(p("u_window"), s.window[0], s.window[1], s.window[2], s.window[4]);
+            float bulbs[Shot::kLamps * 8] = {}, blobs[Shot::kBlobs * 4] = {};
+            for (int i = 0; i < std::min(Shot::kLamps, int(s.bulbs.size())); i++) {
+                const Shot::Lamp& b = s.bulbs[size_t(i)];
+                const float v[8] = {b.at.x, b.at.y, b.at.z, b.size, b.color.x, b.color.y, b.color.z, 0};
+                std::copy(v, v + 8, bulbs + i * 8);
+            }
+            for (int i = 0; i < std::min(Shot::kBlobs, int(s.blobs.size())); i++) {
+                const Shot::Blob& b = s.blobs[size_t(i)];
+                const float v[4] = {b.at.x, b.at.z, b.radius, b.power};
+                std::copy(v, v + 4, blobs + i * 4);
+            }
+            gl.Uniform4fv(p("u_bulbs"), Shot::kLamps * 2, bulbs), gl.Uniform4fv(p("u_blobs"), Shot::kBlobs, blobs);
+            for (const auto& [n, unit_] : {std::pair<const char*, int>{"u_picture", 0}, {"u_dayMap", 1}, {"u_lampMap", 2}, {"u_shadow", 3}, {"u_mirror", 4}}) gl.Uniform1i(p(n), unit_);
+        };
         const Program& p = room_;
-        use(p);
-        gl.UniformMatrix4fv(p("u_all"), 1, 0, all.m), gl.UniformMatrix4fv(p("u_sunAll"), 1, 0, sunAll_.m);
+        ready_(p);
         auto v3 = [&](const char* n, Vec3 v) { gl.Uniform3f(p(n), v.x, v.y, v.z); };
-        v3("u_eye", eye), v3("u_dayTint", s.dayTint), v3("u_lampTint", s.lampTint), v3("u_ambient", s.ambient), v3("u_sunWay", unit(s.sunWay));
-        gl.Uniform1f(p("u_scale"), s.scale), gl.Uniform1f(p("u_cut"), cut), gl.Uniform1f(p("u_under"), under), gl.Uniform1f(p("u_exposure"), s.exposure), gl.Uniform1f(p("u_hasShadow"), shaded_ && s.shadows);
-        gl.Uniform2f(p("u_screen"), float(w), float(h)), gl.Uniform4f(p("u_window"), s.window[0], s.window[1], s.window[2], s.window[4]);
-        float bulbs[Shot::kLamps * 8] = {}, blobs[Shot::kBlobs * 4] = {};
-        for (int i = 0; i < std::min(Shot::kLamps, int(s.bulbs.size())); i++) {
-            const Shot::Lamp& b = s.bulbs[size_t(i)];
-            const float v[8] = {b.at.x, b.at.y, b.at.z, b.size, b.color.x, b.color.y, b.color.z, 0};
-            std::copy(v, v + 8, bulbs + i * 8);
-        }
-        for (int i = 0; i < std::min(Shot::kBlobs, int(s.blobs.size())); i++) {
-            const Shot::Blob& b = s.blobs[size_t(i)];
-            const float v[4] = {b.at.x, b.at.z, b.radius, b.power};
-            std::copy(v, v + 4, blobs + i * 4);
-        }
-        gl.Uniform4fv(p("u_bulbs"), Shot::kLamps * 2, bulbs), gl.Uniform4fv(p("u_blobs"), Shot::kBlobs, blobs);
-        for (const auto& [n, unit_] : {std::pair<const char*, int>{"u_picture", 0}, {"u_dayMap", 1}, {"u_lampMap", 2}, {"u_shadow", 3}, {"u_mirror", 4}}) gl.Uniform1i(p(n), unit_);
         const GLuint day = light(s.day), lamps = light(s.lamps);
         auto model = [&](const Model& m, const Mat4& place, const Shot::Thing* t) {
             each(m, [&](Kept& k, const Piece& q, const Material& c, const Mat4& at) {
@@ -598,6 +669,26 @@ private:
         if (s.base) model(*s.base, Mat4(), nullptr);
         for (const Shot::Thing& t : s.things)
             if (t.model) model(*t.model, t.at, &t);
+        if (s.body.model)
+            for (const bool card : {true, false}) {
+                const Program& b = card ? skin_ : room_;
+                if (card) ready_(b);
+                else use(b);
+                gl.UniformMatrix4fv(b("u_place"), 1, 0, s.body.at.m), gl.Uniform1f(b("u_baked"), 0), gl.Uniform3f(b("u_chosen"), 0, 0, 0);
+                gl.Uniform3f(b("u_day"), s.body.day.x, s.body.day.y, s.body.day.z), gl.Uniform3f(b("u_lamp"), s.body.lamp.x, s.body.lamp.y, s.body.lamp.z);
+                texture(1, 0), texture(2, 0), texture(3, shadow_.color), texture(4, 0);
+                eachOf(s.body, [&](Kept& k, const Piece& q, const Material& c, bool there, GLuint points) {
+                    if (there != card || c.a < .02f) return;
+                    const GLuint pic = c.picture >= 0 ? picture(k, *s.body.model, c.picture) : 0;
+                    texture(0, pic), gl.BindBuffer(ARRAY, points), only(3), one();
+                    gl.VertexAttribPointer(0, 3, FLOAT, 0, sizeof(Vertex), nullptr), gl.VertexAttribPointer(1, 3, FLOAT, 0, sizeof(Vertex), reinterpret_cast<const void*>(12)), gl.VertexAttribPointer(2, 2, FLOAT, 0, sizeof(Vertex), reinterpret_cast<const void*>(24));
+                    if (there) skinned(b, q);
+                    gl.Uniform4f(b("u_base"), c.r, c.g, c.b, c.a), gl.Uniform4f(b("u_kind"), c.metal, c.rough, c.picture >= 0, 0);
+                    gl.Uniform3f(b("u_glow"), c.glowR, c.glowG, c.glowB);
+                    go(q, false);
+                });
+            }
+        only(1);
         if (s.window[2] > s.window[0]) {
             const float a = s.window[0], b = s.window[1], c = s.window[2], d = s.window[3], z = s.window[4], v[] = {a, b, z, c, b, z, a, d, z, c, d, z};
             const Program& o = outside_;
@@ -612,6 +703,10 @@ private:
         if (attrib_) attrib_(4, 1);
     }
     void(GLAPI_CALL* attrib_)(GLuint, float) = nullptr;
+    int bones_ = 1;
+    GLuint soft_ = 0;                  // what is bent here goes to the card by this one
+    std::vector<Vertex> soft;
+    std::vector<float> rows_;
 
     void grainsOf(const Shot& s, const Mat4& all, int h, float cut) {
         const Program& p = grain_;

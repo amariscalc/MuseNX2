@@ -37,6 +37,10 @@ avatar::Dress App::dressOf(const std::string& id) const {
     if (i >= 0 && !cast_.packs[size_t(i)].model.empty()) avatar::Dress::load(dressPath(id), d);
     return d;
 }
+float App::dressSize(const std::string& id) {
+    if (id != sizeOf_) sizeOf_ = id, size_ = dressOf(id).size;
+    return size_;
+}
 int App::castPages() {
     const AvatarView* v = castView(characterOf(selected_));
     if (!v || !v->model()) return castPage_ = std::min(castPage_, 3), 4;
@@ -176,6 +180,7 @@ void App::studioChange(int row, int step) {
         }
     }
     ::mkdir(platform::dataPath("dress").c_str(), 0777);
+    sizeOf_.clear();
     if (!d.save(dressPath(who))) return say(tr("No se ha podido guardar", "It could not be saved"));
     if (const auto i = castViews_.find(who); i != castViews_.end()) {
         if (!again) return void(castViews_.erase(i));

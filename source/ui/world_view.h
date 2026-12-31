@@ -41,7 +41,13 @@ public:
         model::Vec3 day, lamp;     // the light that there is there
     };
     Actor actor() const;
+    float tall() const { return tall_; }
     void setBody(float tall) { tall_ = tall; }
+    // Whoever is drawn with the room, in its depth and with its shadow: as its joints are in this picture. Null: nobody, and
+    // who is there is a picture that goes over it.
+    void setWho(const model::Model* model, const model::Pose* pose, const model::Mat4& at) { who_ = {model, pose, at, {}, {}}, holds_ = 0; }
+    void setBook(const model::Mat4& at, float much);  // what it reads, between its hands
+    bool hasWho() const { return drawn_ && who_.model; }
     world::Life& life() { return life_; }
     const world::Life& life() const { return life_; }
     void live(float dt, const world::Life::Now& now) { life_.update(dt, now); }
@@ -102,6 +108,12 @@ private:
     double time_ = 0, hour_ = 12, fixedHour_ = -1, flashAt_ = 1e9, touchedLamps_ = -10;
     float leanX_ = 0, leanY_ = 0, near_ = 0, shift_ = 0, yaw_ = 0, pitch_ = 0, zoom_ = 1, lit_ = 0, tall_ = .95f, mirror_ = 1, bloom_ = 1;
     rooms::Sky sky_;
+    model::Shot::Body who_;
+    std::unique_ptr<model::Model> book_;
+    model::Mat4 bookAt_;
+    float holds_ = 0;
+    int pending_ = -1;                         // what it has been sent to use: a thing, or -2 the lamps
+    void measure();                            // how high the seats, the beds and the desks are, by the room itself
     int chosen_ = -1;
     SDL_Texture* stills_[2] = {nullptr, nullptr};
     int stillW_ = 0, stillH_ = 0;
