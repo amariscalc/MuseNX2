@@ -78,6 +78,7 @@ The performance profile *Saving* works out 32 poses a second, and a character th
 `make -f Makefile.host test`. In a computer, and **not on a console**:
 
 - the knee of Candela 3D opens and closes 74° as it walks, and 63° as it sits down; its arms swing 34°;
+- how far each turn of `walk`, `stroll`, `run` and `sprint` takes it is what the toes on the floor do under the body, within 5%;
 - the same movement gives five skeletons the same shape, with less than 4° between them: names of Mixamo, Unreal and Blender, arms in A, joints turned anyhow, centimetres, and looking the other way;
 - waving over a walk moves the hand and leaves the legs within 4 mm;
 - seven minutes of life in each of the three rooms: a foot on the floor goes 2.2 cm at most from where it stepped, no joint jumps, and the pelvis is within 1.2 cm of the seat;

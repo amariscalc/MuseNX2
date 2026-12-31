@@ -105,10 +105,9 @@ for s, x in ((L, 1), (R, -1)): c.turn(s + "Shoulder", rz(x * 3.6 * w)).turn(s + 
 out["breathe"] = c
 
 # ---- How far a step goes: what the foot that is on the floor does under the body --------------------------------------------
-def stride(c):
+def stride(c):  # the toes, while they are flat on it: the heel is already leaving
     p = c.points(); go = []
-    for s in (L, R):
-        for b in ("Foot", "Toes"): z, y = p[:, I[s + b], 2], p[:, I[s + b], 1]; v = -np.diff(z) * FPS; low = (y[1:] + y[:-1]) / 2; on = low < low.min() + .022; go.append(np.median(v[on]))
+    for s in (L, R): z, y = p[:, I[s + "Toes"], 2], p[:, I[s + "Toes"], 1]; v = -np.diff(z) * FPS; low = np.maximum(y[1:], y[:-1]); go.append(np.median(v[low < y.min() + .004]))
     return float(np.mean(go)) * (len(c) - 1) / FPS / LEG
 for n in ("walk", "stroll", "run", "sprint"): out[n].more["stride"] = round(stride(out[n]), 4)
 for n, c in out.items():  # the ends of what repeats meet
