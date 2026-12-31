@@ -9,6 +9,7 @@
 
 #include "core/json.h"
 #include "core/zip.h"
+#include "meshoptimizer.h"
 
 namespace mnx::model {
 namespace {
@@ -106,6 +107,7 @@ const char* part(const File& f, const cJSON* p, Model& m, Part& out) {
     } else
         for (size_t i = 0; i + 2 < n; i += 3) out.indices.insert(out.indices.end(), {uint32_t(i), uint32_t(i + 1), uint32_t(i + 2)});
     m.triangles += out.indices.size() / 3;
+    meshopt_optimizeVertexCache(out.indices.data(), out.indices.data(), out.indices.size(), n);  // in the order in which the card works the least
     std::vector<Vec3> normals;
     if (f.vectors(whole(a, "NORMAL"), normals, n)) {
         for (size_t i = 0; i < n; i++) out.vertices[i].normal = normals[i];
@@ -384,17 +386,13 @@ bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error, bool 
 void simplify(Part& p, float cell) {
     p.few.clear();
     if (cell <= 0 || p.indices.size() < 600) return;
-    std::map<std::tuple<int, int, int>, uint32_t> cells;
-    std::vector<uint32_t> to(p.vertices.size());
-    for (size_t i = 0; i < p.vertices.size(); i++) {
-        const Vec3 a = p.vertices[i].at;
-        to[i] = cells.emplace(std::make_tuple(int(std::floor(a.x / cell)), int(std::floor(a.y / cell)), int(std::floor(a.z / cell))), uint32_t(i)).first->second;
-    }
-    for (size_t i = 0; i + 2 < p.indices.size(); i += 3) {
-        const uint32_t a = to[p.indices[i]], b = to[p.indices[i + 1]], c = to[p.indices[i + 2]];
-        if (a != b && b != c && a != c) p.few.insert(p.few.end(), {a, b, c});
-    }
-    if (p.few.size() * 10 > p.indices.size() * 8) p.few.clear();  // it is not worth it
+    // meshoptimizer takes away the triangles whose lack is seen the least, up to a third of them or to where it would be seen.
+    std::vector<uint32_t> out(p.indices.size());
+    const size_t n = meshopt_simplify(out.data(), p.indices.data(), p.indices.size(), &p.vertices[0].at.x, p.vertices.size(), sizeof(Vertex), p.indices.size() / 9 * 3, cell, meshopt_SimplifyErrorAbsolute, nullptr);
+    if (!n || n * 10 > p.indices.size() * 8) return;  // it is not worth it
+    out.resize(n);
+    meshopt_optimizeVertexCache(out.data(), out.data(), n, p.vertices.size());
+    p.few = std::move(out);
 }
 
 bool attach(Model& to, const Model& what, int node, Vec3 move, Quat turn, Vec3 scale) {

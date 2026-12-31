@@ -197,23 +197,32 @@ void Actor::feet(float dt, const Now& n, Pose& p, bool stands) {
         const float ankle = human_.at[size_t(foot)].y;  // over the floor, when it is flat on it
         const float rise = own[s].y - ankle;
         // On the floor it stays where it stepped until it leaves it, whatever the body does over it.
-        const bool on = stands && rise < .045f * leg && (n.speed < 2.3f * leg * n.scale || rise < .02f * leg);
         const Vec3 room = toRoom(n, own[s]);
-        if (on && !f.held && f.weight < .35f) f.held = true, f.at = room;
+        const float goes = dt > 1e-5f ? std::hypot(room.x - f.was.x, room.z - f.was.z) / dt : 0;  // one that is still going forward has not stepped yet
+        f.was = room;
+        // Where it sits as well, if the floor is not too far for its leg: then they hang.
+        const float reaches = human_.leg - ankle + human_.floor;
+        const Vec3 hip = place(p, human_, sided(kUpperLeg, s)), after = place(p, human_, foot);
+        const bool sits = n.seated > 0 && n.flat < .01f && n.pelvis.y > n.root.y + .12f;
+        const Vec3 kept = f.held ? toModel(n, f.at) : after, down{kept.x, ankle, kept.z};
+        const bool rests = sits && dot(down - hip, down - hip) < std::pow(reaches * .985f, 2.f) && (f.held || after.y - ankle < .06f * leg);
+        const bool on = rests || (stands && !sits && rise < .045f * leg && (f.held || goes < .45f * leg * n.scale) && (n.speed < 2.3f * leg * n.scale || rise < .02f * leg));
+        if (on && !f.held && f.weight < .35f) f.held = true, f.at = toRoom(n, sits ? Vec3{after.x, ankle, after.z} : own[s]);
         if (f.held) {
             const float off = std::hypot(room.x - f.at.x, room.z - f.at.z);
-            if (!on || off > .34f * leg * n.scale) f.held = false;
+            if (!on || (!sits && off > .34f * leg * n.scale)) f.held = false;
             else slid_ = std::max(slid_, off * (1 - f.weight));
         }
-        f.weight = std::clamp(f.weight + (f.held ? dt / .07f : -dt / .11f), 0.f, 1.f);
+        f.weight = std::clamp(f.weight + (f.held ? dt / .05f : -dt / .11f), 0.f, 1.f);
         const Vec3 now = place(p, human_, foot);
         Vec3 to = now;
         float w = 0;
-        if (stands || n.seated < 1) {
+        const float k = smooth(f.weight), up = 1 - smooth(n.seated);
+        if (stands || n.seated < 1) to = blend(now, Vec3{own[s].x, std::max(own[s].y, ankle), own[s].z}, up), w = 1;
+        if (k > 0) {
             Vec3 held = toModel(n, f.at);
-            held.y = std::max(own[s].y, ankle);
-            const float k = smooth(f.weight), up = 1 - smooth(n.seated);
-            to = blend(now, blend(Vec3{own[s].x, std::max(own[s].y, ankle), own[s].z}, held, k), up), w = 1;
+            held.y = sits ? ankle : std::max(own[s].y, ankle);
+            to = blend(to, held, k), w = 1;
         }
         if (n.seated > 0 && n.flat < .5f) {
             // Where it sits, its feet are on the floor if they get to it, and hang if they do not.

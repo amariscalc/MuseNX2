@@ -305,7 +305,7 @@ void App::startImport() {
     ::mkdir(platform::dataPath("import").c_str(), 0777);
     std::vector<std::string> zips;
     for (const std::string& f : listFolder(platform::dataPath("import"), false))
-        if (const std::string e = endOf(f); e == "zip" || e == "glb" || e == "gltf" || e == "vrm") zips.push_back(f);
+        if (const std::string e = endOf(f); e == "zip" || e == "glb" || e == "gltf" || e == "vrm" || e == "vrma") zips.push_back(f);
     if (zips.empty()) return say(std::string(tr("Pon los ZIP o los modelos GLB en ", "Put the ZIP files or the GLB models in ")) + platform::dataPath("import"));
     imports_ = {};
     imports_.zips = zips;
@@ -316,6 +316,23 @@ void App::startImport() {
         for (const std::string& f : me.imports_.zips) {
             std::string error;
             const std::string from = platform::dataPath("import/" + f), temp = platform::dataPath("import/unpacked");
+            if (const std::string e = endOf(f); e == "vrma" || e == "glb") {  // movements, and nobody in them
+                model::Model m;
+                std::string why;
+                if (model::loadGlb(from, m, why, true) && (e == "vrma" || !m.triangles)) {
+                    const model::Humanoid h = model::humanoidOf(m);
+                    ::mkdir(platform::dataPath("animations").c_str(), 0777);
+                    const bool good = h.good() && std::rename(from.c_str(), platform::dataPath("animations/" + f).c_str()) == 0;
+                    logf("import: %s: %s", f.c_str(), good ? "movements" : h.good() ? "the card did not take it" : ("it lacks " + h.missing).c_str());
+                    if (good) me.imports_.moves++;
+                    else me.imports_.problem = f;
+                    continue;
+                }
+                if (e == "vrma") {
+                    logf("import: %s: %s", f.c_str(), why.c_str()), me.imports_.problem = f;
+                    continue;
+                }
+            }
             removeFolder(temp);
             ::mkdir(temp.c_str(), 0777);
             std::string base = f.substr(0, f.find_last_of('.'));
@@ -332,6 +349,10 @@ void App::startImport() {
                 ok = rooms::loadRoom(temp, room, error);
             } else if (ok) {
                 ok = avatar::loadPack(temp, pack, error);
+                model::Model m;
+                std::string why;
+                if (ok && !pack.model.empty() && model::loadGlb(temp + "/" + pack.model, m, why))
+                    if (const model::Humanoid h = model::humanoidOf(m); !h.good()) me.imports_.stiff = f, logf("import: %s: it lacks %s: its joints cannot be moved", f.c_str(), h.missing.c_str());
             }
             // Who made it says for which MuseNX2: a later kind of package may have what this one does not know.
             std::vector<uint8_t> label;
@@ -361,9 +382,14 @@ void App::updateImport() {
     if (!importer_ || !imported_) return;
     SDL_WaitThread(importer_, nullptr);
     importer_ = nullptr;
+    for (auto& v : views_)
+        if (WorldView* w = v->world()) w->setWho(nullptr, nullptr, {});  // nobody of those that go is drawn again
     if (!imports_.avatars.empty()) loadCast();
+    if (imports_.moves) ModelView::again(), castViews_.clear(), motionWho_.clear();  // all of them can do it now
     for (const std::string& id : imports_.rooms) placeRoom(id);
     if (!imports_.problem.empty()) say(imports_.problem + tr(": no se ha podido importar; el motivo está en musenx2.log", ": it could not come in; musenx2.log says why"));
+    else if (!imports_.stiff.empty()) say(imports_.stiff + tr(": no tiene un esqueleto que se entienda; se moverá entero. Avatares › Animación › Diagnóstico", ": it has no skeleton that is understood; it will move whole. Avatars › Animation › Diagnosis"));
+    else if (imports_.moves) say(std::to_string(imports_.moves) + tr(" archivos de animación nuevos", " files of movements, new"));
     else say(std::to_string(imports_.avatars.size()) + tr(" personajes y ", " characters and ") + std::to_string(imports_.rooms.size()) + tr(" habitaciones nuevas", " rooms, new"));
 }
 
@@ -418,6 +444,7 @@ void App::handleAvatars(Button b) {
             break;
         }
         case 4: handleStudio(b); break;
+        case 5: handleMotion(b); break;
         default:
             if (placing_) {  // the mouth, by the buttons
                 AvatarView* v = castView(characterOf(selected_));
@@ -522,6 +549,8 @@ void App::drawAvatars(float a) {
         canvas_.text(stage.cx(), r.y + r.h + 64, tr("Se guarda solo para esta habitación", "It is kept for this room only"), Font::Regular, 16, kMuted.alpha(a), Align::Center);
     } else if (castPage_ == 4 && v && v->model()) {
         drawStudioStage(stage, *v, a);
+    } else if (castPage_ == 5 && v && v->model()) {
+        drawMotionStage(stage, *v, a);
     } else if (v) {
         canvas_.glow(stage.cx(), stage.y + 250, 250, 230, Color{v->pack().r, v->pack().g, v->pack().b, .22f * a});
         v->draw(canvas_, stage.cx(), stage.y + 404, 330 / v->pack().scale, a);
@@ -534,7 +563,7 @@ void App::drawAvatars(float a) {
     }
 
     canvas_.glass(panel, 28, a);
-    const char* const pages[] = {tr("Personajes", "Characters"), tr("Estados", "States"), tr("Personalidad", "Personality"), tr("Sitio", "Place"), tr("Estilo 3D", "3D style")};
+    const char* const pages[] = {tr("Personajes", "Characters"), tr("Estados", "States"), tr("Personalidad", "Personality"), tr("Sitio", "Place"), tr("Estilo 3D", "3D style"), tr("Animación", "Animation")};
     float x = panel.x + 18;
     for (int i = 0; i < castPages(); i++) {
         const float w = canvas_.textWidth(pages[i], Font::Bold, 16) + 30;
@@ -545,6 +574,7 @@ void App::drawAvatars(float a) {
         x += w + 6;
     }
     if (castPage_ == 4) return drawStudio(panel, a);
+    if (castPage_ == 5) return drawMotion(panel, a);
     if (castPage_ == 0) {
         const std::string own = views_.empty() ? "" : prefs(selected_).avatar, now = own.empty() ? config_.avatar : own;
         const int top = std::max(0, castAt_ / kColumns - kShownRows + 1);

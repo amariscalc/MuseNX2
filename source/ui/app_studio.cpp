@@ -37,6 +37,10 @@ avatar::Dress App::dressOf(const std::string& id) const {
     if (i >= 0 && !cast_.packs[size_t(i)].model.empty()) avatar::Dress::load(dressPath(id), d);
     return d;
 }
+namespace {
+// What MuseNX2 asked of a character is called otherwise in the library.
+std::string clipOfActor(const std::string& n) { return n == "work" ? "type" : n == "lie" ? "sleep" : n; }
+}  // namespace
 float App::dressSize(const std::string& id) {
     if (id != sizeOf_) sizeOf_ = id, size_ = dressOf(id).size;
     return size_;
@@ -44,7 +48,7 @@ float App::dressSize(const std::string& id) {
 int App::castPages() {
     const AvatarView* v = castView(characterOf(selected_));
     if (!v || !v->model()) return castPage_ = std::min(castPage_, 3), 4;
-    return 5;
+    return 6;
 }
 
 // The rows of the tab that shows. `id` is what studioChange() looks at.
@@ -77,11 +81,16 @@ std::vector<App::Choice> App::studioRows() {
         case 1:
             for (const std::string& n : avatar::clipNames()) {
                 const int c = v->model()->clipOf(n);
-                rows.push_back({called(n), given(d.clips, n, c >= 0 ? m.clips[size_t(c)].name : ""), n});
+                if (const model::Actor* actor = v->model()->actor()) rows.push_back({called(n), given(d.clips, n, actor->animator().find(clipOfActor(n)) >= 0 ? tr("El de la biblioteca", "The library's") : ""), clipOfActor(n)});
+                else rows.push_back({called(n), given(d.clips, n, c >= 0 ? m.clips[size_t(c)].name : ""), n});
             }
             break;
         case 2:
             for (const std::string& n : avatar::shapeNames()) rows.push_back({n == "happy" ? tr("Ojos contentos", "Happy eyes") : n == "sad" ? tr("Ojos tristes", "Sad eyes") : called(n), given(d.shapes, n, v->model()->shapeOf(n)), n});
+            for (const std::string& n : avatar::shapeNames()) {  // and how strong each one is
+                const auto k = d.strength.find(n);
+                rows.push_back({std::string(tr("Fuerza · ", "Strength · ")) + (n == "happy" ? tr("ojos contentos", "happy eyes") : n == "sad" ? tr("ojos tristes", "sad eyes") : called(n)), format("%.0f %%", double(k == d.strength.end() ? 1 : k->second) * 100), "strength:" + n});
+            }
             break;
         case 3:
             for (const model::Material& k : m.materials) {
@@ -134,11 +143,21 @@ void App::studioChange(int row, int step) {
         if (id == "reset") d = {}, again = true;
     } else if (studioTab_ == 1) {
         std::vector<std::string> names;
-        for (const model::Clip& c : m.clips) names.push_back(c.name);
+        if (const model::Actor* actor = v->model()->actor())
+            for (const auto& k : actor->animator().moves()) names.push_back(k.name);
+        else
+            for (const model::Clip& c : m.clips) names.push_back(c.name);
         cycle(d.clips, names);
         studioShows_ = id, studioAt_ = now_;
+    } else if (studioTab_ == 2 && id.rfind("strength:", 0) == 0) {
+        const std::string what = id.substr(9);
+        const float k = std::clamp((d.strength.count(what) ? d.strength[what] : 1.f) + .1f * float(step), 0.f, 2.f);
+        if (std::fabs(k - 1) < .01f) d.strength.erase(what);
+        else d.strength[what] = k;
+        studioShows_ = "face:" + what, studioAt_ = now_;
     } else if (studioTab_ == 2) {
         std::vector<std::string> names;
+        for (const model::Expression& k : m.expressions) names.push_back(k.name);
         for (const model::Mesh& k : m.meshes) names.insert(names.end(), k.shapeNames.begin(), k.shapeNames.end());
         cycle(d.shapes, names);
         studioShows_ = "face:" + id, studioAt_ = now_;

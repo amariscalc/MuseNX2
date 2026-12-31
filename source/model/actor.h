@@ -93,6 +93,7 @@ private:
     int eyes_ = -1, eye_[2] = {-1, -1};
     struct Foot {
         Vec3 at;                       // in the room, where it stepped
+        Vec3 was;                      // where its movement had it
         bool held = false;
         float weight = 0;
     } feet_[2];

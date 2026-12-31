@@ -108,6 +108,7 @@ public:
     std::string reportText(bool json);
     // The characters.
     std::string characterOf(int room) const;
+    std::string motionName();  // what the animation studio plays
     AvatarView* castView(const std::string& id);
     const avatar::Cast& cast() const { return cast_; }
     bool asleep() const { return asleep_; }
@@ -291,6 +292,15 @@ private:
     void handleStudio(Button button);
     bool actStudio(int id);
     void drawStudio(const Rect& panel, float alpha);
+    ModelView* motionBody();  // of the chosen character, once it is read
+    void updateMotion(float dt);
+    std::vector<Choice> motionRows();
+    void motionChange(int row, int step);
+    void handleMotion(Button button);
+    bool actMotion(int id);
+    void drawBones(const ModelView& model, float alpha, bool contacts);
+    void drawMotionStage(const Rect& stage, AvatarView& view, float alpha);
+    void drawMotion(const Rect& panel, float alpha);
     void drawStudioStage(const Rect& stage, AvatarView& view, float alpha);
     // The desk of Companion.
     void updateDesk(float dt);
@@ -496,6 +506,13 @@ private:
     int studioTab_ = 0, studioRow_ = 0, studioWear_ = 0;
     float studioYaw_ = 0, studioPitch_ = .05f, studioZoom_ = 1;
     std::string studioShows_;
+    std::string motionWho_;
+    int motionTab_ = 0, motionRow_ = 0, motionA_ = 0, motionB_ = 0, motionSpeed_ = 3, motionShows_ = 0;
+    float motionMix_ = 0;
+    double motionAt_ = 0;
+    bool motionPlays_ = true, motionFixes_ = false;
+    std::vector<uint8_t> motionMarks_;
+    Rect motionLine_{0, 0, 1, 1};
     double studioAt_ = -10;
     std::unique_ptr<AvatarView> studioOld_;  // the one that shows while its new clothes are read
     std::string studioWho_;
@@ -532,7 +549,8 @@ private:
     double draftAtTime_ = 0;
     struct {
         std::vector<std::string> zips, avatars, rooms, failed;
-        std::string problem;
+        std::string problem, stiff;
+        int moves = 0;
     } imports_;  // the thread's until imported_
     SDL_Thread* importer_ = nullptr;
     std::atomic<bool> imported_{false};

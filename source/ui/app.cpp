@@ -463,7 +463,7 @@ void App::setPrefs(int index, const Config::Room& p) {
 }
 
 void App::act(int id) {
-    if (actChat(id) || actCreator(id) || actStudio(id) || actDesk(id)) return;
+    if (actChat(id) || actCreator(id) || actStudio(id) || actMotion(id) || actDesk(id)) return;
     if (id >= kStrip && id < kStrip + 400) return id - kStrip == selected_ ? openRoom(selected_) : choose(id - kStrip);
     if (id >= kGroups && id < kGroups + kGroupCount) return setSettingGroup(id - kGroups);
     if (id >= kAreas && id < kAreas + 10) {
@@ -518,6 +518,7 @@ void App::act(int id) {
     if (id >= kPlace) return placeRow_ = (id - kPlace) / 2, movePlace(placeRow_, (id - kPlace) % 2 ? 1.f : -1.f);
     if (id >= kPages) {
         if (castPage_ == 1) avatar_.endPreview();
+        if (id == kPages + 5 && castPage_ != 5) studioYaw_ = .6f;  // a step is seen better from a side
         castPage_ = id - kPages;
         return;
     }
@@ -781,7 +782,7 @@ void App::handleTouch(const Touch& t) {
         touching_ = false;
         return;
     }
-    if (dragged_ && screen_ == Screen::Avatar && castPage_ == 4 && !full_ && touchX_ < 600) studioYaw_ += (t.x - lastX_) * .010f, studioPitch_ = std::clamp(studioPitch_ + (t.y - lastY_) * .006f, -.45f, 1.1f), lastX_ = t.x, lastY_ = t.y;
+    if (dragged_ && screen_ == Screen::Avatar && castPage_ >= 4 && !full_ && touchX_ < 600) studioYaw_ += (t.x - lastX_) * .010f, studioPitch_ = std::clamp(studioPitch_ + (t.y - lastY_) * .006f, -.45f, 1.1f), lastX_ = t.x, lastY_ = t.y;
     if (dragged_ && screen_ == Screen::Library && !editing_ && std::fabs(t.y - lastY_) > 90) {
         shelfAt_ = std::clamp(shelfAt_ + (t.y < lastY_ ? 4 : -4), 0, std::max(0, int(shelf().size()) - 1));
         lastY_ = t.y;
@@ -1118,7 +1119,7 @@ bool App::frame(const Input& input) {
         if (b == Button::A) holdButton_ = false;
     if (input.lost || input.hidden) holdButton_ = holdTouch_ = false;
     for (const Touch& t : input.touches) handleTouch(t);
-    if (screen_ == Screen::Avatar && castPage_ == 4 && !full_) {  // two fingers or the right stick: round the character, and nearer
+    if (screen_ == Screen::Avatar && castPage_ >= 4 && !full_) {  // two fingers or the right stick: round the character, and nearer
         if (input.pinch != 1) studioZoom_ = std::clamp(studioZoom_ * input.pinch, .7f, 3.2f), dragged_ = true;
         studioYaw_ += input.lookX * dt * 2.6f, studioPitch_ = std::clamp(studioPitch_ + input.lookY * dt * 1.2f, -.45f, 1.1f);
     }
@@ -1150,6 +1151,7 @@ bool App::frame(const Input& input) {
     updateCaption(dt);
     updateScenes();
     updateImport();
+    updateMotion(dt);
     updateCast(dt);
     if (wantOpen_ >= 0) {
         if (now_ - wantAt_ > 4 || screen_ != Screen::Rooms || wantOpen_ != selected_) wantOpen_ = -1;
@@ -1386,7 +1388,7 @@ void App::updateLives(float dt) {
         if (!who) continue;
         const world::Life& l = w->life();
         model::Actor::Now b;
-        b.inside = body && w->drawn(), b.root = l.root(), b.yaw = l.yaw(), b.doing = l.doing(), b.speed = l.speed(), b.steps = l.steps(), b.turned = l.turned();
+        b.inside = body && w->drawn() && screen_ != Screen::Avatar, b.root = l.root(), b.yaw = l.yaw(), b.doing = l.doing(), b.speed = l.speed(), b.steps = l.steps(), b.turned = l.turned();
         b.stage = l.stage(), b.part = l.part(), b.pelvis = l.pelvis(), b.seated = actor ? l.seat() : 0, b.flat = l.flat(), b.desk = l.desk(), b.touch = l.touching(), b.touching = l.touch();
         b.eyes = w->camera().at, b.looks = n.attends || l.attending();
         if (l.touch() > 0 || l.uses()) b.eyes = l.touching(), b.looks = true;

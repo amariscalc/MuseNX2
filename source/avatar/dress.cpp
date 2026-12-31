@@ -75,7 +75,7 @@ std::string guessShape(const std::string& what, const std::vector<std::string>& 
     if (what == "open") return guess(each({"open", "mouthopen", "jawopen", "fclmtha", "visemeaa", "aa", "a", "mouth_a"}), names);
     if (what == "round") return guess(each({"round", "fclmtho", "visemeou", "visemeo", "ou", "oh", "mouthfunnel", "mouthpucker", "o", "u"}), names);
     if (what == "mouth-wide") return guess(each({"mouthwide", "fclmthi", "visemei", "visemee", "ih", "ee", "mouthstretchleft", "i", "e"}), names);
-    if (what == "smile") return guess(each({"smile", "mouthsmile", "fclmthjoy", "mouthsmileleft", "fclmthfun"}), names);
+    if (what == "smile") return guess(each({"smile", "relaxed", "mouthsmile", "fclmthjoy", "mouthsmileleft", "fclmthfun"}), names);
     if (what == "mouth-sad") return guess(each({"mouthsad", "mouthfrown", "fclmthsorrow", "mouthfrownleft"}), names);
     if (what == "blink") return guess(each({"blink", "eyesclosed", "fcleyeclose", "eyeblink", "blinkboth", "eyeclosed"}), names);
     if (what == "happy") return guess(each({"happy", "fcleyejoy", "eyesquint", "joy"}), names);

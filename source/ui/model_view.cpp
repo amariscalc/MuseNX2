@@ -108,6 +108,7 @@ bool ModelView::ready() {
     thread_ = nullptr;
     if (!error_.empty()) return false;
     for (const model::Mesh& m : model_.meshes) shapeNames_.insert(shapeNames_.end(), m.shapeNames.begin(), m.shapeNames.end());
+    for (const model::Expression& e : model_.expressions) shapeNames_.push_back(e.name);
     pose_ = std::make_unique<model::Pose>(model_);
     if (!actor_) logf("model %s: it has no body to move: %s", file_.c_str(), why_.c_str());
     body_ = model_.node("body"), eyes_ = model_.node("eyes");

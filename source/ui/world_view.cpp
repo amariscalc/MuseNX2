@@ -45,7 +45,7 @@ struct WorldView::Loaded {
     void read() {
         if (!model::loadGlb(folder + "/" + base, model, error)) return;
         for (auto& m : model.meshes)
-            for (auto& p : m.parts) model::simplify(p, .05f);
+            for (auto& p : m.parts) model::simplify(p, .008f);
         std::string why;
         if (!day.empty() && !media::loadPicture(folder + "/" + day, dayMap, why)) logf("world: %s: %s", day.c_str(), why.c_str());
         if (!lamps.empty() && !media::loadPicture(folder + "/" + lamps, lampMap, why)) logf("world: %s: %s", lamps.c_str(), why.c_str());
@@ -77,7 +77,7 @@ std::shared_ptr<WorldView::Held> WorldView::hold(const std::string& kind) {
             if (own && q->model.vertices > 60000) q->error = "too many vertices for a thing: 60,000 at most";
             else
                 for (auto& m : q->model.meshes)
-                    for (auto& p : m.parts) model::simplify(p, most / 24);
+                    for (auto& p : m.parts) model::simplify(p, most / 130);
         }
         if (!q->error.empty()) logf("thing %s: %s", q->file.c_str(), q->error.c_str());
         q->there = true;
