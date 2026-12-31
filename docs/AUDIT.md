@@ -2,6 +2,20 @@
 
 Done by the project itself, with tools and by reading. It is not an external audit, and none of it was done on a console.
 
+## 0.9.1
+
+What was asked is why the character did not move its joints: [what was found](ANIMATION.md#what-was-wrong-in-090). Found besides, by the new tests and by looking:
+
+| | What | Now |
+| --- | --- | --- |
+| Medium | How far a sprint took the body was measured on the heel, which leaves the floor first: it said 3.8 legs where it is 6.4 | On the toes, and a test compares both |
+| Medium | A character went sideways through the sofa to its seat | It goes in between the sofa and the table |
+| Low | Feet stayed behind when it stopped | It steps back under itself |
+
+What this version opens, and how it is closed: movements that somebody else made (`.vrma`, `.glb`) are read by the same reader as the models, with limits, and are in the fuzzer, with their skeletons.
+
+Run for 0.9.1, all on a computer: 880 checks of the parts, also under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer, with no warning; 88 of interoperability against a mock server; 3,000 random calls against Meta's own client with no difference; 930 thousand broken inputs in four minutes; 60 rooms left with every picture of the decoder given back; and seven minutes of random use, with its memory at 280 MB.
+
 ## 0.9.0
 
 Found by the new tests, before anybody had it:
