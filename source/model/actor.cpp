@@ -207,13 +207,15 @@ void Actor::feet(float dt, const Now& n, Pose& p, bool stands) {
         const Vec3 kept = f.held ? toModel(n, f.at) : after, down{kept.x, ankle, kept.z};
         const bool rests = sits && dot(down - hip, down - hip) < std::pow(reaches * .985f, 2.f) && (f.held || after.y - ankle < .06f * leg);
         const bool on = rests || (stands && !sits && rise < .045f * leg && (f.held || goes < .45f * leg * n.scale) && (n.speed < 2.3f * leg * n.scale || rise < .02f * leg));
-        if (on && !f.held && f.weight < .35f) f.held = true, f.at = toRoom(n, sits ? Vec3{after.x, ankle, after.z} : own[s]);
+        if (on && !f.held && f.weight < (f.steps ? .001f : .35f)) f.held = true, f.at = toRoom(n, sits ? Vec3{after.x, ankle, after.z} : own[s]);
         if (f.held) {
             const float off = std::hypot(room.x - f.at.x, room.z - f.at.z);
             if (!on || (!sits && off > .34f * leg * n.scale)) f.held = false;
+            else if (!sits && n.speed < .06f && std::fabs(turnRate_) < .3f && off > .055f * leg * n.scale && feet_[1 - s].weight > .95f && !feet_[1 - s].steps && n.at > stepAt_) f.held = false, f.steps = true, stepAt_ = n.at + .42;  // it has stopped with its feet behind: it puts them under it, one and then the other
             else slid_ = std::max(slid_, off * (1 - f.weight));
         }
-        f.weight = std::clamp(f.weight + (f.held ? dt / .05f : -dt / .11f), 0.f, 1.f);
+        f.weight = std::clamp(f.weight + (f.held ? dt / .05f : f.steps ? -dt / .26f : -dt / .11f), 0.f, 1.f);
+        if (f.weight <= 0) f.steps = false;
         const Vec3 now = place(p, human_, foot);
         Vec3 to = now;
         float w = 0;
@@ -223,6 +225,7 @@ void Actor::feet(float dt, const Now& n, Pose& p, bool stands) {
             Vec3 held = toModel(n, f.at);
             held.y = sits ? ankle : std::max(own[s].y, ankle);
             to = blend(to, held, k), w = 1;
+            if (f.steps) to.y += std::sin(k * kPi) * .07f * leg;
         }
         if (n.seated > 0 && n.flat < .5f) {
             // Where it sits, its feet are on the floor if they get to it, and hang if they do not.

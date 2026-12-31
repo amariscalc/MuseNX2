@@ -42,7 +42,7 @@ def banner(capture):
     low = Image.new("L", (1, H)); low.putdata([int(120 * max(0, (y - 520) / 240)) for y in range(H)]); im.paste((8, 11, 26), (0, 0), low.resize((W, H))); d = ImageDraw.Draw(im); f = lambda n, s: ImageFont.truetype(str(ROOT / f"assets/fonts/Figtree-{n}.ttf"), s)
     g = mark(150); im.paste(g, (96, 150), g); d.text((262, 146), "MuseNX2", font=f("Bold", 128), fill="white"); d.text((104, 330), "Rooms that live, and somebody who lives in them", font=f("Medium", 41), fill=(226, 232, 250)); d.text((104, 392), "Talk and write to your Muse, on Nintendo Switch 2", font=f("Light", 34), fill=(180, 192, 224))
     x = 104
-    for t, c in (("AURORA INTERACTIVE WORLD", AMBER), ("OPENGL ES", MINT), ("OPEN SOURCE", (178, 150, 255))):
+    for t, c in (("AURORA LIVING CHARACTERS", AMBER), ("OPENGL ES", MINT), ("OPEN SOURCE", (178, 150, 255))):
         w = d.textlength(t, font=f("Bold", 22)) + 44; d.rounded_rectangle((x, 486, x + w, 534), 24, fill=(20, 26, 50), outline=c, width=2); d.text((x + 22, 497), t, font=f("Bold", 22), fill=c); x += w + 16
     d.text((104, 632), "@amariscalc", font=f("Medium", 26), fill=(170, 182, 214))
     k = 4; m = Image.new("L", (W // 1, H)); ImageDraw.Draw(m).rounded_rectangle((0, 0, W - 1, H - 1), 34, fill=255); out = Image.new("RGB", (W, H), (13, 17, 23)); out.paste(im, (0, 0), m); out.save(ROOT / "docs/images/banner.jpg", quality=90)

@@ -86,7 +86,7 @@ private:
     };
     std::vector<Track> whole_, upper_;
     std::string playing_, overName_, whim_;
-    double nextWhim_ = 7, whimEnd_ = -1, nextGlance_ = 5, glanceEnd_ = -1, stride_ = 0;
+    double nextWhim_ = 7, whimEnd_ = -1, nextGlance_ = 5, glanceEnd_ = -1, stride_ = 0, stepAt_ = 0;
     float steps_ = 0, turned_ = 0, turnRate_ = 0, yaw_ = 0, pitch_ = 0, eyeX_ = 0, eyeY_ = 0, slid_ = 0, seatFeet_ = 0, touch_ = 0, desk_ = 0;
     bool known_ = false, shows_ = false;
     unsigned seed_ = 17;
@@ -94,7 +94,7 @@ private:
     struct Foot {
         Vec3 at;                       // in the room, where it stepped
         Vec3 was;                      // where its movement had it
-        bool held = false;
+        bool held = false, steps = false;
         float weight = 0;
     } feet_[2];
     Show show_;

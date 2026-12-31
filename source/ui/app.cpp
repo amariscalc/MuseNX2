@@ -1392,7 +1392,7 @@ void App::updateLives(float dt) {
         b.stage = l.stage(), b.part = l.part(), b.pelvis = l.pelvis(), b.seated = actor ? l.seat() : 0, b.flat = l.flat(), b.desk = l.desk(), b.touch = l.touching(), b.touching = l.touch();
         b.eyes = w->camera().at, b.looks = n.attends || l.attending();
         if (l.touch() > 0 || l.uses()) b.eyes = l.touching(), b.looks = true;
-        who->setRoom(b, saver ? 1 / 32.f : 0);
+        who->setRoom(b, saver ? 1 / 32.f : w->actor().height < .22f ? 1 / 24.f : 0);  // small, nobody sees that it has fewer poses
         if (b.inside) w->setWho(&body->model(), body->pose(), body->place());
         if (b.inside && actor && (actor->playing() == "read" || actor->playing() == "sit_read")) {
             const model::Humanoid& h = actor->human();

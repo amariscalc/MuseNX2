@@ -39,3 +39,13 @@ put(11, "past", json.dumps({"ok": True, "result": {"chat_events": [{"role": "use
 put(12, "world", (root / "assets/rooms/0c-aurora-loft-3d/world.json").read_bytes())
 put(13, "changes", json.dumps({"format": 1, "things": [{"kind": "lantern", "at": [1, 0, 1], "turn": [1, 2, 3], "size": 1, "group": 2, "tint": [1, 1, 1], "touch": "spin", "on": False}], "camera": {"at": [0, 1, 5], "look": [0, 1, 0], "fov": 30}, "light": {"window": 1, "lamps": 1, "when": 1, "tint": [1, 1, 1]}}).encode())
 put(14, "dress", json.dumps({"clips": {"wave": "a"}, "shapes": {"open": "-"}, "materials": {"m": {"tint": [1, 2, 3], "hidden": True}}, "wear": [{"what": "hat", "at": [0, 1, 0], "size": 1}], "turn": 3, "size": 1, "up": 0}).encode())
+
+def small_vrma():
+    """Somebody made of fifteen bones that lifts an arm, as a VRM Animation."""
+    import struct
+    names = ["hips", "spine", "chest", "neck", "head", "leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand", "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"]
+    up = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15]; at = [(0, 1, 0), (0, .1, 0), (0, .2, 0), (0, .2, 0), (0, .1, 0), (.2, .1, 0), (.3, 0, 0), (.3, 0, 0), (-.2, .1, 0), (-.3, 0, 0), (-.3, 0, 0), (.1, 0, 0), (0, -.45, 0), (0, -.45, 0), (-.1, 0, 0), (0, -.45, 0), (0, -.45, 0)]
+    b = struct.pack("<2f", 0, 1) + struct.pack("<8f", 0, 0, 0, 1, 0, 0, .7071, .7071); nodes = [{"name": n, "translation": at[i], **({"children": [k for k, u in enumerate(up) if u == i]} if i in up else {})} for i, n in enumerate(names)]
+    g = {"asset": {"version": "2.0"}, "extensions": {"VRMC_vrm_animation": {"specVersion": "1.0", "humanoid": {"humanBones": {n: {"node": i} for i, n in enumerate(names)}}}}, "scenes": [{"nodes": [0]}], "nodes": nodes, "animations": [{"channels": [{"sampler": 0, "target": {"node": 5, "path": "rotation"}}], "samplers": [{"input": 0, "output": 1}]}], "accessors": [{"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR"}, {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC4"}], "bufferViews": [{"buffer": 0, "byteLength": 8}, {"buffer": 0, "byteOffset": 8, "byteLength": 32}], "buffers": [{"byteLength": len(b)}]}
+    t = json.dumps(g).encode(); t += b" " * (-len(t) % 4); return struct.pack("<4sII", b"glTF", 2, 28 + len(t) + len(b)) + struct.pack("<I4s", len(t), b"JSON") + t + struct.pack("<I4s", len(b), b"BIN\0") + b
+put(10, "vrma", small_vrma())

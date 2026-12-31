@@ -18,6 +18,7 @@
 #include "world/life.h"
 #include "network/weather.h"
 #include "avatar/lips.h"
+#include "model/animator.h"
 #include "model/gltf.h"
 #include "media/picture.h"
 #include "muse/envelope.h"
@@ -62,7 +63,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* d, size_t n) {
         case 12: put("room/world.json", d, n); { world::World w; if (world::loadWorld(dir + "room", w, error)) { world::Life l; l.set(w, {}, {}, .28f); l.home(); world::Life::Now q; for (int i = 0; i < 200; i++) q.at = i * .2, l.update(.1f, q); } } std::remove((dir + "room/world.json").c_str()); break;
         case 13: put("room/changes.json", d, n); { world::World w; world::loadChanges(dir + "room", w), world::saveChanges(dir + "room", w); } break;
         case 14: put("dress.json", d, n); { avatar::Dress a; avatar::Dress::load(dir + "dress.json", a), a.save(dir + "dress.json"); Agenda g; g.load(dir + "dress.json"); } break;
-        case 10: { model::Model m; std::string e; if (model::parseGlb(d, n, m, e)) { model::Pose p(m); for (int c = 0; c < int(m.clips.size()); c++) p.play(c, .7, 1, true); p.settle(); } avatar::Lips::parse(std::string(d, d + n)); } break;
+        case 10: { model::Model m; std::string e; if (model::parseGlb(d, n, m, e)) { model::Pose p(m); for (int c = 0; c < int(m.clips.size()); c++) p.play(c, .7, 1, true); p.settle(); const model::Humanoid h = model::humanoidOf(m); if (h.good()) { if (auto a = model::Animator::make(m, h, nullptr, e)) { a->begin(); for (int k = 0; k < std::min(3, int(a->moves().size())); k++) a->play(k, .4, 1), a->add(k, .1, .5f); a->blend(p); model::reach(p, h, 0, true, {.1f, .2f, .3f}, {0, 0, 1}, 1); model::shiftHips(p, h, {0, .1f, 0}); } } } if (n > 20 && n < 9000) { auto s = std::make_unique<model::Motions::Source>(); if (model::parseGlb(d, n, s->model, e, true)) { s->human = model::humanoidOf(s->model); if (s->human.good()) { model::Motions all; const model::Model& body = s->model; const model::Humanoid h = s->human; all.all.push_back(std::move(s)); model::Animator::make(body, h, &all, e); } } } avatar::Lips::parse(std::string(d, d + n)); } break;
     }
     return 0;
 }

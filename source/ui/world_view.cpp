@@ -363,7 +363,7 @@ void WorldView::shot(model::Shot& s) const {
         s.body = who_;
         const Vec3 at = life_.at();
         lightAt(at.x, at.z, s.body.day, s.body.lamp);
-        s.body.day = times(s.body.day, s.dayTint) * 1.9f, s.body.lamp = times(s.body.lamp, s.lampTint) * 1.45f;
+        s.body.day = times(s.body.day, s.dayTint) * 1.9f + Vec3{.12f, .12f, .14f}, s.body.lamp = times(s.body.lamp, s.lampTint) * 1.45f;
         if (book_ && holds_ > .01f) {
             model::Shot::Thing q;
             q.model = book_.get(), q.at = bookAt_, q.day = s.body.day, q.lamp = s.body.lamp;
