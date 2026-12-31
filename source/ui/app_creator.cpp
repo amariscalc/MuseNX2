@@ -20,7 +20,7 @@ constexpr int kAcross = 4;
 constexpr Rect kSide{948, 92, 300, 536}, kShelfRect{820, 92, 428, 536};
 const float kTints[][3] = {{1, 1, 1}, {1.35f, .75f, .55f}, {.60f, 1.05f, 1.20f}, {.75f, 1.25f, .70f}, {1.20f, .75f, 1.15f}, {1.35f, 1.15f, .55f}, {.45f, .48f, .55f}};
 const char* const kTouches[] = {"", "none", "switch", "spin", "jump", "go"};
-const char* const kDoes[] = {"stand", "look", "sit", "sleep", "work", "play"};
+const char* const kDoes[] = {"stand", "look", "sit", "sleep", "work", "play", "read", "dance"};
 float near5(float v) { return std::round(v * 20) / 20; }
 }  // namespace
 
@@ -258,9 +258,9 @@ void App::creatorChange(int row, int step) {
         case 8:
             if (t.kind == "point") {
                 int at = 0;
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < 8; i++)
                     if (t.touch == kDoes[i]) at = i;
-                t.touch = kDoes[(at + step + 6) % 6];
+                t.touch = kDoes[(at + step + 8) % 8];
             } else {
                 int at = 0;
                 for (int i = 0; i < 6; i++)
@@ -542,7 +542,7 @@ void App::drawCreator() {
 }
 
 std::string App::doesName(const std::string& s) {
-    static const struct { const char *id, *es, *en; } all[] = {{"stand", "Estar de pie", "Stand"}, {"look", "Mirar", "Look"}, {"sit", "Sentarse", "Sit"}, {"sleep", "Dormir", "Sleep"}, {"work", "Trabajar", "Work"}, {"play", "Jugar", "Play"}, {"", "Lo suyo", "Its own"}, {"none", "Nada", "Nothing"}, {"switch", "Se enciende", "On and off"}, {"spin", "Gira", "It spins"}, {"jump", "Salta", "It jumps"}, {"go", "Lo usa", "It is used"}};
+    static const struct { const char *id, *es, *en; } all[] = {{"stand", "Estar de pie", "Stand"}, {"look", "Mirar", "Look"}, {"sit", "Sentarse", "Sit"}, {"sleep", "Dormir", "Sleep"}, {"work", "Trabajar", "Work"}, {"play", "Jugar", "Play"}, {"read", "Leer", "Read"}, {"dance", "Bailar", "Dance"}, {"", "Lo suyo", "Its own"}, {"none", "Nada", "Nothing"}, {"switch", "Se enciende", "On and off"}, {"spin", "Gira", "It spins"}, {"jump", "Salta", "It jumps"}, {"go", "Lo usa", "It is used"}};
     for (const auto& a : all)
         if (s == a.id) return tr(a.es, a.en);
     return s;

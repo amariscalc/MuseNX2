@@ -8,6 +8,11 @@ MuseNX2's own code and art are MIT (`LICENSE`). Everything else keeps its licens
 | micro-ecc (inside it) | | BSD-2-Clause | In `third_party/`, unchanged |
 | [cJSON](https://github.com/DaveGamble/cJSON) | 1.7.19 | MIT | In `third_party/`, unchanged |
 | [SpeexDSP](https://github.com/xiph/speexdsp), echo canceller | `47354aa` | BSD-3-Clause | In `third_party/`, unchanged |
+| [ozz-animation](https://github.com/guillaumeblanc/ozz-animation), part | 0.17.0, `744eb9d` | MIT | In `third_party/`; one name changed, as its `README.md` says |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer), part | 1.3 | MIT | In `third_party/`, unchanged |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | see its `README.md` | MIT | In `third_party/`; only the tests use it |
+| [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html), by Quaternius | free pack | CC0 1.0 | Movements in `assets/animations` |
+| [KayKit Adventurers](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0), by Kay Lousberg | 1.0 | CC0 1.0 | Movements in `assets/animations`, and a character in a demonstration of the documents |
 | [stb_truetype](https://github.com/nothings/stb) | NUPlay's copy | MIT or public domain | In `third_party/`, unchanged |
 | [stb_image](https://github.com/nothings/stb) | 2.34 | MIT or public domain | In `third_party/`, unchanged |
 | [Figtree](https://github.com/erikdkennedy/figtree) | Fontsource, latin | SIL OFL 1.1 | `assets/fonts` |

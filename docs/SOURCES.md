@@ -10,7 +10,9 @@
 | Chat in writing (`muse/chat`, `WifiTransport`) | `linux/link_client.py`, `terminal_chat.py`, `muse_turn.py`; `esp32/components/muse_apps/muse_apps_chat.c` for the history | Adapted to C++. Meta's own examples (`protocols/test-vectors/reply-text-v1.json`) are part of the tests |
 | Rooms in three dimensions, their light, their furniture, the clothes | This project, `tools/render/rt_*.py`, with Blender as a tool | MuseNX2's |
 | Whoever lives in them (`world/life`, `world/nav`), the creator, the studio, the desk | This project | MuseNX2's. None of it is Muse's doing |
-| 3D engine (`model/`, `ui/model_view`), Candela 3D | This project; the format is Khronos' glTF 2.0 | MuseNX2's |
+| 3D engine (`model/`, `ui/model_view`), Candela 3D | This project; the formats are Khronos' glTF 2.0 and the VRM Consortium's VRM | MuseNX2's |
+| Movement of the joints (`model/animator`) | ozz-animation: keeping, reading and mixing clips, and IK | Used as it is; retargeting and what is done with it, MuseNX2's. [ANIMATION.md](ANIMATION.md) |
+| The movements | Quaternius and KayKit, CC0, and this project over them | [Which is whose](ANIMATION.md#the-movements) |
 | Voice call and reply gate (`muse/voice_protocol`) | `linux/voice_call.py`, `voice_gate.py` | Adapted to C++, compared event by event with Meta's |
 | Voice client: threads, recovery, microphone's gate (`muse/voice_client`) | The rules of `voice_call.py` | MuseNX2's |
 | Files from the VM (`WifiTransport::fetch`) | `esp32/.../muse_apps_vm.c` | Adapted to C++ |

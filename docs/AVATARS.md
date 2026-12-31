@@ -76,12 +76,13 @@ A clip begins with the state or expression in `with` (its own name, if there is 
 
 ## 3D models
 
-`"model": "file.glb"` in place of `animations` or `layers`. `assets/avatars/candela-3d` is one, and `tools/render/candela_glb.py` makes it with Blender. The reader is MuseNX2's own (`source/model`), and takes **glTF 2.0 in one piece (.glb)**:
+`"model": "file.glb"` in place of `animations` or `layers`. `assets/avatars/candela-3d` is one, and `tools/render/candela_glb.py` makes it. The reader is MuseNX2's own (`source/model`), and takes **glTF 2.0 in one piece (.glb)**:
 
 | | |
 | --- | --- |
 | Read | Meshes, up to 200,000 vertices and 64 materials; base colour, its picture (PNG or JPEG), metal, roughness, glow, both sides; skins of up to 256 joints, four for each vertex; shapes (morph targets); clips with `STEP`, `LINEAR` and `CUBICSPLINE` |
-| Refused, with its reason in the log and in Diagnostics | Draco, sparse accessors, nodes with a matrix (export with move, turn and scale), files of more than 48 MB, and any extension that the file says it needs, except `unlit` and `emissive_strength` |
+| Refused, with its reason in the log and in Diagnostics | Draco, sparse accessors, files of more than 48 MB, and any extension that the file says it needs, except `unlit` and `emissive_strength` |
+| Read, since 0.9.1 | The bones and the expressions of a VRM, nodes with a matrix, up to 96 shapes and 32 pictures |
 | Read, since 0.9.0 | Pictures of normals, and of roughness and metal; `KHR_materials_emissive_strength` |
 | Not read | Pictures of shade; cameras and lights of the file: the light is the room's |
 
@@ -92,18 +93,21 @@ A clip begins with the state or expression in `with` (its own name, if there is 
 | | |
 | --- | --- |
 | Measures | Size, height and turn; triangles, joints and memory |
-| Movements | Which clip of the file is each movement. Without a choice, the name decides: the usual ones of Mixamo and of Blender are known |
-| Face | Which morph target opens the mouth, rounds it, blinks… ARKit's and VRM's are known by themselves |
+| Movements | Which movement is each thing: those of [the library](ANIMATION.md), yours, or the clips of the file |
+| Face | Which morph target opens the mouth, rounds it, blinks… ARKit's and VRM's are known by themselves. And how strong each one is |
 | Colours | A tone for each material, or hidden |
 | Clothes | Hat, woolly hat, scarf, glasses, bow, headphones, crown, flowers, or a `.glb` of yours in `/switch/MuseNX2/wear/`: made for somebody one metre tall, with the feet at 0. Each with its place, size, tilt and colour |
 
 It is kept apart, in `dress/ID.json`, or in the character's folder if you brought it in, so that it goes with it when it is taken out. The character's own files are not touched. Your original Muse is pictures of Meta's, and has no such page.
 
-What it looks for by its name; all of it is optional:
+**With a skeleton** it does everything that [ANIMATION.md](ANIMATION.md) tells, with no clip of its own.
 
-- **Clips**: `idle`, `listening`, `thinking`, `speaking`, `sleeping`, `happy`, `surprised`, `sad`, `wave`, `walk`, `sit`, `lie`, `work` and `play` for [the rooms where it moves](WORLDS.md), and `look` and `stretch`, which it does by itself now and then when nothing is asked of it. One melts into the next in a third of a second.
+**Without one**, or if its bones are not understood, it is moved whole, and it says so. Then these clips of its file are used, by their names: `idle`, `listening`, `thinking`, `speaking`, `sleeping`, `happy`, `surprised`, `sad`, `wave`, `walk`, `sit`, `lie`, `work`, `play`, `look` and `stretch`.
+
+What else it looks for by its name; all of it is optional:
+
 - **Shapes**: `blink`, `happy`, `wide`, `sad` for the eyes; `open`, `round`, `mouth-wide`, `smile`, `mouth-sad` for the mouth, which three bands of the voice drive. Meta's protocol gives no visemes.
-- **Nodes**: `body` turns to where it looks, `eyes` go before it, and those that begin with `leaf`, `ear`, `tail` or `hair` hang from a spring.
+- **Nodes**: `eyes` go before the head, and those that begin with `leaf`, `ear`, `tail` or `hair` hang from a spring.
 
 It is drawn with OpenGL ES 2 in a context of its own that shares with SDL's, half as large again as it is seen so that its edges are smooth, and then it is one more picture for the interface. Where that cannot be, the processor draws it, and Diagnostics › *3D engine* says which.
 

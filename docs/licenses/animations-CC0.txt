@@ -1,0 +1,7 @@
+assets/animations/library.vrma has movements of:
+
+  Universal Animation Library, by Quaternius (Paul Laulhe), https://quaternius.com
+  KayKit : Adventurers Character Pack 1.0, by Kay Lousberg, https://www.kaylousberg.com
+
+Both under Creative Commons Zero, CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+They have been taken to one skeleton and some of them changed. The rest is MuseNX2's, MIT.

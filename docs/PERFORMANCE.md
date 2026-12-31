@@ -59,6 +59,10 @@ The time to make the shapes of each drawn room, with `-O2` and a screen of 2 x 1
 
 The pictures of both versions differ by less than 0.6 levels of 255 on average.
 
+## The joints (0.9.1)
+
+What moving a character costs, and what is done to make it less: [ANIMATION.md](ANIMATION.md#what-it-costs).
+
 ## The 3D engine (0.8.0)
 
 deko3D, the first Switch's graphics library, is not in ounce-devkit: there is no such thing for Switch 2 to build on. What there is, is OunceVK, with Vulkan, EGL and OpenGL ES. As SDL already draws with OpenGL ES on the console, the engine uses the same with a context of its own that shares its textures: one GPU, one interface, and what was there goes on as it was. Vulkan would be a second renderer for everything, and nothing measured asks for it yet.

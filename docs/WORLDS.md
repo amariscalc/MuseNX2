@@ -24,7 +24,9 @@ With *Settings › Picture › The character moves about the room* it walks, sit
 
 **This is MuseNX2's, and not Muse's.** Muse does not know what the character does unless it asks (`avatar.places`, which says whether it goes by itself, because its owner asked, or because Muse did), and may send it somewhere with `avatar.go`. What Muse asks for goes before its own ideas, and what you do before both.
 
-Characters of pictures, and your own Muse, walk in small hops, as they have no legs to move. Those of three dimensions use the clips `walk`, `sit`, `lie`, `work` and `play` of their file, or one that is called in a similar way; without them they sway as they go.
+**With a skeleton** ([how](ANIMATION.md)) it is drawn inside the room, with its depth and its shadow. It walks with its legs and turns by steps, sits where the seat ends, lies down in the bed and gets up from it, types at the height of the desk, reads a book and dances. A lamp or a thing that a finger touches, it goes and touches with its hand.
+
+Characters of pictures, and your own Muse, walk in small hops: they have no legs to move. A model with no skeleton is moved whole.
 
 ## Aurora Creator
 
@@ -58,7 +60,7 @@ The cube under the room's name in Rooms, or Library › X. The room fills the sc
 | `floor` | Where one walks: x0, z0, x1, z1 |
 | `window` | x0, y0, x1, y1 and its z. What is behind is made by the GPU: `city`, `hills`, `sea` or `sky`, with its hour, stars, moon, clouds, rain, snow, fog and storm |
 | `lamps` | Up to 6. Touching one lights them all, or puts them out |
-| `spots` | `do`: `sit`, `sleep`, `look`, `play`, `work` or `stand`. `turn` in degrees, 0 looks at the screen. `from`: where one stands before it |
+| `spots` | `do`: `sit`, `sleep`, `look`, `play`, `work`, `read`, `dance` or `stand`. `turn` in degrees, 0 looks at the screen. `from`: where one stands before it. `hands`: how high its hands go; without it, that of the desk that is there. The height of a seat is measured on the room |
 | `blocks` | What is not walked over: x, z, width, depth, turn in radians |
 | `things` | As in `changes.json` |
 | `still-day.jpg`, `still-night.jpg` | What is shown in small, and whole where the room cannot be drawn |

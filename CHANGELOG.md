@@ -1,6 +1,28 @@
 # Changelog
 
-All of these versions are previews. 0.6.0, 0.7.0 and 0.7.1 have been run on a Nintendo Switch 2 by their owner; 0.7.2, 0.8.0 and 0.9.0 have not been reported yet.
+All of these versions are previews. 0.6.0, 0.7.0 and 0.7.1 have been run on a Nintendo Switch 2 by their owner; 0.7.2, 0.8.0 and 0.9.0 have not been reported in full, and 0.9.1 has not been run on one yet.
+
+## 0.9.1 — Aurora Living Characters (preview)
+
+In 0.9.0 the character was a doll that was carried about the room. [What was wrong, and what was not](docs/ANIMATION.md#what-was-wrong-in-090).
+
+### Joints
+- **Candela 3D has a body**: hips, a back of three, neck, shoulders, elbows, wrists, knees, ankles and toes, and a skin that melts between them. It had 12 bones and none of those.
+- **42 movements**, of people (Quaternius and KayKit, CC0) and made here over them: walking, running, turning, sitting down and getting up, lying down and waking, speaking, listening, thinking, waving, pointing, typing, reading, dancing, stretching…
+- **ozz-animation** keeps them, reads them and mixes them, by parts of the body and one over another, and takes hands and feet to their place.
+- **Any humanoid does them**: a `.vrm`, or a `.glb` with the names of Mixamo, Unreal, Blender and others. Movements as `.vrma` or `.glb` can be brought in.
+
+### In the room
+- It is drawn inside it, with its depth and its shadow, and no longer over it.
+- Its feet stay where they step. It sits by bending its knees where the seat ends, at the height that the seat has; it types at that of the desk; it reads a book; and it goes and touches with its hand the lamp that a finger touches.
+- It walks while it speaks, breathes while it sits, and looks at who talks with its eyes, its head and its back, in that order.
+
+### To see it
+- **Aurora Animation Studio** (*Avatars › Animation*): bones over the character, the line of time with each foot's steps, pace, two movements mixed, which node is each bone, and a diagnosis.
+- How strong each part of the face is. A model with no skeleton says so.
+
+### Under it
+- meshoptimizer makes the shapes for what is far, which were rough. VRM's bones and expressions, nodes with a matrix, and more shapes and pictures are read.
 
 ## 0.9.0 — Aurora Interactive World (preview)
 
