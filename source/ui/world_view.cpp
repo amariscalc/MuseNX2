@@ -20,7 +20,6 @@ float step(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
     return t * t * (3 - 2 * t);
 }
-Vec3 blend(Vec3 a, Vec3 b, float t) { return a + (b - a) * t; }
 Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 Vec3 sample(const media::Picture& p, float u, float v) {  // as the shader reads it, before its scale
     const int x = std::clamp(int(u * float(p.width)), 0, p.width - 1), y = std::clamp(int(v * float(p.height)), 0, p.height - 1);

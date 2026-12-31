@@ -236,7 +236,7 @@ void AvatarView::update(SDL_Renderer* renderer) {
         n.expression = wanted, n.speaking = state_ == avatar::State::Speaking || voice_ > .08f, n.asleep = asleep_ && reaction.empty();
         n.gazeX = rig.gazeX, n.gazeY = rig.gazeY, n.voice = voice_, n.low = look_.low, n.mid = look_.mid, n.high = look_.high;
         n.energy = energy_, n.at = now - born_, n.blink = blinkAt_ - (now - born_) < .13;
-        n.stance = stance_.doing, n.steps = stance_.steps, n.tall = stance_.tall;
+        n.stance = stance_.doing, n.steps = stance_.steps, n.tall = stance_.tall, n.room = room_, n.every = every_;
         model_->setView(stance_.yaw, stance_.pitch);
         const float s = side_ == 0 ? -.45f : side_ * .9f;
         model::Light l;

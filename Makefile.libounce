@@ -6,9 +6,9 @@ DEPS ?= $(PORTLIBS_SWITCH2)
 V := third_party/muse-gadget-sdk/xplat/mg_link_setup
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 COMMON := $(ARCH) -O2 -g -Wall -ffunction-sections -fdata-sections -D__SWITCH__ -D__SWITCH2__ -D_GNU_SOURCE -DMUSENX2_VERSION='"$(VERSION)"' \
-  -Isource -Ithird_party/stb -Ithird_party/cjson -Ithird_party/speexdsp -Ithird_party/mbedtls -DMBEDTLS_USER_CONFIG_FILE='"musenx2_mbedtls_config.h"' -DMGLS_ENABLE_WIFI=1 -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols \
+  -Isource -Ithird_party/stb -Ithird_party/cjson -Ithird_party/speexdsp -Ithird_party/ozz-animation/include -Ithird_party/ozz-animation -Ithird_party/ozz-animation/src -Ithird_party/mbedtls -DMBEDTLS_USER_CONFIG_FILE='"musenx2_mbedtls_config.h"' -DMGLS_ENABLE_WIFI=1 -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols \
   -I$(DEPS)/include -I$(PORTLIBS_SWITCH2)/include -isystem $(LIBNX)/include
-SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c) third_party/cjson/cJSON.c $(wildcard third_party/speexdsp/*.c)
+SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c) third_party/cjson/cJSON.c $(wildcard third_party/speexdsp/*.c) $(shell find third_party/ozz-animation/src -name "*.cc")
 OBJ := $(patsubst %,$(OUT)/%.o,$(wildcard source/*.cpp source/*/*.cpp) $(SDK))
 LIBS := -L$(DEPS)/lib -L$(PORTLIBS_SWITCH2)/lib -L$(LIBNX)/lib -Wl,--start-group -lSDL2 -lavformat -lavcodec -lswscale -lswresample -lavutil -lmbedtls -lmbedx509 -lmbedcrypto -lEGL -lnx -lm -Wl,--end-group
 .DEFAULT_GOAL := all
@@ -24,6 +24,9 @@ $(OBJ): Makefile.libounce VERSION
 $(OUT)/%.cpp.o: %.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(COMMON) -std=gnu++17 -fno-exceptions -fno-rtti -MMD -c $< -o $@
+$(OUT)/%.cc.o: %.cc
+	@mkdir -p $(@D)
+	$(CXX) $(COMMON) -w -std=gnu++17 -fno-exceptions -fno-rtti -MMD -c $< -o $@
 $(OUT)/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) -DHAVE_CONFIG_H -std=gnu99 -MMD -c $< -o $@

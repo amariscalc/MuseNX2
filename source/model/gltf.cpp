@@ -2,6 +2,7 @@
 #include "model/gltf.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <map>
 #include <tuple>
@@ -133,7 +134,7 @@ const char* part(const File& f, const cJSON* p, Model& m, Part& out) {
         for (size_t i = 0; i < n; i++) out.shade.push_back(uint8_t(std::clamp(v[i * 4] > 1 ? v[i * 4] : v[i * 4] * 255, 0.f, 255.f)));
     const cJSON* t;
     cJSON_ArrayForEach(t, get(p, "targets")) {
-        if (out.shapes.size() >= 24) return "too many shapes";
+        if (out.shapes.size() >= 96 || out.shapes.size() * n > 1500000) return "too many shapes";
         Part::Shape s;
         if (!f.vectors(whole(t, "POSITION"), s.at, n)) s.at.assign(n, {});
         if (!f.vectors(whole(t, "NORMAL"), s.normal, n)) s.normal.clear();
@@ -155,8 +156,66 @@ int Model::clip(const std::string& name) const {
     return -1;
 }
 
-bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error) {
+namespace {
+// A node that comes as a matrix, taken apart.
+void apart(const float* m, Node& n) {
+    Vec3 x{m[0], m[1], m[2]}, y{m[4], m[5], m[6]}, z{m[8], m[9], m[10]};
+    n.move = {m[12], m[13], m[14]}, n.scale = {std::sqrt(dot(x, x)), std::sqrt(dot(y, y)), std::sqrt(dot(z, z))};
+    if (dot(cross(x, y), z) < 0) n.scale.x = -n.scale.x;
+    x = x * (1 / (std::fabs(n.scale.x) > 1e-9f ? n.scale.x : 1)), y = y * (1 / (n.scale.y > 1e-9f ? n.scale.y : 1)), z = z * (1 / (n.scale.z > 1e-9f ? n.scale.z : 1));
+    n.turn = quatOf(x, y, z);
+}
+// What a VRM says of itself: which bone is which, and what its face does with its shapes.
+void vrm(const cJSON* root, Model& m) {
+    const cJSON *all = get(root, "extensions"), *one = get(all, "VRMC_vrm"), *old = get(all, "VRM"), *moves = get(all, "VRMC_vrm_animation"), *e, *b;
+    auto bone = [&](const char* name, const cJSON* at) {
+        const int n = whole(at, "node");
+        if (name && n >= 0 && n < int(m.nodes.size()) && m.human.size() < 80) m.human[std::string(name).substr(0, 40)] = n;
+    };
+    auto bind = [&](Expression& x, int mesh, int shape, float w) {
+        if (mesh >= 0 && mesh < int(m.meshes.size()) && shape >= 0 && size_t(shape) < m.meshes[size_t(mesh)].shapeWeights.size() && x.binds.size() < 64) x.binds.push_back({mesh, shape, std::clamp(w, 0.f, 1.f)});
+    };
+    if (one || moves) {
+        m.kind = one ? "VRM 1" : "VRM Animation";
+        cJSON_ArrayForEach(e, get(get(one ? one : moves, "humanoid"), "humanBones")) bone(e->string, e);
+        for (const char* set : {"preset", "custom"}) cJSON_ArrayForEach(e, get(get(one, "expressions"), set)) {
+                Expression x;
+                x.name = e->string ? std::string(e->string).substr(0, 60) : "";
+                cJSON_ArrayForEach(b, get(e, "morphTargetBinds")) {
+                    const int n = whole(b, "node");
+                    const cJSON* w = get(b, "weight");
+                    if (n >= 0 && n < int(m.nodes.size())) bind(x, m.nodes[size_t(n)].mesh, whole(b, "index"), cJSON_IsNumber(w) ? float(w->valuedouble) : 1);
+                }
+                if (!x.binds.empty() && m.expressions.size() < 64) m.expressions.push_back(std::move(x));
+            }
+    } else if (old) {
+        m.kind = "VRM 0";
+        cJSON_ArrayForEach(e, get(get(old, "humanoid"), "humanBones")) bone(cJSON_GetStringValue(get(e, "bone")), e);
+        // Its thumb was called otherwise.
+        for (const char* s : {"left", "right"}) {
+            const std::string p = std::string(s) + "ThumbProximal", i = std::string(s) + "ThumbIntermediate", c = std::string(s) + "ThumbMetacarpal";
+            if (m.human.count(i)) m.human[c] = m.human.count(p) ? m.human[p] : m.human[i], m.human[p] = m.human[i], m.human.erase(i);
+        }
+        static const std::map<std::string, const char*> now{{"a", "aa"}, {"i", "ih"}, {"u", "ou"}, {"e", "ee"}, {"o", "oh"}, {"joy", "happy"}, {"sorrow", "sad"}, {"fun", "relaxed"}, {"blink", "blink"}, {"angry", "angry"}, {"blink_l", "blinkLeft"}, {"blink_r", "blinkRight"}};
+        cJSON_ArrayForEach(e, get(get(old, "blendShapeMaster"), "blendShapeGroups")) {
+            const char *preset = cJSON_GetStringValue(get(e, "presetName")), *name = cJSON_GetStringValue(get(e, "name"));
+            const auto k = now.find(preset ? preset : "");
+            Expression x;
+            x.name = k != now.end() ? k->second : name ? std::string(name).substr(0, 60) : "";
+            cJSON_ArrayForEach(b, get(e, "binds")) {
+                const cJSON* w = get(b, "weight");
+                bind(x, whole(b, "mesh"), whole(b, "index"), cJSON_IsNumber(w) ? float(w->valuedouble) / 100 : 1);
+            }
+            if (!x.binds.empty() && !x.name.empty() && m.expressions.size() < 64) m.expressions.push_back(std::move(x));
+        }
+    }
+}
+}  // namespace
+
+bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error, bool motions) {
+    static std::atomic<unsigned long long> made{0};
     m = Model();
+    m.serial = ++made;
     auto no = [&](const std::string& why) { return error = why, m = Model(), false; };
     auto u32 = [&](size_t at) { return uint32_t(d[at]) | uint32_t(d[at + 1]) << 8 | uint32_t(d[at + 2]) << 16 | uint32_t(d[at + 3]) << 24; };
     if (size < 28 || std::memcmp(d, "glTF", 4) || u32(4) != 2) return no("not a glTF 2.0 file in one piece (.glb)");
@@ -184,7 +243,7 @@ bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error) {
         media::Picture pic;
         std::string why;
         int at = -1;
-        if (p && m.pictures.size() < 12 && media::readPicture(p, length, pic, why)) at = int(m.pictures.size()), m.pictures.push_back(std::move(pic));
+        if (p && m.pictures.size() < 32 && media::readPicture(p, length, pic, why)) at = int(m.pictures.size()), m.pictures.push_back(std::move(pic));
         return pictures[source] = at;
     };
     cJSON_ArrayForEach(e, get(f.root, "materials")) {
@@ -232,8 +291,10 @@ bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error) {
         n.mesh = whole(e, "mesh"), n.skin = whole(e, "skin");
         float t[3] = {0, 0, 0}, q[4] = {0, 0, 0, 1}, s[3] = {1, 1, 1};
         floats(get(e, "translation"), t, 3), floats(get(e, "rotation"), q, 4), floats(get(e, "scale"), s, 3);
-        if (get(e, "matrix")) return no("a node has a matrix: export with move, turn and scale");
         n.move = {t[0], t[1], t[2]}, n.scale = {s[0], s[1], s[2]}, n.turn = unit(Quat{q[0], q[1], q[2], q[3]});
+        if (float w[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; get(e, "matrix")) floats(get(e, "matrix"), w, 16), apart(w, n);
+        for (float x : {n.move.x, n.move.y, n.move.z, n.scale.x, n.scale.y, n.scale.z, n.turn.x, n.turn.w})
+            if (!std::isfinite(x)) return no("a node is nowhere");
         const cJSON* c;
         cJSON_ArrayForEach(c, get(e, "children")) if (cJSON_IsNumber(c)) n.children.push_back(int(c->valuedouble));
         if (n.mesh >= int(m.meshes.size())) return no("a node names a mesh that is not there");
@@ -295,9 +356,13 @@ bool parseGlb(const uint8_t* d, size_t size, Model& m, std::string& error) {
             c.seconds = std::max(c.seconds, h.times.back());
             c.channels.push_back(std::move(h));
         }
+        const cJSON *more = get(e, "extras"), *far = get(more, "stride");
+        c.loop = !cJSON_IsFalse(get(more, "loop")), c.added = cJSON_IsTrue(get(more, "added")), c.stride = cJSON_IsNumber(far) ? std::clamp(float(far->valuedouble), 0.f, 20.f) : 0;
         m.clips.push_back(std::move(c));
-        if (m.clips.size() > 64) return no("too many animations");
+        if (m.clips.size() > 200) return no("too many animations");
     }
+    vrm(f.root, m);
+    if (motions) return m.clips.empty() ? no("there is no movement in it") : true;
     // Its size, as it stands in the file.
     Pose pose(m);
     pose.settle();
@@ -448,10 +513,10 @@ bool packGltf(const std::string& path, std::vector<uint8_t>& glb, std::string& e
     return true;
 }
 
-bool loadGlb(const std::string& path, Model& out, std::string& error) {
+bool loadGlb(const std::string& path, Model& out, std::string& error, bool motions) {
     std::vector<uint8_t> d;
     if (!readFile(path, d, kMostFile)) return error = "it cannot be read", false;
-    return parseGlb(d.data(), d.size(), out, error);
+    return parseGlb(d.data(), d.size(), out, error, motions);
 }
 
 Pose::Pose(const Model& model) : model_(model), local_(model.nodes.size()), world_(model.nodes.size()) { rest(), settle(); }
@@ -505,14 +570,33 @@ void Pose::move(int node, Vec3 by) {
     if (node >= 0 && node < int(local_.size())) local_[size_t(node)].move = local_[size_t(node)].move + by;
 }
 void Pose::shape(const std::string& name, float weight) {
+    for (const Expression& e : model_.expressions)
+        if (e.name == name) {  // several at once, over what others have asked of them
+            for (const Expression::Bind& b : e.binds) {
+                float& s = shapes_[size_t(b.mesh)][size_t(b.shape)];
+                s = std::min(1.f, s + b.weight * weight);
+            }
+            return;
+        }
     for (size_t m = 0; m < model_.meshes.size(); m++)
         for (size_t i = 0; i < model_.meshes[m].shapeNames.size(); i++)
             if (model_.meshes[m].shapeNames[i] == name) shapes_[m][i] = weight;
 }
 bool Pose::hasShape(const std::string& name) const {
+    for (const Expression& e : model_.expressions)
+        if (e.name == name) return true;
     for (const Mesh& m : model_.meshes)
         if (std::find(m.shapeNames.begin(), m.shapeNames.end(), name) != m.shapeNames.end()) return true;
     return false;
+}
+
+void Pose::rows(const Skin& k, std::vector<float>& out) const {
+    out.resize(k.joints.size() * 12);
+    for (size_t i = 0; i < k.joints.size(); i++) {
+        const Mat4 b = world_[size_t(k.joints[i])] * k.inverse[i];
+        for (size_t r = 0; r < 3; r++)
+            for (size_t c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = b.m[c * 4 + r];
+    }
 }
 
 void Pose::settle() {

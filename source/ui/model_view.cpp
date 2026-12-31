@@ -10,9 +10,24 @@
 
 namespace mnx::ui {
 namespace {
+SDL_mutex* const gMotionsLock = SDL_CreateMutex();
+std::shared_ptr<const model::Motions> gMotions;
 constexpr float kPi = 3.14159265f, kBlend = .32f;
 void near(float& v, float goal, float speed, float dt) { v += (goal - v) * (1 - std::exp(-dt * speed)); }
 }  // namespace
+
+std::shared_ptr<const model::Motions> ModelView::motions() {
+    SDL_LockMutex(gMotionsLock);
+    if (!gMotions) gMotions = model::Motions::load(platform::assetPath("animations/library.vrma"), platform::dataPath("animations"));
+    const auto m = gMotions;
+    SDL_UnlockMutex(gMotionsLock);
+    return m;
+}
+void ModelView::again() {
+    SDL_LockMutex(gMotionsLock);
+    gMotions = nullptr;
+    SDL_UnlockMutex(gMotionsLock);
+}
 
 ModelView::ModelView(const std::string& file, const avatar::Dress& dress, const std::vector<std::string>& wear) : file_(file), dress_(dress), wear_(wear) {
     // Reading it and its pictures takes tenths of a second: not in the thread that draws.
@@ -20,7 +35,11 @@ ModelView::ModelView(const std::string& file, const avatar::Dress& dress, const 
         platform::enterWorker();
         ModelView& v = *static_cast<ModelView*>(me);
         if (!model::loadGlb(v.file_, v.model_, v.error_)) logf("model %s: %s", v.file_.c_str(), v.error_.c_str());
-        else v.dressUp();
+        else {
+            v.dressUp();
+            v.motions_ = motions();
+            v.actor_ = model::Actor::make(v.model_, v.dress_.bones, v.motions_.get(), v.why_);
+        }
         v.loaded_ = true;
         return 0;
     }, "model", this);
@@ -90,6 +109,7 @@ bool ModelView::ready() {
     if (!error_.empty()) return false;
     for (const model::Mesh& m : model_.meshes) shapeNames_.insert(shapeNames_.end(), m.shapeNames.begin(), m.shapeNames.end());
     pose_ = std::make_unique<model::Pose>(model_);
+    if (!actor_) logf("model %s: it has no body to move: %s", file_.c_str(), why_.c_str());
     body_ = model_.node("body"), eyes_ = model_.node("eyes");
     if (body_ < 0) body_ = model_.node("head");
     for (const model::Node& n : model_.nodes)
@@ -125,6 +145,7 @@ std::string ModelView::shapeOf(const std::string& what) const {
 void ModelView::face(const std::string& what, float weight) {
     const std::string s = shapeOf(what);
     if (s.empty()) return;
+    if (const auto k = dress_.strength.find(what); k != dress_.strength.end()) weight = std::min(1.f, weight * k->second);
     pose_->shape(s, weight);
     for (const auto& [a, b] : {std::pair<const char*, const char*>{"Left", "Right"}, {"_L", "_R"}, {"left", "right"}})  // the other half, when it comes apart
         if (const size_t i = s.rfind(a); i != std::string::npos) return pose_->shape(std::string(s).replace(i, std::string(a).size(), b), weight);
@@ -141,8 +162,51 @@ void ModelView::start(const std::string& name, bool loop, double at) {
     if (tracks_.size() > 5) tracks_.erase(tracks_.begin());
 }
 
-void ModelView::update(float dt, const Now& n) {
+void ModelView::update(float dt, const Now& now) {
     if (!ready()) return;
+    // Far away it is seen as well with fewer poses: the last one is kept meanwhile.
+    owed_ += dt;
+    if (now.every > 0 && owed_ < now.every) return;
+    dt = std::min(.25f, owed_), owed_ = 0;
+    const Uint64 t0 = SDL_GetPerformanceCounter();
+    Now n = now;
+    const float unit_ = 1 / std::max(1e-6f, model_.high.y - model_.low.y);
+    if (actor_) {
+        model::Actor::Now& b = n.room;
+        b.at = n.at, b.mood = n.expression.empty() ? "idle" : n.expression, b.speaking = n.speaking, b.asleep = n.asleep, b.energy = n.energy, b.gazeX = n.gazeX, b.gazeY = n.gazeY, b.clips = &dress_.clips;
+        b.scale = n.tall * dress_.size * unit_, b.root.y += dress_.up * n.tall;
+        if (!b.inside) b.doing = n.stance == "lie" ? "sleep" : n.stance, b.steps = n.steps, b.speed = n.stance == "walk" ? .01f : 0;
+        actor_->update(dt, b, *pose_), playing_ = actor_->playing(), place_ = actor_->matrix(b);
+        // What hangs loose comes behind: a spring that the turns of the head pull.
+        const float yaw = b.gazeX * 20 + b.yaw * 57.3f, side = float(std::sin(n.at * 1.7)) * .4f + yaw * .25f, fore = float(std::sin(double(b.steps) * 9)) * 2;
+        swing(dt, side, fore);
+    } else stand(dt, n);
+    expression(dt, n);
+    pose_->settle();
+    if (!actor_) {  // one with no bones goes whole: it is taken from here to there, and it is said so
+        const float s = n.tall * dress_.size * unit_, lean = waddle_ * .075f;
+        const model::Quat q = model::turn({0, 1, 0}, n.room.yaw + dress_.turn * kPi / 180) * model::turn({0, 0, 1}, lean);
+        const model::Vec3 middle{(model_.low.x + model_.high.x) / 2, model_.low.y, (model_.low.z + model_.high.z) / 2};
+        place_ = model::compose(n.room.root + model::Vec3{0, (dress_.up - sink_) * n.tall, 0} - q * middle * s, q, {s, s, s});
+    }
+    moveMs_ += (double(SDL_GetPerformanceCounter() - t0) * 1000 / double(SDL_GetPerformanceFrequency()) - moveMs_) * .1;
+}
+
+void ModelView::swing(float dt, float side, float fore) {
+    for (Swing& s : swings_) {
+        for (int k = 0; k < 2; k++) {
+            const float h = std::min(dt, .05f) / 2, pullX = std::clamp(side - before_[0], -6.f, 6.f) * 9, pullZ = std::clamp(fore - before_[1], -6.f, 6.f) * 9;
+            s.vx += (-120 * s.x - 7 * s.vx - pullX * 30) * h, s.vz += (-120 * s.z - 7 * s.vz - pullZ * 30) * h;
+            s.x += s.vx * h, s.z += s.vz * h;
+        }
+        s.x = std::clamp(s.x, -26.f, 26.f), s.z = std::clamp(s.z, -20.f, 20.f);
+        pose_->add(s.node, model::turn({0, 0, 1}, s.x * kPi / 180) * model::turn({1, 0, 0}, s.z * kPi / 180));
+    }
+    before_[0] = side, before_[1] = fore;
+}
+
+// One whose skeleton is not understood does what its own file has.
+void ModelView::stand(float dt, const Now& n) {
     std::string want = n.expression.empty() ? "idle" : n.expression;
     if (want == "connecting" || clipOf(want) < 0) want = "idle";
     static const char* const once[] = {"wave", "happy", "surprised", "look", "stretch"};
@@ -176,16 +240,7 @@ void ModelView::update(float dt, const Now& n) {
     if (eyes_ >= 0) pose_->move(eyes_, {n.asleep ? 0 : std::clamp(n.gazeX - yaw_ / 20 * .5f, -1.f, 1.f) * .022f, n.asleep ? 0 : -std::clamp(n.gazeY - pitch_ / 12 * .5f, -1.f, 1.f) * .016f, 0});
     // Loose parts: a spring that the turns of the body and its steps pull.
     const float side = float(std::sin(n.at * 1.7)) * .4f + yaw_ * .25f, fore = pitch_ * .4f;
-    for (Swing& s : swings_) {
-        for (int k = 0; k < 2; k++) {
-            const float h = dt / 2, pullX = (side - before_[0]) * 9, pullZ = (fore - before_[1]) * 9;
-            s.vx += (-120 * s.x - 7 * s.vx - pullX * 30) * h, s.vz += (-120 * s.z - 7 * s.vz - pullZ * 30) * h;
-            s.x += s.vx * h, s.z += s.vz * h;
-        }
-        s.x = std::clamp(s.x, -26.f, 26.f), s.z = std::clamp(s.z, -20.f, 20.f);
-        pose_->add(s.node, model::turn({0, 0, 1}, s.x * kPi / 180) * model::turn({1, 0, 0}, s.z * kPi / 180));
-    }
-    before_[0] = side, before_[1] = fore;
+    swing(dt, side, fore);
     // How it stands, over all that. What a file has no clip for is made up with the whole of it.
     waddle_ = sink_ = 0;
     for (Over& o : over_) {
@@ -200,6 +255,9 @@ void ModelView::update(float dt, const Now& n) {
         else if (walk) waddle_ = w * float(std::sin(turns * 2 * kPi)), sink_ -= w * .035f * float(std::fabs(std::sin(turns * 2 * kPi)));
         else if (!std::strcmp(o.name, "sit")) sink_ += w * .16f;
     }
+}
+
+void ModelView::expression(float dt, const Now& n) {
     // The face. What opens the mouth is the sound, and nothing of it says what is felt.
     const std::string& e = n.expression;
     const bool joy = e == "happy" || e == "wave";
@@ -213,7 +271,16 @@ void ModelView::update(float dt, const Now& n) {
     face("blink", std::max(0.f, blink_ - happy_)), face("happy", happy_), face("wide", big_), face("sad", sad_ * (1 - blink_));
     const float total = std::max(1.f, open_ + round_ + wide_ + smile_);
     face("open", open_ * (1 - round_ * .6f) / total), face("round", round_ / total), face("mouth-wide", wide_ / total), face("smile", smile_ * (1 - open_ * .5f) / total), face("mouth-sad", sad_);
-    pose_->settle();
+}
+
+bool ModelView::project(const model::Vec3& p, float& x, float& y) const {
+    const float tall = model_.high.y - model_.low.y, up = 1.34f, high = shown_[2] * up, broad = high * aspect_, top = shown_[1] - high * (1 - .06f / up);
+    const model::Mat4 view = model::lookAt(eye_.at, eye_.to);
+    const model::Vec3 v = view.point(p), d = eye_.at - eye_.to;
+    const float far = std::sqrt(dot(d, d)), k = far / std::max(.01f, -v.z) / (tall * up);
+    if (v.z > -.01f * tall) return false;
+    x = shown_[0] + v.x * k * high, y = top + high / 2 - v.y * k * high;
+    return broad > 0;
 }
 
 bool ModelView::draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, float height, float alpha, float light, Rect& bounds) {
@@ -227,7 +294,8 @@ bool ModelView::draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, f
     eye.height = tall * up;
     eye.to = {(model_.low.x + model_.high.x) / 2, model_.low.y + tall * (up / 2 - .06f), (model_.low.z + model_.high.z) / 2};
     const float yaw = viewYaw_ + dress_.turn * kPi / 180, pitch = viewPitch_ ? std::clamp(viewPitch_, -.5f, 1.2f) : .05f;
-    eye.at = eye.to + model::Vec3{-std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)} * (tall * 3.2f);
+    const model::Quat front = actor_ ? actor_->human().front : model::Quat{};
+    eye.at = eye.to + front * model::Vec3{-std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)} * (tall * 3.2f);
     height *= dress_.size, y += height * (sink_ - dress_.up);
     const float pixels = height * up * canvas.scale();
     const int h = std::clamp(int(std::ceil(pixels * 1.5f / 64)) * 64, 256, 1280), w = std::clamp(int(float(h) * across / up / 32) * 32, 128, 1536);
@@ -243,6 +311,7 @@ bool ModelView::draw(SDL_Renderer* renderer, Canvas& canvas, float x, float y, f
     SDL_QueryTexture(t, nullptr, nullptr, &tw, &th);
     const float lean = waddle_ * .075f, cs = std::cos(lean), sn = std::sin(lean), sx = broad / float(tw), sy = high / float(th), dy = top - y;
     canvas.sprite(t, {cs * sx, sn * sx, -sn * sy, cs * sy, x - cs * broad / 2 - sn * dy, y - sn * broad / 2 + cs * dy}, {0, 0, tw, th}, Color{light, light, light, alpha});
+    shown_[0] = x, shown_[1] = y, shown_[2] = height, eye_ = eye, aspect_ = float(tw) / float(th);
     bounds = {x - height * wide / tall / 2, y - height, height * wide / tall, height};
     return true;
 }

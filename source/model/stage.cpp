@@ -108,13 +108,14 @@ private:
 // ---- With OpenGL ES 2 -----------------------------------------------------------------------------------------------
 const char kVertex[] = R"(
 attribute vec3 a_at; attribute vec3 a_normal; attribute vec2 a_uv; attribute vec4 a_joints; attribute vec4 a_weights;
-uniform mat4 u_all; uniform vec3 u_eye; uniform float u_skin; uniform mat4 u_bones[BONES];
+uniform mat4 u_all; uniform vec3 u_eye; uniform float u_skin; uniform vec4 u_bones[BONES];
 varying vec3 v_normal; varying vec3 v_way; varying vec2 v_uv;
 void main() {
   vec4 at = vec4(a_at, 1.0); vec3 n = a_normal;
   if (u_skin > 0.5) {
-    mat4 b = u_bones[int(a_joints.x)] * a_weights.x + u_bones[int(a_joints.y)] * a_weights.y + u_bones[int(a_joints.z)] * a_weights.z + u_bones[int(a_joints.w)] * a_weights.w;
-    at = b * at; n = (b * vec4(n, 0.0)).xyz;
+    vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0);  // three rows of each joint's matrix
+    for (int i = 0; i < 4; i++) { float w = i == 0 ? a_weights.x : i == 1 ? a_weights.y : i == 2 ? a_weights.z : a_weights.w; int j = int((i == 0 ? a_joints.x : i == 1 ? a_joints.y : i == 2 ? a_joints.z : a_joints.w) + 0.5) * 3; a += u_bones[j] * w; b += u_bones[j + 1] * w; c += u_bones[j + 2] * w; }
+    at = vec4(dot(a, at), dot(b, at), dot(c, at), 1.0); n = vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n));
   }
   v_normal = n; v_way = u_eye - at.xyz; v_uv = a_uv; vec4 p = u_all * at; gl_Position = vec4(p.x, -p.y, p.z, p.w);
 }
@@ -230,10 +231,10 @@ private:
         const char* has = reinterpret_cast<const char*>(GetString(EXTENSIONS));
         const bool derives = has && std::strstr(has, "GL_OES_standard_derivatives");
         GLint room = 0;
-        GetIntegerv(0x8DFB, &room);  // MAX_VERTEX_UNIFORM_VECTORS: four for each joint, and some for the rest
-        bones_ = std::clamp((room - 24) / 4, 1, 64);
+        GetIntegerv(0x8DFB, &room);  // MAX_VERTEX_UNIFORM_VECTORS: three for each joint, and some for the rest
+        bones_ = std::clamp((room - 24) / 3, 1, 160);
         std::string text = kVertex;
-        text.replace(text.find("BONES"), 5, std::to_string(bones_));
+        text.replace(text.find("BONES"), 5, std::to_string(bones_ * 3));
         const GLuint v = shader(VERTEX, text.c_str()), f = shader(FRAGMENT, (std::string(derives ? "#extension GL_OES_standard_derivatives : enable\n" : "") + kFragment).c_str());
         if (!v || !f) return false;
         program_ = CreateProgram();
@@ -305,9 +306,8 @@ private:
                         EnableVertexAttribArray(3), VertexAttribPointer(3, 4, UBYTE, 0, 4, reinterpret_cast<const void*>(from));
                         EnableVertexAttribArray(4), VertexAttribPointer(4, 4, FLOAT, 0, 16, reinterpret_cast<const void*>(from + n * 4));
                         const Skin& k = m.skins[size_t(skin)];
-                        std::vector<Mat4> bones(k.joints.size());
-                        for (size_t b = 0; b < bones.size(); b++) bones[b] = pose.world(k.joints[b]) * k.inverse[b];
-                        UniformMatrix4fv(at("u_bones"), GLsizei(bones.size()), 0, bones[0].m);
+                        pose.rows(k, rows_);
+                        Uniform4fv(at("u_bones"), GLsizei(rows_.size() / 4), rows_.data());
                     } else {
                         pose.bend(int(i), p, v_);
                         BindBuffer(ARRAY, points_), BufferData(ARRAY, ptrdiff_t(v_.size() * sizeof(Vertex)), v_.data(), STREAM);
@@ -377,6 +377,7 @@ private:
     bool fresh_ = true, wide_ = false;
     std::map<const Model*, Kept> kept_;  // a stage lives with its model
     std::vector<Vertex> v_;
+    std::vector<float> rows_;
 };
 }  // namespace
 

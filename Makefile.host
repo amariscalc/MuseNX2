@@ -3,13 +3,13 @@ V := third_party/muse-gadget-sdk/xplat/mg_link_setup
 OUT ?= build/host
 MBED ?= .deps/mbedtls-3.6.5
 PKG := sdl2 libavformat libavcodec libswscale libswresample libavutil
-CPPFLAGS := -Isource -Ithird_party/stb -Ithird_party/cjson -Ithird_party/speexdsp -Ithird_party/mbedtls -I$(MBED)/include -DMBEDTLS_USER_CONFIG_FILE='"musenx2_mbedtls_config.h"' -DMGLS_ENABLE_WIFI=1 -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols -DMUSENX2_VERSION='"$(shell cat VERSION)"' $(shell pkg-config --cflags $(PKG))
+CPPFLAGS := -Isource -Ithird_party/stb -Ithird_party/cjson -Ithird_party/speexdsp -Ithird_party/ozz-animation/include -Ithird_party/ozz-animation -Ithird_party/ozz-animation/src -Ithird_party/mbedtls -I$(MBED)/include -DMBEDTLS_USER_CONFIG_FILE='"musenx2_mbedtls_config.h"' -DMGLS_ENABLE_WIFI=1 -I$(V)/include -I$(V)/src -I$(V)/src/crypto -Ithird_party/muse-gadget-sdk/protocols -DMUSENX2_VERSION='"$(shell cat VERSION)"' $(shell pkg-config --cflags $(PKG))
 OPT ?= -O1 -g
 CXXFLAGS := -std=gnu++17 $(OPT) -Wall -Wextra
 CFLAGS := -std=c99 $(OPT) -DHAVE_CONFIG_H
 MBEDLIBS := $(addprefix $(MBED)/library/,libmbedtls.a libmbedx509.a libmbedcrypto.a)
 LIBS := $(MBEDLIBS) $(shell pkg-config --libs $(PKG)) -lm
-SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c) third_party/cjson/cJSON.c $(wildcard third_party/speexdsp/*.c)
+SDK := $(addprefix $(V)/src/,mg_link_setup.c mgls_util.c mg_token_proof.c crypto/mgls_crypto_builtin.c crypto/mgls_uecc.c) third_party/cjson/cJSON.c $(wildcard third_party/speexdsp/*.c) $(shell find third_party/ozz-animation/src -name "*.cc")
 LIB := $(patsubst %,$(OUT)/%.o,$(filter-out source/main.cpp,$(wildcard source/*/*.cpp)) $(SDK))
 all: $(OUT)/musenx2
 $(MBEDLIBS) &:
@@ -39,6 +39,9 @@ build/fuzz/fuzz: build/fuzz/tests/fuzz.cpp.o $(LIB)
 $(OUT)/%.cpp.o: %.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -c $< -o $@
+$(OUT)/%.cc.o: %.cc
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -w -MMD -c $< -o $@
 $(OUT)/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -c $< -o $@

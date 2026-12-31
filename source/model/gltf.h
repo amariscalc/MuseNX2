@@ -63,6 +63,13 @@ struct Clip {
     std::string name;
     float seconds = 0;
     std::vector<Channel> channels;
+    bool loop = true, added = false;  // added: what it says goes over what there is
+    float stride = 0;                 // how far one turn of it goes, in legs
+};
+struct Expression {                   // of a VRM: several shapes at once
+    std::string name;
+    struct Bind { int mesh = 0, shape = 0; float weight = 1; };
+    std::vector<Bind> binds;
 };
 struct Model {
     std::vector<Node> nodes;
@@ -72,20 +79,25 @@ struct Model {
     std::vector<Material> materials;
     std::vector<media::Picture> pictures;
     std::vector<Clip> clips;
+    std::map<std::string, int> human;     // the bones that the file itself names, as VRM calls them
+    std::vector<Expression> expressions;
+    std::string kind;                     // VRM 0, VRM 1, VRM Animation, or empty
+    unsigned long long serial = 0;        // no two are the same, though one takes the place of another in memory
     Vec3 low, high;          // as it stands
     size_t triangles = 0, vertices = 0;
     int node(const std::string& name) const;
     int clip(const std::string& name) const;
 };
 constexpr size_t kMostFile = 48u << 20, kMostVertices = 200000, kMostJoints = 256;
-bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& error);
+// `motions`: only its skeleton and its clips are wanted, and it may have nothing to see.
+bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& error, bool motions = false);
 // Fewer triangles for a part, on the vertices that it has: those that fall in the same cell become one.
 void simplify(Part& part, float cell);
 // Hangs a model from a node of another, as one more part of it. False: together they are too much.
 bool attach(Model& to, const Model& what, int node, Vec3 move, Quat turn, Vec3 scale);
 // A .gltf with its files beside it (or inside, as data:), made into one .glb. Only files of its own folder.
 bool packGltf(const std::string& path, std::vector<uint8_t>& glb, std::string& error);
-bool loadGlb(const std::string& path, Model& out, std::string& error);
+bool loadGlb(const std::string& path, Model& out, std::string& error, bool motions = false);
 
 // How a model stands at a moment: mixes of its clips, turns that the program adds to some nodes, and the weights of its shapes.
 class Pose {
@@ -97,16 +109,21 @@ public:
     void move(int node, Vec3 by);
     void shape(const std::string& name, float weight);       // in every mesh that has it
     bool hasShape(const std::string& name) const;
+    // Each node against its parent: what an animator works out (model/animator.h) goes in by here.
+    struct Local {
+        Vec3 move, scale;
+        Quat turn;
+    };
+    Local& local(int node) { return local_[size_t(node)]; }
+    const Local& local(int node) const { return local_[size_t(node)]; }
+    // The matrices of a skin, three rows for each joint, as the card takes them.
+    void rows(const Skin& skin, std::vector<float>& out) const;
     void settle();                                           // the matrices, once all has been said
     const Mat4& world(int node) const { return world_[size_t(node)]; }
     // The vertices of a part where they are now.
     void bend(int node, const Part& part, std::vector<Vertex>& out) const;
 
 private:
-    struct Local {
-        Vec3 move, scale;
-        Quat turn;
-    };
     const Model& model_;
     std::vector<Local> local_;
     std::vector<Mat4> world_;

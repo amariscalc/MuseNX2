@@ -43,6 +43,7 @@ public:
         bool inside = false;  // the room gives it its shadow
     };
     void setStance(const Stance& s) { stance_ = s; }
+    void setRoom(const model::Actor::Now& room, float every) { room_ = room, every_ = every; }
     const Stance& stance() const { return stance_; }
     // Where it looks, -1 to 1. On its own it looks around now and then.
     void nod();  // it has heard
@@ -102,6 +103,8 @@ private:
     void freeClip(Clip& c);
 
     Stance stance_;
+    model::Actor::Now room_;
+    float every_ = 0;
     std::unique_ptr<ModelView> model_;
     SDL_Renderer* renderer_ = nullptr;
     float energy_ = 1;

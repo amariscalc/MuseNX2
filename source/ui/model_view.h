@@ -8,6 +8,7 @@
 #include <string>
 
 #include "avatar/dress.h"
+#include "model/actor.h"
 #include "model/stage.h"
 #include "ui/canvas.h"
 
@@ -30,6 +31,8 @@ public:
         float tall = 1;                // how tall it is in the room, in the same metres
         double at = 0;                 // the clock
         double since = 0;              // when the expression began
+        model::Actor::Now room;        // in a room of three dimensions: where it is and what it does there
+        float every = 0;               // seconds between one pose and the next: far or small, it needs fewer
     };
     void update(float dt, const Now& now);
     // From where it is seen: its turn against whoever looks, and how high they are, in radians.
@@ -48,6 +51,18 @@ public:
     size_t bytes() const { return bytes_; }
     const std::string& playing() const { return playing_; }
     size_t triangles() const { return model_.triangles; }
+    // Its body, if it has a skeleton that is understood; null, and why() says what it lacks.
+    model::Actor* actor() { return settled_ ? actor_.get() : nullptr; }
+    const model::Actor* actor() const { return settled_ ? actor_.get() : nullptr; }
+    const std::string& why() const { return why_; }
+    const model::Pose* pose() const { return pose_.get(); }
+    const model::Mat4& place() const { return place_; }  // from its own space to the room, in the last pose
+    double moveMs() const { return moveMs_; }            // what its movement costs each picture, on this processor
+    // From a point of the model to the interface, as it was drawn the last time.
+    bool project(const model::Vec3& p, float& x, float& y) const;
+    // The movements that all share: the library's and those of its owner. Read once; again() after bringing some in.
+    static std::shared_ptr<const model::Motions> motions();
+    static void again();
 
 private:
     void start(const std::string& clip, bool loop, double at);
@@ -63,6 +78,11 @@ private:
     };
     void dressUp();  // its colours, and what it wears: in the thread that reads it
     void face(const std::string& what, float weight);
+    void swing(float dt, float side, float fore);
+    void stand(float dt, const Now& now);
+    void expression(float dt, const Now& now);
+    model::Eye eye_;
+    float aspect_ = 1;
     std::string file_, error_, playing_;
     avatar::Dress dress_;
     std::vector<std::string> wear_;
@@ -76,6 +96,13 @@ private:
     mutable std::map<std::string, std::string> shapeKnown_;
     model::Model model_;
     std::unique_ptr<model::Pose> pose_;
+    std::shared_ptr<const model::Motions> motions_;
+    std::unique_ptr<model::Actor> actor_;
+    std::string why_;
+    model::Mat4 place_;
+    double moveMs_ = 0;
+    float owed_ = 0;                   // seconds since the last pose
+    float shown_[3] = {0, 0, 1};       // where it was drawn: x, y, height
     std::unique_ptr<model::Stage> stage_;
     SDL_Thread* thread_ = nullptr;
     std::atomic<bool> loaded_{false};

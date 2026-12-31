@@ -11,6 +11,8 @@ namespace mnx::avatar {
 struct Dress {
     std::map<std::string, std::string> clips;   // "wave" -> the name that the file gives to it; "-": none
     std::map<std::string, std::string> shapes;  // "open" -> one of its morph targets; "-": none
+    std::map<std::string, std::string> bones;   // "leftUpperArm" -> the node that it is, where the file does not say; "-": none
+    std::map<std::string, float> strength;      // of each part of the face: 1 as it comes
     struct Paint {
         float r = 1, g = 1, b = 1;              // it multiplies the material's
         float rough = -1, metal = -1, glow = 0; // -1: its own
@@ -26,7 +28,7 @@ struct Dress {
     };
     std::vector<Wear> wear;
     float turn = 0, size = 1, up = 0;           // of the whole: degrees, times, and parts of its height
-    bool usual() const { return clips.empty() && shapes.empty() && paints.empty() && wear.empty() && turn == 0 && size == 1 && up == 0; }
+    bool usual() const { return clips.empty() && shapes.empty() && bones.empty() && strength.empty() && paints.empty() && wear.empty() && turn == 0 && size == 1 && up == 0; }
     static bool load(const std::string& path, Dress& out);
     bool save(const std::string& path) const;   // one that is as usual takes the file away
 };

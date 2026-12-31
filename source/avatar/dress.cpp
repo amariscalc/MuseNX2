@@ -93,9 +93,11 @@ bool Dress::load(const std::string& path, Dress& d) {
     const cJSON* e;
     auto names = [&](const char* key, std::map<std::string, std::string>& out) {
         cJSON_ArrayForEach(e, get(j.get(), key))
-            if (e->string && cJSON_IsString(e) && out.size() < 40 && std::string(e->valuestring).size() <= 120) out[std::string(e->string).substr(0, 40)] = e->valuestring;
+            if (e->string && cJSON_IsString(e) && out.size() < 60 && std::string(e->valuestring).size() <= 120) out[std::string(e->string).substr(0, 40)] = e->valuestring;
     };
-    names("clips", d.clips), names("shapes", d.shapes);
+    names("clips", d.clips), names("shapes", d.shapes), names("bones", d.bones);
+    cJSON_ArrayForEach(e, get(j.get(), "strength"))
+        if (e->string && d.strength.size() < 40) d.strength[std::string(e->string).substr(0, 40)] = number(e, 1, 0, 3);
     cJSON_ArrayForEach(e, get(j.get(), "materials")) {
         if (!e->string || d.paints.size() >= 64) continue;
         Paint p;
@@ -119,10 +121,12 @@ bool Dress::save(const std::string& path) const {
     if (usual()) return std::remove(path.c_str()), true;
     Json j = newObject();
     cJSON_AddNumberToObject(j.get(), "format", 1);
-    for (const auto& [key, all] : {std::pair<const char*, const std::map<std::string, std::string>*>{"clips", &clips}, {"shapes", &shapes}}) {
+    for (const auto& [key, all] : {std::pair<const char*, const std::map<std::string, std::string>*>{"clips", &clips}, {"shapes", &shapes}, {"bones", &bones}}) {
         cJSON* o = cJSON_AddObjectToObject(j.get(), key);
         for (const auto& [k, v] : *all) cJSON_AddStringToObject(o, k.c_str(), v.c_str());
     }
+    cJSON* s = cJSON_AddObjectToObject(j.get(), "strength");
+    for (const auto& [k, v] : strength) cJSON_AddNumberToObject(s, k.c_str(), double(v));
     cJSON* m = cJSON_AddObjectToObject(j.get(), "materials");
     for (const auto& [name, p] : paints) {
         if (p.usual()) continue;

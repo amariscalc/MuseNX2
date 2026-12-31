@@ -15,6 +15,7 @@ inline Vec3 unit(Vec3 a) {
     const float n = std::sqrt(dot(a, a));
     return n > 1e-12f ? a * (1 / n) : Vec3{0, 1, 0};
 }
+inline Vec3 blend(Vec3 a, Vec3 b, float k) { return a + (b - a) * k; }
 struct Quat {
     float x = 0, y = 0, z = 0, w = 1;
 };
@@ -40,6 +41,27 @@ inline Quat slerp(Quat a, Quat b, float t) {
         u = std::sin(u * o) / s, v = std::sin(v * o) / s;
     }
     return unit(Quat{a.x * u + b.x * v, a.y * u + b.y * v, a.z * u + b.z * v, a.w * u + b.w * v});
+}
+inline Quat back(Quat q) { return {-q.x, -q.y, -q.z, q.w}; }  // of a unit one
+inline Vec3 operator*(Quat q, Vec3 v) {
+    const Vec3 u{q.x, q.y, q.z}, t = cross(u, v) * 2;
+    return v + t * q.w + cross(u, t);
+}
+// The turn whose sides are these.
+inline Quat quatOf(Vec3 x, Vec3 y, Vec3 z) {
+    const float t = x.x + y.y + z.z;
+    if (t > 0) return unit(Quat{y.z - z.y, z.x - x.z, x.y - y.x, t + 1});
+    if (x.x > y.y && x.x > z.z) return unit(Quat{1 + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y});
+    if (y.y > z.z) return unit(Quat{y.x + x.y, 1 + y.y - x.x - z.z, z.y + y.z, z.x - x.z});
+    return unit(Quat{z.x + x.z, z.y + y.z, 1 + z.z - x.x - y.y, x.y - y.x});
+}
+// The shortest one that takes a to b.
+inline Quat between(Vec3 a, Vec3 b) {
+    a = unit(a), b = unit(b);
+    const float d = dot(a, b);
+    if (d < -.99999f) return turn(std::fabs(a.x) < .8f ? cross(a, {1, 0, 0}) : cross(a, {0, 1, 0}), 3.14159265f);
+    const Vec3 c = cross(a, b);
+    return unit(Quat{c.x, c.y, c.z, 1 + d});
 }
 struct Mat4 {  // columns, as OpenGL and glTF
     float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
